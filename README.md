@@ -70,9 +70,11 @@ zeitly ist eine Hürde, keine Festung (Spec 6.7):
 - Ist der Server weg, rechnet der Agent mit dem letzten Stand weiter. Nutzt dieselbe
   Person in dieser Zeit zwei Rechner gleichzeitig, kann das Budget um diese Zeit
   überschritten werden.
-- Fehlt die Agent-Binary, obwohl die PAM-Zeilen noch da sind, kommt kein Konto ab
-  UID 1000 mehr herein (root per SSH immer). Deshalb immer über „Agent entfernen“ bzw.
-  `zeitly-agent uninstall` deinstallieren.
+- Fehlt die Agent-Binary, obwohl die PAM-Zeilen noch da sind, lässt die Anmeldung
+  jeden durch (fail open). Deinstalliert wird trotzdem am besten über „Agent entfernen“
+  bzw. `zeitly-agent uninstall`.
+- Entsperrt jemand den Sperrbildschirm, zeigt GNOME zwar die Ablehnung, lässt ihn aber
+  wieder in die Sitzung. Deshalb beendet zeitly die Sitzung 2 Minuten nach der Sperre.
 
 ## Entwicklung
 

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"time"
 
+	"github.com/steviee/zeitly/internal/agent/reconcile"
 	"github.com/steviee/zeitly/internal/agent/state"
 )
 
@@ -42,12 +44,17 @@ func usage() {
 	os.Exit(2)
 }
 
-// pamCheck wird von pam_exec aufgerufen (account-Phase). stdout erscheint
-// als Meldung im Anmeldebildschirm. Jeder Fehler lässt die Anmeldung zu.
+// pamCheck wird von pam_exec aufgerufen (account-Phase). Bei einer
+// Ablehnung schreibt es den Text nach reconcile.PamMessageFile; pam_nologin
+// zeigt ihn dann als Fehlermeldung an und lehnt ab. Jeder Fehler lässt die
+// Anmeldung zu.
 func pamCheck() (code int) {
 	defer func() {
 		if recover() != nil {
 			code = 0
+		}
+		if code == 0 {
+			_ = os.Remove(reconcile.PamMessageFile)
 		}
 	}()
 	code, msg := state.PamCheck(state.PamCheckDeps{
@@ -63,10 +70,41 @@ func pamCheck() (code int) {
 		Dir: state.DefaultDir,
 		Now: time.Now(),
 	})
-	if msg != "" {
-		fmt.Println(msg)
+	if code != 0 {
+		if msg == "" {
+			msg = "Anmeldung von zeitly gesperrt."
+		}
+		if err := writePamMessage(msg); err != nil {
+			fmt.Fprintln(os.Stderr, "zeitly:", err)
+			return 0 // ohne Meldungsdatei würde pam_nologin durchlassen; konsistent bleiben
+		}
 	}
 	return code
+}
+
+// writePamMessage legt den Ablehnungstext atomar ab (lesbar für pam_nologin).
+func writePamMessage(msg string) error {
+	dir := filepath.Dir(reconcile.PamMessageFile)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".pam-message-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(msg + "\n"); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(0o644); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), reconcile.PamMessageFile)
 }
 
 // askAgent fragt den laufenden Agenten über den lokalen Socket. Antwortet

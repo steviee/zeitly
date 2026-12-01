@@ -167,15 +167,29 @@ Categories=Utility;
 // Anmeldewege, in die der PAM-Check eingehängt wird (nur vorhandene Dateien).
 var pamFiles = []string{"gdm-password", "gdm-autologin", "login", "sshd"}
 
+// PamMessageFile enthält den Ablehnungstext, den pam-check vor einer
+// Ablehnung schreibt. pam_nologin schickt ihn als Fehlermeldung (GDM zeigt
+// eine Info-Meldung von pam_exec nicht an, sondern ersetzt sie sofort durch
+// seinen allgemeinen Fehlertext).
+const PamMessageFile = "/run/zeitly/pam-message"
+
 const (
 	pamMarker = "# zeitly: managed by zeitly – do not edit"
 	// Konten unter UID 1000 (root, Systemkonten) überspringen den Check.
-	// So bleibt root-Login per SSH auch dann möglich, wenn die Binary fehlt.
-	pamSkipLine = "account    [success=1 default=ignore] pam_succeed_if.so quiet uid < 1000"
-	pamExecLine = "account    required pam_exec.so quiet stdout " + AgentBinary + " pam-check"
+	pamSkipLine = "account    [success=2 default=ignore] pam_succeed_if.so quiet uid < 1000"
+	// Erlaubt: pam_nologin überspringen. Abgelehnt oder Binary fehlt:
+	// ignorieren und pam_nologin entscheiden lassen. Fehlt die Meldungsdatei
+	// (z. B. weil die Binary fehlt), lässt pam_nologin durch: fail open.
+	pamExecLine    = "account    [success=1 default=ignore] pam_exec.so quiet " + AgentBinary + " pam-check"
+	pamNologinLine = "account    required pam_nologin.so file=" + PamMessageFile
 )
 
-var pamBlock = []string{pamMarker, pamSkipLine, pamExecLine}
+var pamBlock = []string{pamMarker, pamSkipLine, pamExecLine, pamNologinLine}
+
+// Zeilen älterer Versionen, die beim Reparieren ebenfalls entfernt werden.
+var pamLegacy = []string{
+	"account    [success=1 default=ignore] pam_succeed_if.so quiet uid < 1000",
+}
 
 type pamPart struct{}
 
@@ -315,7 +329,7 @@ func applyPam(e Env, install bool) error {
 }
 
 func isPamLine(l string) bool {
-	for _, z := range pamBlock {
+	for _, z := range append(pamBlock, pamLegacy...) {
 		if l == z {
 			return true
 		}

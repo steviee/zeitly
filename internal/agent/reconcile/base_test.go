@@ -77,11 +77,11 @@ func TestPamInsertIdempotent(t *testing.T) {
 				break
 			}
 		}
-		if firstAccount < 0 || lines[firstAccount] != pamSkipLine || lines[firstAccount+1] != pamExecLine || lines[firstAccount-1] != pamMarker {
+		if firstAccount < 0 || lines[firstAccount] != pamSkipLine || lines[firstAccount+1] != pamExecLine || lines[firstAccount+2] != pamNologinLine || lines[firstAccount-1] != pamMarker {
 			t.Errorf("%s: zeitly lines not first account lines:\n%s", f, got)
 		}
 		// Rest der Datei unverändert.
-		stripped := strings.Replace(got, pamMarker+"\n"+pamSkipLine+"\n"+pamExecLine+"\n", "", 1)
+		stripped := strings.Replace(got, strings.Join(pamBlock, "\n")+"\n", "", 1)
 		if stripped != orig {
 			t.Errorf("%s: rest changed:\n%s", f, got)
 		}
@@ -135,7 +135,7 @@ func TestPamLineMovedIsRepaired(t *testing.T) {
 	p.Apply(e)
 	f := filepath.Join(e.Root, "etc/pam.d/login")
 	s := read(t, f)
-	s = strings.Replace(s, pamMarker+"\n"+pamSkipLine+"\n"+pamExecLine+"\n", "", 1) + pamExecLine + "\n"
+	s = strings.Replace(s, strings.Join(pamBlock, "\n")+"\n", "", 1) + pamExecLine + "\n"
 	writeFile(t, f, s)
 	if ok, _ := p.Check(e); ok {
 		t.Fatal("misplaced line must fail check")
@@ -360,5 +360,29 @@ func TestRemoveAllUnapplied(t *testing.T) {
 	}
 	if len(calls) != 0 {
 		t.Fatalf("systemctl für nie angewendete Teile: %v", calls)
+	}
+}
+
+// Ein Update ersetzt den PAM-Block älterer Versionen vollständig.
+func TestPamUpgradeFromOldBlock(t *testing.T) {
+	e, _ := newEnv(t)
+	f := filepath.Join(e.Root, "etc/pam.d/login")
+	orig := read(t, f)
+	old := "# zeitly: managed by zeitly – do not edit\n" + pamLegacy[0] + "\naccount    required pam_exec.so quiet stdout " + AgentBinary + " pam-check\n"
+	s := strings.Replace(orig, "account", old+"account", 1)
+	writeFile(t, f, s)
+	if ok, _ := (pamPart{}).Check(e); ok {
+		t.Fatal("alter Block gilt als aktuell")
+	}
+	if err := (pamPart{}).Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, f)
+	if strings.Contains(got, "stdout") || strings.Contains(got, pamLegacy[0]) || strings.Count(got, pamNologinLine) != 1 {
+		t.Fatalf("nach Update:\n%s", got)
+	}
+	(pamPart{}).Remove(e)
+	if read(t, f) != orig {
+		t.Fatal("Remove nicht byte-gleich")
 	}
 }
