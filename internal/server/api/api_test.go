@@ -92,7 +92,7 @@ func rulesFor(resp protocol.SyncResponse, uid int) protocol.AccountRules {
 
 func TestSyncUnauthorized(t *testing.T) {
 	e := newEnv(t)
-	for _, tok := range []string{"", "falsch"} {
+	for _, tok := range []string{"", "wrong"} {
 		if rec := e.post(t, "/api/agent/sync", tok, protocol.SyncRequest{}); rec.Code != http.StatusUnauthorized {
 			t.Errorf("token %q: %d", tok, rec.Code)
 		}
@@ -134,7 +134,7 @@ func TestSyncRecordsMinutesOnce(t *testing.T) {
 	e := newEnv(t)
 	m := []protocol.MinuteReport{{UID: 1000, Minute: now.Add(-time.Minute).Truncate(time.Minute).Unix(), Apps: map[string]string{"steam:1": "Spiel"}}}
 	e.sync(t, protocol.SyncRequest{Minutes: m})
-	resp := e.sync(t, protocol.SyncRequest{Minutes: m}) // Wiederholung nach verlorener Antwort
+	resp := e.sync(t, protocol.SyncRequest{Minutes: m}) // retry after a lost response
 	if r := rulesFor(resp, 1000); r.UsedMin != 1 {
 		t.Fatalf("used=%d", r.UsedMin)
 	}
@@ -145,7 +145,7 @@ func TestSyncNewAccountUnmanaged(t *testing.T) {
 	resp := e.sync(t, protocol.SyncRequest{Accounts: []protocol.Account{
 		{UID: 1000, Username: "ben"}, {UID: 1001, Username: "parent"}, {UID: 1002, Username: "gast"}}})
 	if r := rulesFor(resp, 1002); r.UID != 1002 || r.Managed {
-		t.Fatalf("neues Konto: %+v", r)
+		t.Fatalf("new account: %+v", r)
 	}
 	acc, _ := e.s.Accounts(e.dev)
 	if len(acc) != 3 || acc[2].Decided {
@@ -165,19 +165,19 @@ func TestRequestRejectedWhenLocked(t *testing.T) {
 func TestRequestFlow(t *testing.T) {
 	e := newEnv(t)
 	if rec := e.post(t, "/api/agent/request", "tok-a", protocol.TimeRequest{UID: 1001, Minutes: 30}); rec.Code != http.StatusConflict {
-		t.Fatalf("nicht verwaltet: %d", rec.Code)
+		t.Fatalf("unmanaged: %d", rec.Code)
 	}
-	if rec := e.post(t, "/api/agent/request", "tok-a", protocol.TimeRequest{UID: 1000, Minutes: 30, Reason: "bitte"}); rec.Code != http.StatusNoContent {
-		t.Fatalf("anfrage: %d %s", rec.Code, rec.Body)
+	if rec := e.post(t, "/api/agent/request", "tok-a", protocol.TimeRequest{UID: 1000, Minutes: 30, Reason: "please"}); rec.Code != http.StatusNoContent {
+		t.Fatalf("request: %d %s", rec.Code, rec.Body)
 	}
 	if len(e.notes) != 1 || e.notes[0] != "Ben@kid-pc" {
 		t.Fatalf("notes=%v", e.notes)
 	}
 	if rec := e.post(t, "/api/agent/request", "tok-b", protocol.TimeRequest{UID: 1000, Minutes: 15}); rec.Code != http.StatusConflict || rec.Body.String() != "bereits offen\n" {
-		t.Fatalf("zweite: %d %q", rec.Code, rec.Body)
+		t.Fatalf("second: %d %q", rec.Code, rec.Body)
 	}
 	if r := rulesFor(e.sync(t, protocol.SyncRequest{}), 1000); !r.RequestOpen {
-		t.Fatal("RequestOpen fehlt")
+		t.Fatal("RequestOpen missing")
 	}
 	open, _ := e.s.OpenRequest(e.person, now)
 	e.s.DecideRequest(open.ID, true, 30, "mama", time.Date(2026, 12, 1, 4, 0, 0, 0, time.Local), now)
@@ -189,7 +189,7 @@ func TestRequestFlow(t *testing.T) {
 		t.Fatalf("rules=%+v", r)
 	}
 	if resp = e.sync(t, protocol.SyncRequest{}); len(resp.RequestUpdates) != 0 {
-		t.Fatal("Entscheidung doppelt zugestellt")
+		t.Fatal("decision delivered twice")
 	}
 }
 
@@ -208,7 +208,7 @@ func TestDesiredMapsSwitches(t *testing.T) {
 	}
 	b, _ := json.Marshal(d)
 	if bytes.Contains(b, []byte("parent")) {
-		t.Fatalf("nicht verwaltetes Konto im Sollzustand: %s", b)
+		t.Fatalf("unmanaged account in desired state: %s", b)
 	}
 }
 
@@ -221,12 +221,12 @@ func TestUninstallCommand(t *testing.T) {
 	}
 }
 
-// Ende-zu-Ende: echter Agent-Client mit gepinntem Zertifikat gegen die API,
-// inklusive Selbst-Update.
+// End to end: the real agent client with a pinned certificate against the
+// API, including the self-update.
 func TestAgentClientAgainstAPI(t *testing.T) {
 	e := newEnv(t)
 	bin := t.TempDir()
-	os.WriteFile(filepath.Join(bin, "zeitly-agent-v2"), []byte("neue binary"), 0o755)
+	os.WriteFile(filepath.Join(bin, "zeitly-agent-v2"), []byte("new binary"), 0o755)
 	e.h.BinDir = bin
 	cert, fp, err := tlsutil.EnsureCert(t.TempDir())
 	if err != nil {
@@ -249,7 +249,7 @@ func TestAgentClientAgainstAPI(t *testing.T) {
 	if err := c.FetchBinary(context.Background(), "v2", resp.Desired.AgentSHA256, dst); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(dst); string(b) != "neue binary" {
+	if b, _ := os.ReadFile(dst); string(b) != "new binary" {
 		t.Fatalf("binary=%q", b)
 	}
 	if err := c.Request(context.Background(), protocol.TimeRequest{UID: 1001, Minutes: 15}); err == nil || err.Error() != "nicht verwaltet" {
@@ -267,7 +267,7 @@ func TestRequestLimits(t *testing.T) {
 		return e.post(t, "/api/agent/request", "tok-a", protocol.TimeRequest{UID: 1000, Minutes: 15})
 	}
 	if rec := ask(); rec.Code != http.StatusNoContent {
-		t.Fatalf("erste: %d", rec.Code)
+		t.Fatalf("first: %d", rec.Code)
 	}
 	open, _ := e.s.OpenRequest(e.person, now)
 	e.s.DecideRequest(open.ID, false, 0, "mama", day, now.Add(-5*time.Minute))
@@ -275,26 +275,26 @@ func TestRequestLimits(t *testing.T) {
 		t.Fatalf("pause: %d %q", rec.Code, rec.Body)
 	}
 	if r := rulesFor(e.sync(t, protocol.SyncRequest{}), 1000); !r.RequestBlocked {
-		t.Fatal("RequestBlocked fehlt während der Pause")
+		t.Fatal("RequestBlocked missing during the pause")
 	}
 	e.h.Now = func() time.Time { return now.Add(11 * time.Minute) }
 	if rec := ask(); rec.Code != http.StatusNoContent {
-		t.Fatalf("nach der Pause: %d %s", rec.Code, rec.Body)
+		t.Fatalf("after the pause: %d %s", rec.Code, rec.Body)
 	}
 	open, _ = e.s.OpenRequest(e.person, now.Add(11*time.Minute))
 	e.s.DecideRequest(open.ID, true, 15, "mama", day, now.Add(11*time.Minute))
 	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "limit:2\n" {
 		t.Fatalf("limit: %d %q", rec.Code, rec.Body)
 	}
-	// Ohne Grenzen (Standard) und mit „Heute keine Anfragen mehr“.
+	// Without limits (the default) and with "No more requests today".
 	p.RequestDailyMax, p.RequestCooldownMin = 0, 0
 	e.s.UpdatePerson(p)
 	e.s.SetRequestsOff(e.person, day.AddDate(0, 0, 1))
 	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "abgeschaltet\n" {
-		t.Fatalf("abgeschaltet: %d %q", rec.Code, rec.Body)
+		t.Fatalf("turned off: %d %q", rec.Code, rec.Body)
 	}
 	e.s.SetRequestsOff(e.person, time.Time{})
 	if rec := ask(); rec.Code != http.StatusNoContent {
-		t.Fatalf("wieder erlaubt: %d %s", rec.Code, rec.Body)
+		t.Fatalf("allowed again: %d %s", rec.Code, rec.Body)
 	}
 }

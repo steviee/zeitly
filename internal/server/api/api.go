@@ -1,5 +1,5 @@
-// Package api ist die Agent-API des Servers (Spec 7.5): Abgleich,
-// Zeitanfragen und Agent-Updates, nur mit Geräte-Token über HTTPS.
+// Package api is the server's agent API (spec 7.5): sync, time requests
+// and agent updates, only with a device token over HTTPS.
 package api
 
 import (
@@ -22,30 +22,30 @@ import (
 	"github.com/steviee/zeitly/internal/server/store"
 )
 
-// Notifier benachrichtigt die Eltern über eine neue Anfrage (Task 14: ntfy).
+// Notifier tells the parents about a new request (ntfy).
 type Notifier interface {
 	Request(r store.Request, person, device string) error
 }
 
-// UninstallSetting ist der Einstellungs-Schlüssel, der einem Rechner beim
-// nächsten Abgleich den Befehl „uninstall“ schickt.
+// UninstallSetting is the settings key that sends a device the
+// "uninstall" command on its next sync.
 func UninstallSetting(deviceID int64) string {
 	return "device_uninstall_" + strconv.FormatInt(deviceID, 10)
 }
 
-// HashToken liefert den gespeicherten Hash eines Geräte-Tokens.
+// HashToken returns the stored hash of a device token.
 func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
 
-// Handler beantwortet die Agent-API.
+// Handler serves the agent API.
 type Handler struct {
 	Store     *store.Store
-	BinDir    string // enthält zeitly-agent-<version>
+	BinDir    string // contains zeitly-agent-<version>
 	Now       func() time.Time
-	Notifier  Notifier // nil: keine Benachrichtigung
-	SSHPubKey string   // authorized_keys-Zeile des Servers
+	Notifier  Notifier // nil: no notification
+	SSHPubKey string   // the server's authorized_keys line
 
 	mux     *http.ServeMux
 	binMu   sync.Mutex
@@ -57,7 +57,16 @@ type binaryInfo struct {
 	mod                time.Time
 }
 
-// NewHandler baut die API.
+// Error bodies of POST /api/agent/request with status 409. They are wire
+// codes, not UI text: the agent matches them literally and shows its own
+// translated sentence, so they must stay exactly as they are.
+const (
+	codeNotManaged  = "nicht verwaltet"
+	codeLocked      = "gesperrt"
+	codeAlreadyOpen = "bereits offen"
+)
+
+// NewHandler builds the API.
 func NewHandler(s *store.Store, binDir string, now func() time.Time) *Handler {
 	if now == nil {
 		now = time.Now
@@ -77,12 +86,12 @@ func (h *Handler) auth(next deviceHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || tok == "" {
-			http.Error(w, "nicht angemeldet", http.StatusUnauthorized)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		d, err := h.Store.DeviceByToken(HashToken(tok))
 		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "nicht angemeldet", http.StatusUnauthorized)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		if err != nil {
@@ -95,17 +104,17 @@ func (h *Handler) auth(next deviceHandler) http.HandlerFunc {
 
 func internal(w http.ResponseWriter, err error) {
 	log.Printf("api: %v", err)
-	http.Error(w, "interner fehler", http.StatusInternalServerError)
+	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
 func (h *Handler) sync(w http.ResponseWriter, r *http.Request, d store.Device) {
 	var req protocol.SyncRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req); err != nil {
-		http.Error(w, "ungültige anfrage", http.StatusBadRequest)
+		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
 	now := h.Now()
-	// Ohne Kontenliste (z. B. /etc/passwd nicht lesbar) nichts löschen.
+	// Without an account list (e.g. /etc/passwd unreadable) delete nothing.
 	if len(req.Accounts) > 0 {
 		if err := h.Store.SetAccounts(d.ID, req.Accounts); err != nil {
 			internal(w, err)
@@ -133,9 +142,9 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request, d store.Device) {
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		return
 	}
-	// Erst nach dem Schreiben als zugestellt vermerken.
+	// Mark as delivered only after the response has been written.
 	if err := h.Store.MarkDelivered(ids, now); err != nil {
-		log.Printf("api: zustellung vermerken: %v", err)
+		log.Printf("api: mark delivered: %v", err)
 	}
 }
 
@@ -175,7 +184,7 @@ func (h *Handler) response(deviceID int64, now time.Time) (protocol.SyncResponse
 func (h *Handler) request(w http.ResponseWriter, r *http.Request, d store.Device) {
 	var req protocol.TimeRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil || req.Minutes < 1 || req.Minutes > 240 {
-		http.Error(w, "ungültige anfrage", http.StatusBadRequest)
+		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
 	if len(req.Reason) > 500 {
@@ -194,21 +203,21 @@ func (h *Handler) request(w http.ResponseWriter, r *http.Request, d store.Device
 		}
 	}
 	if personID == nil {
-		http.Error(w, "nicht verwaltet", http.StatusConflict)
+		http.Error(w, codeNotManaged, http.StatusConflict)
 		return
 	}
 	if lock, err := h.Store.ActiveLock(*personID, now); err != nil {
 		internal(w, err)
 		return
 	} else if lock != nil {
-		http.Error(w, "gesperrt", http.StatusConflict)
+		http.Error(w, codeLocked, http.StatusConflict)
 		return
 	}
 	if open, err := h.Store.OpenRequest(*personID, now); err != nil {
 		internal(w, err)
 		return
 	} else if open != nil {
-		http.Error(w, "bereits offen", http.StatusConflict)
+		http.Error(w, codeAlreadyOpen, http.StatusConflict)
 		return
 	}
 	p, err := h.Store.GetPerson(*personID)
@@ -230,8 +239,8 @@ func (h *Handler) request(w http.ResponseWriter, r *http.Request, d store.Device
 	}
 	if h.Notifier != nil {
 		if err := h.Notifier.Request(q, p.Name, d.Hostname); err != nil {
-			// Die Anfrage bleibt bestehen und erscheint im UI.
-			log.Printf("api: benachrichtigung für anfrage %d: %v", q.ID, err)
+			// The request stays and shows up in the UI.
+			log.Printf("api: notification for request %d: %v", q.ID, err)
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -239,7 +248,7 @@ func (h *Handler) request(w http.ResponseWriter, r *http.Request, d store.Device
 
 var versionRe = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
 
-// LatestAgent findet die neueste Agent-Binary zeitly-agent-<version> in dir.
+// LatestAgent finds the newest agent binary zeitly-agent-<version> in dir.
 func LatestAgent(dir string) (path, version string, ok bool) {
 	if dir == "" {
 		return "", "", false
@@ -259,8 +268,8 @@ func LatestAgent(dir string) (path, version string, ok bool) {
 	return path, version, best != nil
 }
 
-// agentBinary liefert Version und SHA-256 der neuesten Agent-Binary
-// (zwischengespeichert, solange sie sich nicht ändert).
+// agentBinary returns version and SHA-256 of the newest agent binary
+// (cached as long as it does not change).
 func (h *Handler) agentBinary() (binaryInfo, bool) {
 	path, version, ok := LatestAgent(h.BinDir)
 	if !ok {

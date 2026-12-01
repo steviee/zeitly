@@ -1,15 +1,19 @@
-// Command zeitly-server ist der Server von zeitly: Web-UI und ntfy-Aktionen
-// über HTTP, Agent-API über HTTPS mit selbstsigniertem, gepinntem Zertifikat.
+// Command zeitly-server is zeitly's server: web UI and ntfy actions over
+// HTTP, agent API over HTTPS with a self-signed, pinned certificate.
 //
-// Umgebungsvariablen:
+// Environment variables:
 //
-//	ZEITLY_DATA         Datenverzeichnis (Standard /data)
-//	ZEITLY_HTTP         Adresse des Web-UI (Standard :8080)
-//	ZEITLY_AGENT_HTTPS  Adresse der Agent-API (Standard :8443)
-//	ZEITLY_PUBLIC_URL   Adresse des Web-UI im Heimnetz, für ntfy-Knöpfe
-//	ZEITLY_AGENT_URL    Adresse der Agent-API, landet in der Agent-Konfiguration
-//	ZEITLY_BIN          Verzeichnis mit zeitly-agent-<version> (Standard /opt/zeitly/bin)
-//	TZ                  Zeitzone der Tagesgrenzen (Standard Europe/Berlin)
+//	ZEITLY_DATA         data directory (default /data)
+//	ZEITLY_HTTP         address of the web UI (default :8080)
+//	ZEITLY_AGENT_HTTPS  address of the agent API (default :8443)
+//	ZEITLY_PUBLIC_URL   address of the web UI on the home network, for ntfy buttons
+//	ZEITLY_AGENT_URL    address of the agent API, written to the agent configuration
+//	ZEITLY_BIN          directory with zeitly-agent-<version> (default /opt/zeitly/bin)
+//	TZ                  time zone of the day boundaries (default Europe/Berlin)
+//
+// The web UI follows each browser's language (cookie or Accept-Language).
+// Push notifications use the language chosen on the Settings page; the
+// process locale is not used, because a container has none worth reading.
 package main
 
 import (
@@ -71,26 +75,26 @@ func run() error {
 
 	st, err := store.Open(filepath.Join(data, "zeitly.db"))
 	if err != nil {
-		return fmt.Errorf("datenbank: %w", err)
+		return fmt.Errorf("database: %w", err)
 	}
 	defer st.Close()
 	cert, fp, err := tlsutil.EnsureCert(data)
 	if err != nil {
-		return fmt.Errorf("zertifikat: %w", err)
+		return fmt.Errorf("certificate: %w", err)
 	}
 	signer, sshLine, err := provision.EnsureKeypair(data)
 	if err != nil {
-		return fmt.Errorf("ssh-schlüssel: %w", err)
+		return fmt.Errorf("ssh key: %w", err)
 	}
 	if _, v, ok := api.LatestAgent(binDir); ok {
-		log.Printf("agent-binary %s aus %s", v, binDir)
+		log.Printf("agent binary %s from %s", v, binDir)
 	} else {
-		log.Printf("warnung: keine agent-binary in %s, Rechner hinzufügen und Updates gehen nicht", binDir)
+		log.Printf("warning: no agent binary in %s, adding devices and agent updates will not work", binDir)
 	}
 	if agentURL == "" {
-		log.Printf("warnung: ZEITLY_AGENT_URL fehlt, Rechner hinzufügen geht nicht")
+		log.Printf("warning: ZEITLY_AGENT_URL is not set, adding devices will not work")
 	}
-	log.Printf("agent-api-zertifikat sha256 %s", fp)
+	log.Printf("agent API certificate sha256 %s", fp)
 
 	agentAPI := api.NewHandler(st, binDir, time.Now)
 	agentAPI.SSHPubKey = sshLine
@@ -119,8 +123,8 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	errc := make(chan error, 2)
-	go func() { log.Printf("web-ui auf %s", httpAddr); errc <- httpSrv.ListenAndServe() }()
-	go func() { log.Printf("agent-api auf %s", httpsAddr); errc <- apiSrv.ListenAndServeTLS("", "") }()
+	go func() { log.Printf("web UI on %s", httpAddr); errc <- httpSrv.ListenAndServe() }()
+	go func() { log.Printf("agent API on %s", httpsAddr); errc <- apiSrv.ListenAndServeTLS("", "") }()
 	go compactLoop(ctx, st)
 
 	select {
@@ -137,7 +141,7 @@ func run() error {
 	return nil
 }
 
-// compactLoop fasst stündlich alte Minuten zu Tagessummen zusammen.
+// compactLoop folds old minutes into daily totals once an hour.
 func compactLoop(ctx context.Context, st *store.Store) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()

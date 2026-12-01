@@ -13,7 +13,7 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// Facts sind die geprüften Voraussetzungen eines Rechners.
+// Facts are the checked prerequisites of a device.
 type Facts struct {
 	Hostname      string
 	OS            string // PRETTY_NAME
@@ -26,7 +26,8 @@ type Facts struct {
 	HasSystemd    bool
 }
 
-// Missing listet fehlende Voraussetzungen (leer: alles da).
+// Missing lists missing prerequisites (empty: everything is there).
+// The entries are program names and need no translation.
 func (f Facts) Missing() []string {
 	var m []string
 	if !f.HasSystemd {
@@ -50,7 +51,7 @@ func (f Facts) Missing() []string {
 const checkScript = `cat /etc/os-release; echo "ZEITLY_ARCH=$(uname -m)"; echo "ZEITLY_HOST=$(cat /etc/hostname 2>/dev/null || uname -n)"
 for c in gnome-shell notify-send zenity nmcli systemctl; do command -v "$c" >/dev/null 2>&1 && echo "ZEITLY_HAS=$c"; done`
 
-// Check prüft die Voraussetzungen. Nur Arch-basierte Systeme werden unterstützt.
+// Check checks the prerequisites. Only Arch-based systems are supported.
 func Check(r Runner) (Facts, error) {
 	out, err := r.Run(checkScript, nil)
 	if err != nil {
@@ -92,16 +93,16 @@ func Check(r Runner) (Facts, error) {
 		}
 	}
 	if f.ID != "arch" && !strings.Contains(" "+idLike+" ", " arch ") {
-		return f, fmt.Errorf("nicht unterstützt: %s", f.ID)
+		return f, fmt.Errorf("not supported: %s", f.ID)
 	}
 	if f.Arch != "x86_64" {
-		return f, fmt.Errorf("nicht unterstützt: Architektur %s", f.Arch)
+		return f, fmt.Errorf("not supported: architecture %s", f.Arch)
 	}
 	return f, nil
 }
 
-// ListAccounts liefert die verwaltbaren Konten: UID ≥ 1000, nicht nobody,
-// Shell nicht nologin/false.
+// ListAccounts returns the manageable accounts: UID ≥ 1000, not nobody,
+// shell not nologin/false.
 func ListAccounts(r Runner) ([]protocol.Account, error) {
 	out, err := r.Run("getent passwd", nil)
 	if err != nil {
@@ -126,14 +127,14 @@ func ListAccounts(r Runner) ([]protocol.Account, error) {
 	return accs, sc.Err()
 }
 
-// InstallParams ist, was auf den Rechner kommt.
+// InstallParams is what gets installed on the device.
 type InstallParams struct {
 	AgentBinary []byte
 	Config      syncclient.Config
 }
 
-// Install kopiert Binary, Konfiguration und Unit und startet den Dienst.
-// Den Rest (PAM, Hooks, Schalter) stellt der Agent selbst her.
+// Install copies binary, configuration and unit and starts the service.
+// The agent sets up the rest (PAM, hooks, switches) itself.
 func Install(r Runner, p InstallParams) error {
 	cfg, err := json.MarshalIndent(p.Config, "", "  ")
 	if err != nil {
@@ -157,7 +158,7 @@ func Install(r Runner, p InstallParams) error {
 	return nil
 }
 
-// Uninstall lässt den Agenten alles zurücknehmen und sich entfernen.
+// Uninstall makes the agent revert everything and remove itself.
 func Uninstall(r Runner) error {
 	_, err := r.Run(reconcile.AgentBinary+" uninstall", nil)
 	return err

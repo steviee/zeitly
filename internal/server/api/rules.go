@@ -11,8 +11,8 @@ import (
 	"github.com/steviee/zeitly/internal/usage"
 )
 
-// BuildRules liefert die Regeln für alle Konten eines Rechners (Spec 6.2).
-// Nicht zugeordnete Konten sind „nicht verwaltet“.
+// BuildRules returns the rules for all accounts of a device (spec 6.2).
+// Unassigned accounts are unmanaged.
 func BuildRules(s *store.Store, deviceID int64, now time.Time) ([]protocol.AccountRules, error) {
 	accounts, err := s.Accounts(deviceID)
 	if err != nil {
@@ -39,7 +39,7 @@ func BuildRules(s *store.Store, deviceID int64, now time.Time) ([]protocol.Accou
 	return out, nil
 }
 
-// PersonRules liefert die Regeln einer Person (ohne UID).
+// PersonRules returns a person's rules (without UID).
 func PersonRules(s *store.Store, personID int64, now time.Time) (protocol.AccountRules, error) {
 	p, err := s.GetPerson(personID)
 	if err != nil {
@@ -83,8 +83,8 @@ func PersonRules(s *store.Store, personID int64, now time.Time) (protocol.Accoun
 	return r, nil
 }
 
-// BuildDesired bildet die Schalter der Personen auf die Benutzernamen ihrer
-// verwalteten Konten auf diesem Rechner ab (Spec 6.6).
+// BuildDesired maps the persons' switches to the user names of their
+// managed accounts on this device (spec 6.6).
 func BuildDesired(s *store.Store, d store.Device, sshPubKey string) (protocol.DesiredState, error) {
 	want := protocol.DesiredState{
 		ServerSSHPubKey: sshPubKey,
@@ -123,7 +123,7 @@ func BuildDesired(s *store.Store, d store.Device, sshPubKey string) (protocol.De
 	return want, nil
 }
 
-// AppRules liefert die mitgelieferten Regeln und die aus der Datenbank.
+// AppRules returns the built-in rules followed by those from the database.
 func AppRules(s *store.Store) ([]protocol.AppRule, error) {
 	own, err := s.ListAppRules()
 	if err != nil {
@@ -136,10 +136,11 @@ func AppRules(s *store.Store) ([]protocol.AppRule, error) {
 	return out, nil
 }
 
-// RequestBlock prüft die optionalen Anfrage-Grenzen einer Person und liefert
-// den Grund, warum gerade keine Anfrage geht ("" = erlaubt):
-// "abgeschaltet", "limit:<n>" (Tageslimit n erreicht) oder "pause:<min>"
-// (Minuten bis zum Ende der Pause nach einer Ablehnung).
+// RequestBlock checks a person's optional request limits and returns why
+// no request is possible right now ("" = allowed): "abgeschaltet" (turned
+// off for today), "limit:<n>" (daily limit n reached) or "pause:<min>"
+// (minutes until the pause after a denial ends). These are wire codes the
+// agent matches literally (see codeNotManaged), not UI text.
 func RequestBlock(s *store.Store, p store.Person, now time.Time) (string, error) {
 	if !p.RequestsOffUntil.IsZero() && now.Before(p.RequestsOffUntil) {
 		return "abgeschaltet", nil

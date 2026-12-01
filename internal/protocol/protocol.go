@@ -1,21 +1,25 @@
-// Package protocol enthält die JSON-Typen, die Agent und Server austauschen.
+// Package protocol holds the JSON types that agent and server exchange.
+//
+// Everything here is wire format: field names, event kinds, part names and
+// states are language-neutral codes. Each side renders them in its own UI
+// language.
 package protocol
 
-// Account ist ein Linux-Benutzerkonto auf einem Rechner.
+// Account is a Linux user account on a device.
 type Account struct {
 	UID      int    `json:"uid"`
 	Username string `json:"username"`
 	Shell    string `json:"shell"`
 }
 
-// MinuteReport meldet eine genutzte Minute eines Kontos.
+// MinuteReport reports one used minute of an account.
 type MinuteReport struct {
 	UID    int               `json:"uid"`
-	Minute int64             `json:"minute"` // Unix-Sekunden, auf Minute abgerundet
-	Apps   map[string]string `json:"apps"`   // App-Schlüssel → Anzeigename
+	Minute int64             `json:"minute"` // Unix seconds, rounded down to the minute
+	Apps   map[string]string `json:"apps"`   // app key → display name
 }
 
-// Event-Arten.
+// Event kinds.
 const (
 	EventNetDown        = "net_down"
 	EventNetUp          = "net_up"
@@ -27,7 +31,8 @@ const (
 	EventAgentError     = "agent_error"
 )
 
-// Event ist ein Ereignis auf einem Rechner.
+// Event is something that happened on a device. Data carries the details
+// as key/value pairs (for example duration_s, reason, part, detail).
 type Event struct {
 	ID   string            `json:"id"`
 	Kind string            `json:"kind"`
@@ -35,7 +40,7 @@ type Event struct {
 	Data map[string]string `json:"data,omitempty"`
 }
 
-// Zustände eines Sollzustand-Teils.
+// States of a desired-state part.
 const (
 	PartOK       = "ok"
 	PartRepaired = "repaired"
@@ -43,14 +48,14 @@ const (
 	PartError    = "error"
 )
 
-// PartStatus ist der Zustand eines Teils des Sollzustands.
+// PartStatus is the state of one part of the desired state.
 type PartStatus struct {
 	Part   string `json:"part"`
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
 }
 
-// SyncRequest schickt der Agent bei jedem Abgleich.
+// SyncRequest is what the agent sends on every sync.
 type SyncRequest struct {
 	AgentVersion string         `json:"agent_version"`
 	Hostname     string         `json:"hostname"`
@@ -61,26 +66,26 @@ type SyncRequest struct {
 	ClockUnix    int64          `json:"clock_unix"`
 }
 
-// AccountRules sind die Regeln für ein Konto, Stand Server.
+// AccountRules are the rules for one account, as the server sees them.
 type AccountRules struct {
 	UID             int    `json:"uid"`
 	Managed         bool   `json:"managed"`
 	PersonID        int64  `json:"person_id"`
-	DailyBudgetMin  *int   `json:"daily_budget_min"` // nil = kein Limit
+	DailyBudgetMin  *int   `json:"daily_budget_min"` // nil = no limit
 	GrantedMin      int    `json:"granted_min"`
-	UsedMin         int    `json:"used_min"` // Personenverbrauch heute, alle Rechner
+	UsedMin         int    `json:"used_min"` // the person's usage today, all devices
 	ResetHHMM       string `json:"reset_hhmm"`
 	ManualLock      bool   `json:"manual_lock"`
-	ManualLockUntil int64  `json:"manual_lock_until"` // 0 = bis Freigabe
+	ManualLockUntil int64  `json:"manual_lock_until"` // 0 = until unlocked
 	NetGraceSec     int    `json:"net_grace_sec"`
 	NetCountdownSec int    `json:"net_countdown_sec"`
 	RequestOpen     bool   `json:"request_open"`
-	// RequestBlocked: gerade keine Anfrage möglich (abgeschaltet, Tageslimit
-	// erreicht oder Pause nach Ablehnung). Der Agent zeigt dann keinen Knopf.
+	// RequestBlocked: no request is possible right now (turned off, daily
+	// limit reached or pause after a denial). The agent then hides the button.
 	RequestBlocked bool `json:"request_blocked,omitempty"`
 }
 
-// DesiredState ist der Sollzustand eines Rechners.
+// DesiredState is the desired state of a device.
 type DesiredState struct {
 	AgentVersion        string   `json:"agent_version"`
 	AgentSHA256         string   `json:"agent_sha256"`
@@ -92,7 +97,7 @@ type DesiredState struct {
 	AutoUpdates         bool     `json:"auto_updates"`
 }
 
-// AppRule ordnet Kindprozesse eines Scopes einem eigenen App-Schlüssel zu.
+// AppRule maps child processes of a scope to their own app key.
 type AppRule struct {
 	Key          string `json:"key"`
 	Name         string `json:"name"`
@@ -100,28 +105,28 @@ type AppRule struct {
 	CmdlineRegex string `json:"cmdline_regex"`
 }
 
-// Befehls-Arten.
+// Command kinds.
 const CommandUninstall = "uninstall"
 
-// Command ist ein Befehl des Servers an den Agenten.
+// Command is an instruction from the server to the agent.
 type Command struct {
 	Kind string `json:"kind"`
 }
 
-// Status einer Zeitanfrage.
+// States of a time request.
 const (
 	RequestApproved = "approved"
 	RequestDenied   = "denied"
 )
 
-// RequestUpdate teilt dem Agenten eine Entscheidung zu einer Anfrage mit.
+// RequestUpdate tells the agent the decision on a request.
 type RequestUpdate struct {
 	UID     int    `json:"uid"`
 	Status  string `json:"status"`
 	Minutes int    `json:"minutes"`
 }
 
-// SyncResponse ist die Antwort des Servers auf einen Abgleich.
+// SyncResponse is the server's answer to a sync.
 type SyncResponse struct {
 	ServerTime     int64           `json:"server_time"`
 	Rules          []AccountRules  `json:"rules"`
@@ -131,7 +136,7 @@ type SyncResponse struct {
 	RequestUpdates []RequestUpdate `json:"request_updates"`
 }
 
-// TimeRequest ist eine Anfrage nach mehr Zeit.
+// TimeRequest is a request for more time.
 type TimeRequest struct {
 	UID     int    `json:"uid"`
 	Minutes int    `json:"minutes"`

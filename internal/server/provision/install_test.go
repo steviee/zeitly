@@ -20,7 +20,7 @@ type call struct {
 
 type fakeRunner struct {
 	calls []call
-	out   map[string]string // Präfix des Befehls → Ausgabe
+	out   map[string]string // command prefix → output
 }
 
 func (f *fakeRunner) Run(cmd string, stdin []byte) ([]byte, error) {
@@ -47,7 +47,7 @@ func TestListAccounts(t *testing.T) {
 
 func TestCheckRejectsNonArch(t *testing.T) {
 	r := &fakeRunner{out: map[string]string{"cat /etc/os-release": "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\nZEITLY_ARCH=x86_64\n"}}
-	if _, err := Check(r); err == nil || err.Error() != "nicht unterstützt: ubuntu" {
+	if _, err := Check(r); err == nil || err.Error() != "not supported: ubuntu" {
 		t.Fatalf("err=%v", err)
 	}
 }
@@ -63,17 +63,17 @@ func TestCheckCachyOS(t *testing.T) {
 
 func TestInstallCommands(t *testing.T) {
 	r := &fakeRunner{}
-	cfg := syncclient.Config{ServerURL: "https://zeitly.lan:8443", Token: "geraete-token", CertSHA256: "abcd"}
+	cfg := syncclient.Config{ServerURL: "https://zeitly.lan:8443", Token: "device-token", CertSHA256: "abcd"}
 	if err := Install(r, InstallParams{AgentBinary: []byte("ELF"), Config: cfg}); err != nil {
 		t.Fatal(err)
 	}
 	var sawConfig, sawUnit bool
 	for _, c := range r.calls {
 		if !strings.HasPrefix(command(c.cmd, false), "sh -c '") || !strings.HasPrefix(command(c.cmd, true), "sudo -S -p '' sh -c '") {
-			t.Errorf("befehl: %s", command(c.cmd, false))
+			t.Errorf("command: %s", command(c.cmd, false))
 		}
-		if strings.Contains(c.cmd, "geraete-token") {
-			t.Errorf("Token in der Befehlszeile: %s", c.cmd)
+		if strings.Contains(c.cmd, "device-token") {
+			t.Errorf("token on the command line: %s", c.cmd)
 		}
 		if strings.Contains(c.cmd, "config.json") {
 			var got syncclient.Config
@@ -97,10 +97,10 @@ func TestQuoting(t *testing.T) {
 	}
 }
 
-// Ein sudo-Passwort darf nie in der Befehlszeile landen.
+// A sudo password must never end up on the command line.
 func TestSudoPasswordOnlyOnStdin(t *testing.T) {
 	cmd := command("systemctl restart zeitly-agent.service", true)
-	if strings.Contains(cmd, "geheim") || !strings.HasPrefix(cmd, "sudo -S -p ''") {
+	if strings.Contains(cmd, "secret") || !strings.HasPrefix(cmd, "sudo -S -p ''") {
 		t.Fatal(cmd)
 	}
 }
@@ -129,10 +129,10 @@ func TestHostKeysTOFU(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := hk.Callback("pc:22", addr, s2.PublicKey()); err == nil {
-		t.Fatal("geänderter Host-Key akzeptiert")
+		t.Fatal("changed host key accepted")
 	}
 	if err := hk.Callback("pc:2222", addr, s2.PublicKey()); err != nil {
-		t.Fatalf("anderer Port: %v", err)
+		t.Fatalf("other port: %v", err)
 	}
 	var _ ssh.PublicKey = s1.PublicKey()
 }
