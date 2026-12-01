@@ -157,7 +157,17 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
 - [ ] **Arch Linux + GNOME in general,** tested beyond CachyOS (plain Arch, EndeavourOS).
 - [ ] **Weekly budget** in addition to the daily limit; per-weekday limits.
 - [ ] **Time windows** ("not after 21:00", "not before school").
-- [ ] **Remote access via VPN** (WireGuard/Tailscale) instead of home network only.
+- [ ] **zeitly on your phone, from anywhere — via Tailscale.** Answer requests and lock
+      PCs while you're out, without opening a single port:
+      - the server joins your tailnet itself (`tsnet`) and gets a real HTTPS certificate
+        (`zeitly.<tailnet>.ts.net`); works behind CGNAT/DS-Lite, nothing exposed to the
+        internet, and the ntfy buttons work on the road too;
+      - first step: the web UI as an installable **PWA** (mobile layout, manifest);
+      - then a small **mobile app (Expo, iOS + Android)** on a token-authenticated JSON API
+        for parents, paired by scanning a QR code in the web UI, with push notifications
+        that carry no details ("New request from Mia");
+      - the agent API stays reachable only for the PCs. Exposing the server via DynDNS and
+        port forwarding is deliberately not the recommended path.
 - [ ] **More languages** — the texts live in [`internal/i18n`](internal/i18n); contributions welcome.
 - [ ] Later: other desktops (KDE Plasma) and distributions.
 
