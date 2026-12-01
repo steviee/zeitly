@@ -4,9 +4,10 @@ import (
 	"sync"
 
 	"github.com/steviee/zeitly/internal/enforce"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
-// FakeSessions ist ein Test-Double für Sessions.
+// FakeSessions is a test double for Sessions.
 type FakeSessions struct {
 	mu                 sync.Mutex
 	Sessions           []enforce.Session
@@ -41,7 +42,7 @@ func (f *FakeSessions) Terminate(id string) error {
 	return nil
 }
 
-// FakeLink ist ein Test-Double für Link.
+// FakeLink is a test double for Link.
 type FakeLink struct {
 	mu   sync.Mutex
 	Down bool
@@ -55,11 +56,13 @@ func (f *FakeLink) Up() (bool, error) {
 	return !f.Down, nil
 }
 
-// FakeRunner ist ein Test-Double für UserRunner.
+// FakeRunner is a test double for UserRunner.
 type FakeRunner struct {
 	mu       sync.Mutex
 	Notified []enforce.Action
-	Infos    []string // "titel|text"
+	Infos    []string // "title|body"
+	// Langs records the language of every Info and RequestDialog call.
+	Langs []i18n.Lang
 
 	Indicators   []int
 	IndicatorErr error
@@ -78,20 +81,22 @@ func (f *FakeRunner) Notify(uid int, a enforce.Action) (bool, error) {
 	return f.Click && a.RequestButton, nil
 }
 
-func (f *FakeRunner) RequestDialog(uid int) (int, string, bool, error) {
+func (f *FakeRunner) RequestDialog(uid int, lang i18n.Lang) (int, string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.Langs = append(f.Langs, lang)
 	return f.Dialog.Minutes, f.Dialog.Reason, f.Dialog.OK, nil
 }
 
-func (f *FakeRunner) Info(uid int, title, body string) error {
+func (f *FakeRunner) Info(uid int, lang i18n.Lang, title, body string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.Langs = append(f.Langs, lang)
 	f.Infos = append(f.Infos, title+"|"+body)
 	return nil
 }
 
-// EnsureIndicator merkt sich die Konten.
+// EnsureIndicator records the accounts.
 func (f *FakeRunner) EnsureIndicator(uid int, binary string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

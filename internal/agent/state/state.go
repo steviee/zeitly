@@ -1,6 +1,6 @@
-// Package state hält den persistenten Zustand des Agenten unter
-// /var/lib/zeitly: letzter Serverstand, Netz- und Durchsetzungsgedächtnis,
-// gepufferte Minuten und Ereignisse.
+// Package state holds the agent's persistent state under /var/lib/zeitly:
+// last server state, network and enforcement memory, buffered minutes and
+// events.
 package state
 
 import (
@@ -19,37 +19,37 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// DefaultDir ist das Zustandsverzeichnis auf dem Client.
+// DefaultDir is the state directory on the client.
 const DefaultDir = "/var/lib/zeitly"
 
 const stateFile = "state.json"
 
-// Obergrenzen für den Puffer, falls der Server sehr lange weg ist.
+// Upper limits for the buffer in case the server is gone for a long time.
 const (
-	maxPending = 60 * 24 * 31 // ein Monat Minuten eines Kontos
+	maxPending = 60 * 24 * 31 // one month of minutes of one account
 	maxEvents  = 5000
 )
 
-// State ist der persistierte Zustand.
+// State is the persisted state.
 type State struct {
 	Rules        map[int]protocol.AccountRules `json:"rules"`
-	LastSync     int64                         `json:"last_sync"` // Unix-Sekunden des letzten erfolgreichen Abgleichs
+	LastSync     int64                         `json:"last_sync"` // Unix seconds of the last successful sync
 	Net          netwatch.Snapshot             `json:"net"`
 	Enforce      map[int]*enforce.Memory       `json:"enforce"`
 	Pending      []protocol.MinuteReport       `json:"pending"`
 	Events       []protocol.Event              `json:"events"`
 	AppliedParts []string                      `json:"applied_parts"`
-	// Letzter Sollzustand und App-Regeln vom Server, damit der Agent auch
-	// ohne Server (z. B. nach einem Neustart) reparieren und benennen kann.
+	// Last desired state and app rules from the server, so the agent can
+	// repair and name things without a server too (for example after a reboot).
 	Desired  *protocol.DesiredState `json:"desired,omitempty"`
 	AppRules []protocol.AppRule     `json:"app_rules,omitempty"`
-	// UpdateTried merkt sich pro Version den letzten Update-Versuch
-	// (Unix-Sekunden), damit eine falsch gebaute Binary keinen
-	// Neustart-Kreislauf auslöst.
+	// UpdateTried remembers the last update attempt per version (Unix
+	// seconds), so that a wrongly built binary does not cause a restart
+	// loop.
 	UpdateTried map[string]int64 `json:"update_tried,omitempty"`
 }
 
-// New liefert einen leeren Zustand.
+// New returns an empty state.
 func New() *State {
 	s := &State{}
 	s.init()
@@ -65,7 +65,7 @@ func (s *State) init() {
 	}
 }
 
-// Load liest den Zustand. Fehlt die Datei, gibt es einen leeren Zustand.
+// Load reads the state. If the file is missing, the state is empty.
 func Load(dir string) (*State, error) {
 	b, err := os.ReadFile(filepath.Join(dir, stateFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -82,7 +82,7 @@ func Load(dir string) (*State, error) {
 	return s, nil
 }
 
-// Save schreibt den Zustand atomar (temporäre Datei + rename), Modus 0600.
+// Save writes the state atomically (temp file + rename), mode 0600.
 func (s *State) Save(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -118,8 +118,8 @@ func (s *State) Save(dir string) error {
 	return os.Rename(tmp, filepath.Join(dir, stateFile))
 }
 
-// Record vermerkt eine genutzte Minute. Mehrere Aufrufe für dieselbe
-// (UID, Minute) ergeben einen Eintrag mit der Vereinigung der Apps.
+// Record notes a used minute. Several calls for the same (UID, minute)
+// result in one entry with the union of the apps.
 func (s *State) Record(uid int, at time.Time, apps map[string]string) {
 	minute := at.Truncate(time.Minute).Unix()
 	for i := len(s.Pending) - 1; i >= 0; i-- {
@@ -147,7 +147,7 @@ func (s *State) Record(uid int, at time.Time, apps map[string]string) {
 	}
 }
 
-// AddEvent puffert ein Ereignis mit zufälliger ID (für idempotente Lieferung).
+// AddEvent buffers an event with a random ID (for idempotent delivery).
 func (s *State) AddEvent(kind string, at time.Time, data map[string]string) {
 	var id [8]byte
 	_, _ = rand.Read(id[:])
@@ -157,8 +157,8 @@ func (s *State) AddEvent(kind string, at time.Time, data map[string]string) {
 	}
 }
 
-// Ack entfernt Minuten bis einschließlich upTo und die ersten nEvents
-// Ereignisse, nachdem der Server sie bestätigt hat.
+// Ack removes minutes up to and including upTo and the first nEvents
+// events after the server has acknowledged them.
 func (s *State) Ack(upTo int64, nEvents int) {
 	keep := s.Pending[:0]
 	for _, p := range s.Pending {
@@ -173,8 +173,8 @@ func (s *State) Ack(upTo int64, nEvents int) {
 	s.Events = append([]protocol.Event(nil), s.Events[nEvents:]...)
 }
 
-// LocalSince zählt die noch nicht bestätigten Minuten eines Kontos im
-// laufenden Tag.
+// LocalSince counts an account's minutes in the current day that are not
+// acknowledged yet.
 func (s *State) LocalSince(uid int, now time.Time) int {
 	reset := budget.DefaultReset
 	if r, ok := s.Rules[uid]; ok && r.ResetHHMM != "" {
@@ -190,9 +190,9 @@ func (s *State) LocalSince(uid int, now time.Time) int {
 	return n
 }
 
-// EffectiveRules liefert die Regeln eines Kontos für den Zeitpunkt now.
-// Stammt der letzte Abgleich aus einem früheren Tag, beginnt der Tag mit
-// Verbrauch 0 und ohne Gutschrift; Budget und Sperren bleiben.
+// EffectiveRules returns an account's rules for time now. If the last sync
+// is from an earlier day, the day starts with usage 0 and no grant; budget
+// and locks stay.
 func (s *State) EffectiveRules(uid int, now time.Time) (protocol.AccountRules, bool) {
 	r, ok := s.Rules[uid]
 	if !ok {
@@ -207,13 +207,13 @@ func (s *State) EffectiveRules(uid int, now time.Time) (protocol.AccountRules, b
 	return r, true
 }
 
-// Netz-Standardwerte, falls der Server keine liefert.
+// Network defaults in case the server sends none.
 const (
 	DefaultNetGrace     = 2 * time.Minute
 	DefaultNetCountdown = 15 * time.Minute
 )
 
-// NetDurations liefert Gnadenfrist und Countdown aus den Regeln.
+// NetDurations returns grace period and countdown from the rules.
 func NetDurations(r protocol.AccountRules) (grace, countdown time.Duration) {
 	grace, countdown = DefaultNetGrace, DefaultNetCountdown
 	if r.NetGraceSec > 0 {
@@ -225,7 +225,7 @@ func NetDurations(r protocol.AccountRules) (grace, countdown time.Duration) {
 	return grace, countdown
 }
 
-// Verdict wertet ein Konto anhand des gespeicherten Zustands aus.
+// Verdict evaluates an account from the saved state.
 func (s *State) Verdict(now time.Time, uid int) (budget.Verdict, protocol.AccountRules) {
 	r, ok := s.EffectiveRules(uid, now)
 	if !ok {

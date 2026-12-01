@@ -1,7 +1,7 @@
-// Package reconcile stellt den Sollzustand eines Rechners her und hält ihn
-// (Spec 6.6). Jeder Teil kann sich prüfen, herstellen und genau seine
-// eigene Änderung wieder entfernen. Alle Pfade liegen unter Env.Root, damit
-// sich alles in Tests gegen ein Fake-Root prüfen lässt.
+// Package reconcile establishes a machine's desired state and keeps it
+// (spec 6.6). Every part can check itself, apply itself and remove exactly
+// its own change again. All paths live under Env.Root so that everything
+// can be tested against a fake root.
 package reconcile
 
 import (
@@ -17,19 +17,19 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// Header steht am Anfang jeder Datei, die zeitly schreibt.
+// Header is at the top of every file zeitly writes.
 const Header = "# managed by zeitly – do not edit"
 
-// Env ist die Umgebung, in der Teile arbeiten.
+// Env is the environment parts work in.
 type Env struct {
-	Root string                                  // "/" im Betrieb
+	Root string                                  // "/" in production
 	Exec func(name string, args ...string) error // systemctl, gpasswd, visudo …
 }
 
-// Path liefert einen Pfad unter Root.
+// Path returns a path under Root.
 func (e Env) Path(p string) string { return filepath.Join(e.Root, p) }
 
-// Part ist ein Teil des Sollzustands.
+// Part is one part of the desired state.
 type Part interface {
 	Name() string
 	Check(e Env) (ok bool, err error)
@@ -37,9 +37,9 @@ type Part interface {
 	Remove(e Env) error
 }
 
-// Run stellt want her. Teile, die in applied stehen, aber nicht mehr in
-// want, werden entfernt. Rückgabe: Status je Teil und die Namen der Teile,
-// die jetzt angewendet sind.
+// Run establishes want. Parts listed in applied but no longer in want are
+// removed. Returns the status per part and the names of the parts that
+// are applied now.
 func Run(e Env, want []Part, applied []string) (status []protocol.PartStatus, nowApplied []string) {
 	was := map[string]bool{}
 	for _, n := range applied {
@@ -56,18 +56,18 @@ func Run(e Env, want []Part, applied []string) (status []protocol.PartStatus, no
 			nowApplied = append(nowApplied, name)
 			continue
 		case err != nil:
-			// Prüfung fehlgeschlagen: trotzdem herstellen versuchen.
+			// Check failed: try to apply anyway.
 		}
 		if aerr := p.Apply(e); aerr != nil {
 			status = append(status, protocol.PartStatus{Part: name, State: protocol.PartError, Detail: aerr.Error()})
 			if was[name] {
-				nowApplied = append(nowApplied, name) // Rücknahme bleibt nötig
+				nowApplied = append(nowApplied, name) // removal still needed
 			}
 			continue
 		}
 		st := protocol.PartStatus{Part: name, State: protocol.PartOK}
 		if was[name] {
-			st.State, st.Detail = protocol.PartRepaired, "Abweichung behoben"
+			st.State, st.Detail = protocol.PartRepaired, "drift repaired"
 		}
 		status = append(status, st)
 		nowApplied = append(nowApplied, name)
@@ -78,7 +78,7 @@ func Run(e Env, want []Part, applied []string) (status []protocol.PartStatus, no
 		}
 		p := byName(name)
 		if p == nil {
-			continue // unbekannter Teil aus älterer Version: vergessen
+			continue // unknown part from an older version: forget it
 		}
 		if err := p.Remove(e); err != nil {
 			status = append(status, protocol.PartStatus{Part: name, State: protocol.PartError, Detail: err.Error()})
@@ -90,14 +90,14 @@ func Run(e Env, want []Part, applied []string) (status []protocol.PartStatus, no
 	return status, nowApplied
 }
 
-// RemoveAll entfernt alle angewendeten Teile (Deinstallation).
+// RemoveAll removes all applied parts (uninstall).
 func RemoveAll(e Env, applied []string) []protocol.PartStatus {
 	st, _ := Run(e, nil, applied)
 	return st
 }
 
-// PartNames liefert die Namen aller bekannten Teile. Mit RemoveAll
-// entfernt die Deinstallation damit auch Teile, die der Zustand vergessen hat.
+// PartNames returns the names of all known parts. With RemoveAll the
+// uninstall thereby also removes parts the state has forgotten.
 func PartNames() []string {
 	var out []string
 	for _, p := range allParts() {
@@ -106,9 +106,9 @@ func PartNames() []string {
 	return out
 }
 
-// byName liefert einen Teil zum Entfernen. Remove braucht keine Daten aus
-// dem Sollzustand; Teile, die sich etwas merken müssen, lesen es aus ihrer
-// eigenen Datei unter /var/lib/zeitly.
+// byName returns a part for removal. Remove needs no data from the
+// desired state; parts that must remember something read it from their
+// own file under /var/lib/zeitly.
 func byName(name string) Part {
 	for _, p := range allParts() {
 		if p.Name() == name {
@@ -118,9 +118,9 @@ func byName(name string) Part {
 	return nil
 }
 
-// --- Hilfen ---------------------------------------------------------------
+// --- Helpers ----------------------------------------------------------------
 
-// writeAtomic schreibt eine Datei atomar mit Modus mode.
+// writeAtomic writes a file atomically with mode mode.
 func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -153,7 +153,7 @@ func removeIfExists(path string) error {
 	return err
 }
 
-// passwdEntry liest Home, UID und GID eines Kontos aus <Root>/etc/passwd.
+// passwdEntry reads home, UID and GID of an account from <Root>/etc/passwd.
 func passwdEntry(e Env, user string) (home string, uid, gid int, err error) {
 	f, err := os.Open(e.Path("etc/passwd"))
 	if err != nil {
@@ -169,10 +169,10 @@ func passwdEntry(e Env, user string) (home string, uid, gid int, err error) {
 			return p[5], uid, gid, nil
 		}
 	}
-	return "", 0, 0, fmt.Errorf("konto %q nicht gefunden", user)
+	return "", 0, 0, fmt.Errorf("account %q not found", user)
 }
 
-// passwdUsers liefert alle Kontonamen aus <Root>/etc/passwd.
+// passwdUsers returns all account names from <Root>/etc/passwd.
 func passwdUsers(e Env) []string {
 	b, err := os.ReadFile(e.Path("etc/passwd"))
 	if err != nil {

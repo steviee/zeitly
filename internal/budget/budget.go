@@ -1,5 +1,5 @@
-// Package budget berechnet Tagesgrenzen, Restzeit und den Sperr-Entscheid
-// für ein Konto. Das Paket ist rein: keine Ein-/Ausgabe, keine globale Uhr.
+// Package budget computes daily limits, remaining time and the lock
+// verdict for an account. The package is pure: no I/O, no global clock.
 package budget
 
 import (
@@ -8,10 +8,10 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// DefaultReset ist die Reset-Uhrzeit, wenn keine gesetzt ist.
+// DefaultReset is the reset time of day when none is set.
 const DefaultReset = "04:00"
 
-// Verdict ist der Entscheid für ein Konto, in Vorrang-Reihenfolge.
+// Verdict is the decision for an account, in order of precedence.
 type Verdict int
 
 const (
@@ -35,10 +35,10 @@ func (v Verdict) String() string {
 	return "unknown"
 }
 
-// Locked meldet, ob der Entscheid eine Sperre ist.
+// Locked reports whether the verdict is a lock.
 func (v Verdict) Locked() bool { return v != Allowed }
 
-// ParseReset zerlegt "HH:MM". Ungültige oder leere Werte ergeben 04:00.
+// ParseReset parses "HH:MM". Invalid or empty values yield 04:00.
 func ParseReset(s string) (hour, min int) {
 	t, err := time.Parse("15:04", s)
 	if err != nil {
@@ -47,7 +47,7 @@ func ParseReset(s string) (hour, min int) {
 	return t.Hour(), t.Minute()
 }
 
-// DayStart liefert den Beginn des zeitly-Tages, in dem now liegt, in now.Location().
+// DayStart returns the start of the zeitly day that contains now, in now.Location().
 func DayStart(now time.Time, resetHHMM string) time.Time {
 	h, m := ParseReset(resetHHMM)
 	y, mo, d := now.Date()
@@ -58,7 +58,7 @@ func DayStart(now time.Time, resetHHMM string) time.Time {
 	return start
 }
 
-// NextDayStart liefert den Beginn des folgenden zeitly-Tages.
+// NextDayStart returns the start of the following zeitly day.
 func NextDayStart(now time.Time, resetHHMM string) time.Time {
 	s := DayStart(now, resetHHMM)
 	h, m := ParseReset(resetHHMM)
@@ -66,8 +66,8 @@ func NextDayStart(now time.Time, resetHHMM string) time.Time {
 	return time.Date(y, mo, d+1, h, m, 0, 0, now.Location())
 }
 
-// Remaining liefert die Restminuten des Tages. localUnsyncedMin sind lokal
-// gezählte Minuten, die der Server noch nicht kennt. Nie negativ.
+// Remaining returns the remaining minutes of the day. localUnsyncedMin are
+// minutes counted locally that the server does not know yet. Never negative.
 func Remaining(r protocol.AccountRules, localUnsyncedMin int) (min int, unlimited bool) {
 	if r.DailyBudgetMin == nil {
 		return 0, true
@@ -79,14 +79,14 @@ func Remaining(r protocol.AccountRules, localUnsyncedMin int) (min int, unlimite
 	return rem, false
 }
 
-// ManualLockActive meldet, ob eine manuelle Sperre zum Zeitpunkt now gilt.
+// ManualLockActive reports whether a manual lock applies at time now.
 func ManualLockActive(now time.Time, r protocol.AccountRules) bool {
 	return r.ManualLock && (r.ManualLockUntil == 0 || now.Unix() < r.ManualLockUntil)
 }
 
-// Evaluate entscheidet für ein Konto. Vorrang: manuelle Sperre > Netzwerk >
-// Budget. Nicht verwaltete Konten sind immer erlaubt; Konten ohne Limit
-// werden nur manuell gesperrt.
+// Evaluate decides for an account. Precedence: manual lock > network >
+// budget. Unmanaged accounts are always allowed; accounts without a limit
+// are only locked manually.
 func Evaluate(now time.Time, r protocol.AccountRules, localUnsyncedMin int, netExpired bool) Verdict {
 	if !r.Managed {
 		return Allowed

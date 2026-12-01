@@ -8,14 +8,14 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-// nmConnectedLocal ist NM_STATE_CONNECTED_LOCAL: ein Gerät hat eine
-// Verbindung, ggf. ohne Internet. Das reicht: zeitly braucht nur das Heimnetz.
+// nmConnectedLocal is NM_STATE_CONNECTED_LOCAL: a device has a connection,
+// possibly without internet. That is enough: zeitly only needs the home network.
 const nmConnectedLocal = 50
 
-// NetLink fragt NetworkManager über D-Bus. Ist NetworkManager nicht
-// erreichbar, entscheidet die Default-Route in /proc/net/route.
+// NetLink asks NetworkManager over D-Bus. If NetworkManager cannot be
+// reached, the default route in /proc/net/route decides.
 type NetLink struct {
-	RouteFile string // Standard /proc/net/route
+	RouteFile string // default /proc/net/route
 }
 
 func (n *NetLink) Up() (bool, error) {
@@ -48,7 +48,7 @@ func nmUp() (bool, error) {
 	return state >= nmConnectedLocal, nil
 }
 
-// hasDefaultRoute prüft, ob /proc/net/route eine aktive Default-Route enthält.
+// hasDefaultRoute reports whether /proc/net/route has an active default route.
 func hasDefaultRoute(table string) bool {
 	for i, line := range strings.Split(table, "\n") {
 		f := strings.Fields(line)

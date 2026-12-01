@@ -47,7 +47,7 @@ func TestPinnedTLS(t *testing.T) {
 
 	bad := NewClient(Config{ServerURL: srv.URL, Token: "tok", CertSHA256: strings.Repeat("ab", 32)})
 	if _, err := bad.Sync(context.Background(), protocol.SyncRequest{}); err == nil || !errors.Is(err, ErrPin) {
-		t.Fatalf("falscher Pin: err=%v", err)
+		t.Fatalf("wrong pin: err=%v", err)
 	}
 }
 
@@ -64,7 +64,7 @@ func TestRequestError(t *testing.T) {
 }
 
 func TestFetchBinary(t *testing.T) {
-	payload := []byte("#!/bin/true neue version")
+	payload := []byte("#!/bin/true new version")
 	sum := sha256.Sum256(payload)
 	srv, fp := newServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/agent/binary/v2" {
@@ -82,7 +82,7 @@ func TestFetchBinary(t *testing.T) {
 	b, _ := os.ReadFile(dst)
 	fi, _ := os.Stat(dst)
 	if string(b) != string(payload) || fi.Mode().Perm() != 0o755 {
-		t.Fatalf("inhalt=%q modus=%v", b, fi.Mode())
+		t.Fatalf("content=%q mode=%v", b, fi.Mode())
 	}
 }
 
@@ -93,20 +93,20 @@ func TestFetchBinaryHashMismatch(t *testing.T) {
 	dst := filepath.Join(dir, "zeitly-agent")
 	os.WriteFile(dst, []byte("alt"), 0o755)
 	if err := c.FetchBinary(context.Background(), "v2", strings.Repeat("00", 32), dst); err == nil {
-		t.Fatal("kein Fehler bei falschem Hash")
+		t.Fatal("no error for a wrong hash")
 	}
 	if b, _ := os.ReadFile(dst); string(b) != "alt" {
-		t.Fatalf("Ziel verändert: %q", b)
+		t.Fatalf("target changed: %q", b)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
-		t.Fatalf("Reste im Verzeichnis: %v", entries)
+		t.Fatalf("leftovers in the directory: %v", entries)
 	}
 }
 
 func TestLoadConfig(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := LoadConfig(dir); err == nil {
-		t.Fatal("fehlende Datei ohne Fehler")
+		t.Fatal("missing file without an error")
 	}
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"server_url":"https://s:8443","token":"t","cert_sha256":"aa"}`), 0o600)
 	c, err := LoadConfig(dir)

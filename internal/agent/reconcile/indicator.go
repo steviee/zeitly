@@ -9,16 +9,16 @@ import (
 	"slices"
 )
 
-// Paket und Erweiterung für die Statusanzeige (Spec mehr-zeit 5, E5).
+// Package and extension for the status indicator (more-time spec 5, E5).
 const (
 	indicatorPackage  = "gnome-shell-extension-appindicator"
 	indicatorMetadata = "usr/share/gnome-shell/extensions/appindicatorsupport@rgcjonas.gmail.com/metadata.json"
 	packagesFile      = "var/lib/zeitly/packages.json"
 )
 
-// indicatorPart installiert die AppIndicator-Erweiterung. Entfernt wird sie
-// nur, wenn zeitly sie selbst installiert hat. Eingeschaltet wird sie pro
-// Sitzung vom Agenten (sys.EnsureIndicator), nicht hier.
+// indicatorPart installs the AppIndicator extension. It is removed only
+// if zeitly installed it itself. It is enabled per session by the agent
+// (sys.EnsureIndicator), not here.
 type indicatorPart struct{}
 
 func (indicatorPart) Name() string { return "appindicator" }
@@ -60,7 +60,7 @@ func (indicatorPart) Remove(e Env) error {
 }
 
 type packageMemory struct {
-	Installed []string `json:"installed"` // von zeitly installierte Pakete
+	Installed []string `json:"installed"` // packages installed by zeitly
 }
 
 func loadPackages(e Env) (packageMemory, error) {

@@ -6,14 +6,16 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/steviee/zeitly/internal/agent/locale"
 	"github.com/steviee/zeitly/internal/agent/state"
 	"github.com/steviee/zeitly/internal/budget"
+	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// Die Schleife beantwortet auch den lokalen Socket (sock.Handler).
+// The loop also answers the local socket (sock.Handler).
 
-// Now ist die Uhr für Socket-Anfragen; in Tests ersetzbar.
+// Now is the clock for socket requests; replaceable in tests.
 var Now = time.Now
 
 func (l *Loop) Status(uid int) (remainingMin int, unlimited bool, verdict budget.Verdict, managed bool) {
@@ -80,26 +82,24 @@ func (l *Loop) PamCheck(name string) (allow bool, msg string) {
 	if err != nil {
 		return true, ""
 	}
+	// The denial is shown to the account trying to log in, so it is in
+	// that account's language (read before taking the lock: file I/O).
+	lang := i18n.Default
+	if l.LocaleRoot != "" {
+		lang = locale.ForUser(l.LocaleRoot, name)
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.init()
-	return l.pamDecision(Now(), name, uid)
+	return l.pamDecision(Now(), uid, lang)
 }
 
-func (l *Loop) pamDecision(now time.Time, name string, uid int) (bool, string) {
+func (l *Loop) pamDecision(now time.Time, uid int, lang i18n.Lang) (bool, string) {
 	ev, ok := l.evaluate(now, uid)
-	if !ok || uid == 0 {
+	if !ok || uid == 0 || !ev.verdict.Locked() {
 		return true, ""
 	}
-	switch ev.verdict {
-	case budget.LockedManual:
-		return false, state.MsgManual
-	case budget.LockedNetwork:
-		return false, state.MsgNetwork
-	case budget.LockedBudget:
-		return state.PamDecision(now, name, uid, l.State)
-	}
-	return true, ""
+	return false, state.PamMessage(lang, ev.verdict, budget.NextDayStart(now, ev.rules.ResetHHMM))
 }
 
 func (l *Loop) Reconcile() error {
@@ -111,7 +111,7 @@ func (l *Loop) Reconcile() error {
 	return nil
 }
 
-// StatusExtra liefert für Statusanzeige und Dialog den Stand der Anfragen.
+// StatusExtra returns the state of requests for the indicator and the dialog.
 func (l *Loop) StatusExtra(uid int) (requestOpen, requestBlocked, offline bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

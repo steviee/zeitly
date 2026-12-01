@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/steviee/zeitly/internal/budget"
 	"github.com/steviee/zeitly/internal/enforce"
+	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/netwatch"
 	"github.com/steviee/zeitly/internal/protocol"
 )
@@ -109,7 +111,7 @@ func TestAck(t *testing.T) {
 	s.Record(1000, at("2026-12-01 15:01"), nil)
 	s.Record(1000, at("2026-12-01 15:02"), nil)
 	sent := s.Pending[len(s.Pending)-1].Minute
-	s.Record(1000, at("2026-12-01 15:03"), nil) // während des Abgleichs dazugekommen
+	s.Record(1000, at("2026-12-01 15:03"), nil) // arrived during the sync
 	s.Ack(sent, 0)
 	if len(s.Pending) != 1 || s.LocalSince(1000, at("2026-12-01 15:04")) != 1 {
 		t.Errorf("after ack: %+v", s.Pending)
@@ -165,16 +167,16 @@ func TestPamDecision(t *testing.T) {
 		msg   string
 	}{
 		{"root", "root", 0, fresh(protocol.AccountRules{UID: 0, Managed: true, DailyBudgetMin: intp(0)}), true, ""},
-		{"unbekannt", "gast", 1005, fresh(managed(intp(0), 0)), true, ""},
-		{"nicht verwaltet", "parent", 1000, fresh(protocol.AccountRules{UID: 1000}), true, ""},
-		{"Zeit übrig", "ben", 1000, fresh(managed(intp(60), 10)), true, ""},
-		{"Budget weg", "ben", 1000, fresh(managed(intp(60), 60)), false, "Keine Bildschirmzeit mehr für heute. Wieder ab 04:00."},
-		{"kein Limit", "ben", 1000, fresh(managed(nil, 999)), true, ""},
-		{"leerer Zustand", "ben", 1000, New(), true, ""},
-		{"nil-Zustand", "ben", 1000, nil, true, ""},
+		{"unknown", "guest", 1005, fresh(managed(intp(0), 0)), true, ""},
+		{"not managed", "parent", 1000, fresh(protocol.AccountRules{UID: 1000}), true, ""},
+		{"time left", "ben", 1000, fresh(managed(intp(60), 10)), true, ""},
+		{"budget used up", "ben", 1000, fresh(managed(intp(60), 60)), false, "Keine Bildschirmzeit mehr für heute. Wieder ab 04:00."},
+		{"no limit", "ben", 1000, fresh(managed(nil, 999)), true, ""},
+		{"empty state", "ben", 1000, New(), true, ""},
+		{"nil state", "ben", 1000, nil, true, ""},
 	}
 	for _, c := range cases {
-		allow, msg := PamDecision(now, c.user, c.uid, c.s)
+		allow, msg := PamDecision(now, c.user, c.uid, c.s, i18n.DE)
 		if allow != c.allow || msg != c.msg {
 			t.Errorf("%s: got %v %q", c.name, allow, msg)
 		}
@@ -182,35 +184,35 @@ func TestPamDecision(t *testing.T) {
 
 	s := fresh(managed(intp(60), 0))
 	s.Rules[1000] = func() protocol.AccountRules { r := managed(intp(60), 0); r.ManualLock = true; return r }()
-	if allow, msg := PamDecision(now, "ben", 1000, s); allow || msg != "Von deinen Eltern gesperrt." {
+	if allow, msg := PamDecision(now, "ben", 1000, s, i18n.DE); allow || msg != "Von deinen Eltern gesperrt." {
 		t.Errorf("manual: %v %q", allow, msg)
 	}
 
 	s = fresh(managed(intp(60), 0))
 	s.Net = netwatch.Snapshot{ExpiredLatched: true}
-	if allow, msg := PamDecision(now, "ben", 1000, s); allow || msg != "Keine Netzwerkverbindung. Anmeldung erst wieder mit Netzwerk." {
+	if allow, msg := PamDecision(now, "ben", 1000, s, i18n.DE); allow || msg != "Keine Netzwerkverbindung. Anmeldung erst wieder mit Netzwerk." {
 		t.Errorf("net: %v %q", allow, msg)
 	}
-	// Countdown abgelaufen, aber noch nicht gelatcht (Agent lief nicht).
+	// Countdown expired but not latched yet (the agent was not running).
 	s.Net = netwatch.Snapshot{DownSince: now.Add(-20 * time.Minute).Unix()}
-	if allow, _ := PamDecision(now, "ben", 1000, s); allow {
+	if allow, _ := PamDecision(now, "ben", 1000, s, i18n.DE); allow {
 		t.Error("expired countdown by time must deny")
 	}
 	s.Net = netwatch.Snapshot{DownSince: now.Add(-5 * time.Minute).Unix()}
-	if allow, _ := PamDecision(now, "ben", 1000, s); !allow {
+	if allow, _ := PamDecision(now, "ben", 1000, s, i18n.DE); !allow {
 		t.Error("running countdown must allow")
 	}
-	// Lokal gezählte, noch nicht abgeglichene Minuten zählen mit.
+	// Minutes counted locally but not synced yet count too.
 	s = fresh(managed(intp(60), 58))
 	s.Record(1000, now.Add(-2*time.Minute), nil)
 	s.Record(1000, now.Add(-1*time.Minute), nil)
-	if allow, _ := PamDecision(now, "ben", 1000, s); allow {
+	if allow, _ := PamDecision(now, "ben", 1000, s, i18n.DE); allow {
 		t.Error("unsynced minutes must count")
 	}
-	// Nach Tageswechsel ohne Server: wieder erlaubt.
+	// After the day rolls over without a server: allowed again.
 	s = fresh(managed(intp(60), 60))
 	s.LastSync = at("2026-12-01 03:00").Unix()
-	if allow, _ := PamDecision(at("2026-12-01 05:00"), "ben", 1000, s); !allow {
+	if allow, _ := PamDecision(at("2026-12-01 05:00"), "ben", 1000, s, i18n.DE); !allow {
 		t.Error("day rollover must allow")
 	}
 }
@@ -231,8 +233,9 @@ func TestPamCheck(t *testing.T) {
 		return 0, os.ErrNotExist
 	}
 	errAsk := func(string) (bool, string, error) { return false, "", os.ErrNotExist }
+	german := func(string) i18n.Lang { return i18n.DE }
 
-	if code, msg := PamCheck(PamCheckDeps{User: "ben", LookupUID: lookup, Ask: errAsk, Dir: dir, Now: now}); code != 1 || !strings.Contains(msg, "Keine Bildschirmzeit") {
+	if code, msg := PamCheck(PamCheckDeps{User: "ben", LookupUID: lookup, Ask: errAsk, Lang: german, Dir: dir, Now: now}); code != 1 || !strings.Contains(msg, "Keine Bildschirmzeit") {
 		t.Errorf("fallback to file: %d %q", code, msg)
 	}
 	if code, _ := PamCheck(PamCheckDeps{User: "ben", LookupUID: lookup, Dir: filepath.Join(dir, "x"), Now: now}); code != 0 {
@@ -255,5 +258,66 @@ func TestPamCheck(t *testing.T) {
 	}
 	if code, _ := PamCheck(PamCheckDeps{User: "root", LookupUID: lookup, Ask: deny, Dir: dir, Now: now}); code != 0 {
 		t.Error("root always allowed")
+	}
+}
+
+// TestPamMessageLanguages: every denial reason has a text in both languages.
+func TestPamMessageLanguages(t *testing.T) {
+	next := at("2026-12-02 04:00")
+	cases := []struct {
+		v      budget.Verdict
+		en, de string
+	}{
+		{budget.LockedBudget, "No screen time left for today. Back at 04:00.", "Keine Bildschirmzeit mehr für heute. Wieder ab 04:00."},
+		{budget.LockedManual, "Locked by your parents.", "Von deinen Eltern gesperrt."},
+		{budget.LockedNetwork, "No network connection. You can sign in again once the network is back.", "Keine Netzwerkverbindung. Anmeldung erst wieder mit Netzwerk."},
+	}
+	for _, c := range cases {
+		if got := PamMessage(i18n.EN, c.v, next); got != c.en {
+			t.Errorf("%v en: %q", c.v, got)
+		}
+		if got := PamMessage(i18n.DE, c.v, next); got != c.de {
+			t.Errorf("%v de: %q", c.v, got)
+		}
+	}
+}
+
+// TestPamCheckPerUserLanguage: without a running agent the denial is in the
+// language of the account that tries to log in, not of anyone else.
+func TestPamCheckPerUserLanguage(t *testing.T) {
+	now := at("2026-12-01 15:00")
+	dir := t.TempDir()
+	s := New()
+	s.Rules[1000] = managed(intp(60), 60)
+	r := managed(intp(60), 60)
+	r.UID = 1001
+	s.Rules[1001] = r
+	s.LastSync = now.Unix()
+	if err := s.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	uids := map[string]int{"ben": 1000, "anna": 1001}
+	lookup := func(u string) (int, error) {
+		if uid, ok := uids[u]; ok {
+			return uid, nil
+		}
+		return 0, os.ErrNotExist
+	}
+	langs := map[string]i18n.Lang{"ben": i18n.DE, "anna": i18n.EN}
+	lang := func(u string) i18n.Lang { return langs[u] }
+	if code, msg := PamCheck(PamCheckDeps{User: "ben", LookupUID: lookup, Lang: lang, Dir: dir, Now: now}); code != 1 || msg != "Keine Bildschirmzeit mehr für heute. Wieder ab 04:00." {
+		t.Errorf("ben: %d %q", code, msg)
+	}
+	if code, msg := PamCheck(PamCheckDeps{User: "anna", LookupUID: lookup, Lang: lang, Dir: dir, Now: now}); code != 1 || msg != "No screen time left for today. Back at 04:00." {
+		t.Errorf("anna: %d %q", code, msg)
+	}
+	// Without a language function the text is English.
+	if _, msg := PamCheck(PamCheckDeps{User: "ben", LookupUID: lookup, Dir: dir, Now: now}); msg != "No screen time left for today. Back at 04:00." {
+		t.Errorf("default: %q", msg)
+	}
+	// A denial from the agent without a text gets the generic one.
+	empty := func(string) (bool, string, error) { return false, "", nil }
+	if _, msg := PamCheck(PamCheckDeps{User: "ben", LookupUID: lookup, Ask: empty, Lang: lang, Dir: dir, Now: now}); msg != "Anmeldung von zeitly gesperrt." {
+		t.Errorf("generic: %q", msg)
 	}
 }

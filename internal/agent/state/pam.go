@@ -1,58 +1,69 @@
 package state
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/steviee/zeitly/internal/budget"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
-// Texte, die der Anmeldebildschirm bei einer Ablehnung zeigt.
-const (
-	MsgManual  = "Von deinen Eltern gesperrt."
-	MsgNetwork = "Keine Netzwerkverbindung. Anmeldung erst wieder mit Netzwerk."
-	msgBudget  = "Keine Bildschirmzeit mehr für heute. Wieder ab %s."
-)
+// PamMessage is the text the login screen shows when verdict v denies a
+// login, in the language of the account trying to log in. nextReset is the
+// start of the next zeitly day ("Back at 04:00.").
+func PamMessage(l i18n.Lang, v budget.Verdict, nextReset time.Time) string {
+	switch v {
+	case budget.LockedManual:
+		return l.T("agent.pam.manual")
+	case budget.LockedNetwork:
+		return l.T("agent.pam.network")
+	case budget.LockedBudget:
+		return l.T("agent.pam.budget", nextReset.Format("15:04"))
+	}
+	return l.T("agent.pam.generic")
+}
 
-// PamDecision entscheidet, ob sich ein Konto anmelden darf. root, nicht
-// verwaltete Konten und ein fehlender Zustand werden immer zugelassen
-// (fail open).
-func PamDecision(now time.Time, user string, uid int, s *State) (allow bool, msg string) {
+// PamDecision decides whether an account may log in. root, unmanaged
+// accounts and a missing state are always allowed (fail open). The denial
+// text is in language l.
+func PamDecision(now time.Time, user string, uid int, s *State, l i18n.Lang) (allow bool, msg string) {
 	if uid == 0 || user == "root" || s == nil {
 		return true, ""
 	}
 	v, r := s.Verdict(now, uid)
-	switch v {
-	case budget.LockedManual:
-		return false, MsgManual
-	case budget.LockedNetwork:
-		return false, MsgNetwork
-	case budget.LockedBudget:
-		next := budget.NextDayStart(now, r.ResetHHMM)
-		return false, fmt.Sprintf(msgBudget, next.Format("15:04"))
+	if !v.Locked() {
+		return true, ""
 	}
-	return true, ""
+	return false, PamMessage(l, v, budget.NextDayStart(now, r.ResetHHMM))
 }
 
-// PamCheckDeps sind die Abhängigkeiten des Subcommands pam-check.
+// PamCheckDeps are the dependencies of the pam-check subcommand.
 type PamCheckDeps struct {
 	User      string                                  // PAM_USER
-	LookupUID func(user string) (int, error)          // Benutzername → UID
-	Ask       func(user string) (bool, string, error) // laufenden Agenten fragen; nil = überspringen
-	Dir       string                                  // Zustandsverzeichnis
+	LookupUID func(user string) (int, error)          // user name → UID
+	Ask       func(user string) (bool, string, error) // ask the running agent; nil = skip
+	Lang      func(user string) i18n.Lang             // account language; nil = English
+	Dir       string                                  // state directory
 	Now       time.Time
 }
 
-// PamCheck liefert Exit-Code (0 = erlaubt, 1 = abgelehnt) und die Meldung
-// für den Anmeldebildschirm. Jeder Fehler führt zu Erlaubnis.
+// PamCheck returns the exit code (0 = allowed, 1 = denied) and the message
+// for the login screen, in the language of d.User. Every error allows the
+// login.
 func PamCheck(d PamCheckDeps) (exit int, msg string) {
 	if d.User == "" || d.User == "root" {
 		return 0, ""
+	}
+	lang := i18n.Default
+	if d.Lang != nil {
+		lang = d.Lang(d.User)
 	}
 	if d.Ask != nil {
 		if allow, m, err := d.Ask(d.User); err == nil {
 			if allow {
 				return 0, ""
+			}
+			if m == "" {
+				m = lang.T("agent.pam.generic")
 			}
 			return 1, m
 		}
@@ -65,7 +76,7 @@ func PamCheck(d PamCheckDeps) (exit int, msg string) {
 	if err != nil {
 		return 0, ""
 	}
-	if allow, m := PamDecision(d.Now, d.User, uid, s); !allow {
+	if allow, m := PamDecision(d.Now, d.User, uid, s, lang); !allow {
 		return 1, m
 	}
 	return 0, ""

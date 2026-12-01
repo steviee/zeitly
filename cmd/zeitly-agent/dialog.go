@@ -7,6 +7,7 @@ import (
 	"github.com/steviee/zeitly/internal/agent/sock"
 	"github.com/steviee/zeitly/internal/agent/statusdialog"
 	"github.com/steviee/zeitly/internal/agent/sys"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
 func init() {
@@ -31,6 +32,9 @@ func zenity(args ...string) (string, int) {
 	return string(out), 0
 }
 
+// dialogDeps wires the status dialog to the socket and zenity. It runs in
+// the account's session; the account's language comes from the agent's
+// status answer, the session environment is only the fallback.
 func dialogDeps() statusdialog.Deps {
 	return statusdialog.Deps{
 		Call: func(req sock.Request, resp *sock.Response) error { return sock.Call(sock.DefaultPath, req, resp) },
@@ -38,13 +42,14 @@ func dialogDeps() statusdialog.Deps {
 			_, code := zenity("--question", "--title=zeitly", "--text="+text, "--ok-label="+ok, "--cancel-label="+cancel)
 			return code == 0
 		},
-		Dialog: func() (int, string, bool) {
-			a := sys.RequestDialogArgs()
+		Dialog: func(lang i18n.Lang) (int, string, bool) {
+			a := sys.RequestDialogArgs(lang)
 			out, code := zenity(a[1:]...)
 			return sys.ParseZenity(out, code)
 		},
 		Info:  func(t string) { zenity("--info", "--title=zeitly", "--text="+t) },
 		Error: func(t string) { zenity("--error", "--title=zeitly", "--text="+t) },
+		Lang:  i18n.FromEnv(),
 	}
 }
 

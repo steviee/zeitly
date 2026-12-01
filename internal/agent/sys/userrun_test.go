@@ -6,17 +6,26 @@ import (
 	"testing"
 
 	"github.com/steviee/zeitly/internal/enforce"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
 func TestNotifyCommand(t *testing.T) {
 	env := []string{"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "XDG_RUNTIME_DIR=/run/user/1000"}
-	got := buildNotify("ben", env, enforce.Action{Title: "Noch 5 Minuten Bildschirmzeit", Body: "Danach wird die Sitzung gesperrt.", RequestButton: true}, 42)
+	got := buildNotify("ben", env, enforce.Action{Title: "Noch 5 Minuten Bildschirmzeit", Body: "Danach wird die Sitzung gesperrt.", RequestButton: true, Lang: i18n.DE}, 42)
 	want := []string{"runuser", "-u", "ben", "--", "env",
 		"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "XDG_RUNTIME_DIR=/run/user/1000",
 		"notify-send", "-u", "critical", "-a", "Bildschirmzeit (zeitly)", "-p", "-r", "42", "-A", "request=Mehr Zeit anfragen",
 		"Noch 5 Minuten Bildschirmzeit", "Danach wird die Sitzung gesperrt."}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	got = buildNotify("ben", env, enforce.Action{Title: "5 minutes of screen time left", Body: "B", RequestButton: true, Lang: i18n.EN}, 0)
+	want = []string{"runuser", "-u", "ben", "--", "env",
+		"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "XDG_RUNTIME_DIR=/run/user/1000",
+		"notify-send", "-u", "critical", "-a", "Screen time (zeitly)", "-p", "-A", "request=Ask for more time",
+		"5 minutes of screen time left", "B"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("english: got  %q\nwant %q", got, want)
 	}
 	got = buildNotify("ben", env, enforce.Action{Title: "T", Body: "B"}, 0)
 	for _, a := range got {
@@ -50,12 +59,12 @@ func TestParseZenity(t *testing.T) {
 		reason string
 		ok     bool
 	}{
-		{"30|keine Hausaufgaben\n", 0, 30, "keine Hausaufgaben", true},
+		{"30|no homework\n", 0, 30, "no homework", true},
 		{"15|\n", 0, 15, "", true},
 		{"60|a|b\n", 0, 60, "a|b", true},
 		{"", 1, 0, "", false},
 		{"|x\n", 0, 0, "", false},
-		{"45|x\n", 0, 0, "", false}, // nur 15/30/60 erlaubt
+		{"45|x\n", 0, 0, "", false}, // only 15/30/60 allowed
 	}
 	for _, c := range cases {
 		m, r, ok := parseZenity(c.out, c.exit)
@@ -66,8 +75,13 @@ func TestParseZenity(t *testing.T) {
 }
 
 func TestZenityCommand(t *testing.T) {
-	got := strings.Join(buildRequestDialog("ben", []string{"A=1"}), " ")
+	got := strings.Join(buildRequestDialog("ben", []string{"A=1"}, i18n.DE), " ")
 	want := `runuser -u ben -- env A=1 zenity --forms --title=Mehr Zeit anfragen --text=Wie viel Zeit möchtest du zusätzlich? --add-combo=Minuten --combo-values=15|30|60 --add-entry=Grund (optional)`
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	got = strings.Join(buildRequestDialog("ben", []string{"A=1"}, i18n.EN), " ")
+	want = `runuser -u ben -- env A=1 zenity --forms --title=Ask for more time --text=How much extra time would you like? --add-combo=Minutes --combo-values=15|30|60 --add-entry=Reason (optional)`
 	if got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
@@ -85,7 +99,7 @@ func TestDefaultRoute(t *testing.T) {
 	if hasDefaultRoute(without) {
 		t.Error("false default route")
 	}
-	// Default-Route, die nicht UP ist (Flags ohne 0x1).
+	// Default route that is not UP (flags without 0x1).
 	down := "Iface\tDestination\tGateway \tFlags\n" + "enp5s0\t00000000\t0101A8C0\t0002\n"
 	if hasDefaultRoute(down) {
 		t.Error("route without RTF_UP counted")
@@ -93,7 +107,7 @@ func TestDefaultRoute(t *testing.T) {
 }
 
 func TestRequestDialogArgs(t *testing.T) {
-	got := RequestDialogArgs()
+	got := RequestDialogArgs(i18n.EN)
 	if got[0] != "zenity" || got[1] != "--forms" {
 		t.Errorf("got %q", got)
 	}
@@ -101,7 +115,7 @@ func TestRequestDialogArgs(t *testing.T) {
 
 func TestStrv(t *testing.T) {
 	if got := parseStrv("@as []"); len(got) != 0 {
-		t.Errorf("leer: %q", got)
+		t.Errorf("empty: %q", got)
 	}
 	got := parseStrv("['dash-to-dock@micxgx.gmail.com', 'x@y']")
 	if len(got) != 2 || got[0] != "dash-to-dock@micxgx.gmail.com" {
@@ -112,6 +126,17 @@ func TestStrv(t *testing.T) {
 		t.Fatalf("%s", formatStrv(list))
 	}
 	if _, changed := addStrv(list, IndicatorExtension); changed {
-		t.Fatal("doppelt hinzugefügt")
+		t.Fatal("added twice")
+	}
+}
+
+// TestNotifyAppNameNeverDesktopName: GNOME drops notifications whose sender
+// name matches a .desktop file such as zeitly.desktop, in every language.
+func TestNotifyAppNameNeverDesktopName(t *testing.T) {
+	for _, l := range i18n.All {
+		n := NotifyAppName(l)
+		if strings.EqualFold(n, "zeitly") || n == "" || n == "agent.notify.app" {
+			t.Errorf("%s: sender name %q", l, n)
+		}
 	}
 }

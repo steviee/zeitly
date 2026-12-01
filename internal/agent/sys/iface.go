@@ -1,28 +1,33 @@
-// Package sys enthält die dünnen Adapter des Agenten zum System: logind,
-// NetworkManager und Hilfsprozesse in der Nutzersitzung.
+// Package sys holds the agent's thin adapters to the system: logind,
+// NetworkManager and helper processes in the user session.
 package sys
 
-import "github.com/steviee/zeitly/internal/enforce"
+import (
+	"github.com/steviee/zeitly/internal/enforce"
+	"github.com/steviee/zeitly/internal/i18n"
+)
 
-// Sessions listet und steuert logind-Sitzungen.
+// Sessions lists and controls logind sessions.
 type Sessions interface {
-	List() ([]enforce.Session, error) // nur Sitzungen mit Class=user
+	List() ([]enforce.Session, error) // only sessions with Class=user
 	Lock(id string) error
 	Terminate(id string) error
 }
 
-// Link meldet, ob der Rechner eine Netzwerkverbindung hat.
+// Link reports whether the machine has a network connection.
 type Link interface {
 	Up() (bool, error)
 }
 
-// UserRunner startet Benachrichtigungen und Dialoge in der Sitzung eines Kontos.
+// UserRunner starts notifications and dialogs in an account's session.
+// Texts arrive already translated; lang is the account's language for the
+// runner's own labels (sender name, buttons, dialog fields).
 type UserRunner interface {
-	// Notify zeigt eine Benachrichtigung. Mit Knopf blockiert der Aufruf, bis
-	// sie geschlossen wird; der Aufrufer startet ihn deshalb in einer Goroutine.
+	// Notify shows a notification in a.Lang. With a button the call blocks
+	// until it is closed, so the caller runs it in a goroutine.
 	Notify(uid int, a enforce.Action) (clickedRequest bool, err error)
-	RequestDialog(uid int) (minutes int, reason string, ok bool, err error)
-	Info(uid int, title, body string) error
-	// EnsureIndicator hält die Statusanzeige in der Sitzung am Laufen.
+	RequestDialog(uid int, lang i18n.Lang) (minutes int, reason string, ok bool, err error)
+	Info(uid int, lang i18n.Lang, title, body string) error
+	// EnsureIndicator keeps the status indicator running in the session.
 	EnsureIndicator(uid int, binary string) error
 }

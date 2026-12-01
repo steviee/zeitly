@@ -26,7 +26,7 @@ const (
 	unitName   = "zeitly-agent.service"
 )
 
-// execCmd führt Systembefehle für den Reconciler aus.
+// execCmd runs system commands for the reconciler.
 func execCmd(name string, args ...string) error {
 	out, err := exec.Command(name, args...).CombinedOutput()
 	if err != nil {
@@ -39,7 +39,7 @@ func hostEnv() reconcile.Env { return reconcile.Env{Root: "/", Exec: execCmd} }
 
 func requireRoot() {
 	if os.Geteuid() != 0 {
-		fmt.Fprintln(os.Stderr, "zeitly-agent: nur als root")
+		fmt.Fprintln(os.Stderr, "zeitly-agent: must run as root")
 		os.Exit(1)
 	}
 }
@@ -47,20 +47,20 @@ func requireRoot() {
 func loadState() *state.State {
 	st, err := state.Load(state.DefaultDir)
 	if err != nil {
-		log.Printf("zeitly: zustand nicht lesbar, beginne leer: %v", err)
+		log.Printf("zeitly: state not readable, starting empty: %v", err)
 		return state.New()
 	}
 	return st
 }
 
-// run ist der Dienst: ein Tick pro Minute, dazu der lokale Socket.
+// run is the service: one tick per minute, plus the local socket.
 func run() {
 	requireRoot()
 	log.SetFlags(0)
 	st := loadState()
 	var client loop.Client
 	if cfg, err := syncclient.LoadConfig(state.DefaultDir); err != nil {
-		log.Printf("zeitly: kein server konfiguriert (%v), arbeite nur lokal", err)
+		log.Printf("zeitly: no server configured (%v), working locally only", err)
 	} else {
 		client = syncclient.NewClient(cfg)
 	}
@@ -83,11 +83,12 @@ func run() {
 		Dir:        state.DefaultDir,
 		CgroupRoot: "/sys/fs/cgroup",
 		NameRoot:   "/",
+		LocaleRoot: "/",
 		Passwd:     func() ([]loop.PasswdEntry, error) { return loop.ReadPasswd(passwdPath) },
 		Version:    version,
 		Hostname:   host,
 		BinaryPath: reconcile.AgentBinary,
-		Exit:       func() { os.Exit(0) }, // systemd startet die neue Binary
+		Exit:       func() { os.Exit(0) }, // systemd starts the new binary
 		Uninstall: func() {
 			cleanupFiles()
 			stopUnit()
@@ -116,7 +117,7 @@ func run() {
 		}
 	}()
 	for {
-		// Mitte der Minute: so trifft jeder Tick sicher eine eigene Minute.
+		// Middle of the minute: so every tick reliably hits a minute of its own.
 		now := time.Now()
 		next := now.Truncate(time.Minute).Add(time.Minute + 30*time.Second)
 		if next.Sub(now) > time.Minute {
@@ -134,8 +135,8 @@ func run() {
 	}
 }
 
-// reconcileCmd wird vom pacman-Hook aufgerufen: läuft der Agent, prüft er
-// sofort; sonst prüft dieser Prozess selbst.
+// reconcileCmd is called by the pacman hook: if the agent runs, it checks
+// right away; otherwise this process checks itself.
 func reconcileCmd() {
 	requireRoot()
 	var r sock.Response
@@ -155,14 +156,14 @@ func reconcileCmd() {
 		}
 	}
 	if err := st.Save(state.DefaultDir); err != nil {
-		fmt.Fprintln(os.Stderr, "zeitly: zustand speichern:", err)
+		fmt.Fprintln(os.Stderr, "zeitly: saving state:", err)
 	}
 }
 
-// uninstall nimmt alle Teile zurück, löscht zeitly und stoppt den Dienst.
+// uninstall takes back all parts, deletes zeitly and stops the service.
 func uninstall() {
 	requireRoot()
-	// Zuerst den Dienst anhalten, sonst stellt er den Sollzustand wieder her.
+	// Stop the service first, or it restores the desired state.
 	_ = exec.Command("systemctl", "stop", unitName).Run()
 	st := loadState()
 	names := append([]string(nil), st.AppliedParts...)
@@ -187,15 +188,15 @@ func uninstall() {
 	}
 	cleanupFiles()
 	stopUnit()
-	fmt.Println("zeitly entfernt")
+	fmt.Println("zeitly removed")
 }
 
 func cleanupFiles() {
-	// Statusanzeigen in laufenden Sitzungen beenden.
+	// End status indicators in running sessions.
 	_ = exec.Command("pkill", "-f", reconcile.AgentBinary+" indicator").Run()
 	for _, p := range []string{"/usr/lib/zeitly", state.DefaultDir, "/run/zeitly"} {
 		if err := os.RemoveAll(p); err != nil {
-			log.Printf("zeitly: %s entfernen: %v", p, err)
+			log.Printf("zeitly: removing %s: %v", p, err)
 		}
 	}
 }

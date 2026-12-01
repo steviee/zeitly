@@ -12,11 +12,11 @@ import (
 	"path/filepath"
 )
 
-// maxBinary begrenzt die Größe einer Agent-Binary.
+// maxBinary limits the size of an agent binary.
 const maxBinary = 256 << 20
 
-// FetchBinary lädt die Agent-Binary der Version, prüft den SHA-256 und
-// ersetzt dst atomar. Bei einem Fehler bleibt dst unverändert.
+// FetchBinary downloads the agent binary of the version, checks its SHA-256
+// and replaces dst atomically. On an error dst stays unchanged.
 func (c *Client) FetchBinary(ctx context.Context, version, sha string, dst string) error {
 	resp, err := c.do(ctx, http.MethodGet, "/api/agent/binary/"+url.PathEscape(version), nil)
 	if err != nil {
@@ -44,11 +44,11 @@ func installVerified(r io.Reader, sha, dst string) error {
 	}
 	if n > maxBinary {
 		f.Close()
-		return fmt.Errorf("binary größer als %d bytes", maxBinary)
+		return fmt.Errorf("binary larger than %d bytes", maxBinary)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != normalizeFP(sha) {
 		f.Close()
-		return fmt.Errorf("sha256 passt nicht: erwartet %s, bekommen %s", sha, got)
+		return fmt.Errorf("sha256 mismatch: want %s, got %s", sha, got)
 	}
 	if err := f.Chmod(0o755); err != nil {
 		f.Close()

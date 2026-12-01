@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/steviee/zeitly/internal/budget"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
 type fakeHandler struct {
@@ -67,7 +68,7 @@ func asUID(uid int) func(net.Conn) (int, error) {
 
 func TestStatusUsesPeerCred(t *testing.T) {
 	h := &fakeHandler{}
-	path := start(t, h, nil) // echte SO_PEERCRED
+	path := start(t, h, nil) // real SO_PEERCRED
 	var resp Response
 	if err := Call(path, Request{Op: "status"}, &resp); err != nil {
 		t.Fatal(err)
@@ -84,10 +85,10 @@ func TestUIDNotFromMessage(t *testing.T) {
 	h := &fakeHandler{}
 	path := start(t, h, asUID(1000))
 	var resp Response
-	if err := Call(path, Request{Op: "request", Minutes: 30, Reason: "Hausaufgaben", UID: 0}, &resp); err != nil {
+	if err := Call(path, Request{Op: "request", Minutes: 30, Reason: "homework", UID: 0}, &resp); err != nil {
 		t.Fatal(err)
 	}
-	if h.lastUID != 1000 || h.lastMin != 30 || h.lastReason != "Hausaufgaben" || resp.Error != "" {
+	if h.lastUID != 1000 || h.lastMin != 30 || h.lastReason != "homework" || resp.Error != "" {
 		t.Errorf("handler got uid=%d min=%d reason=%q resp=%+v", h.lastUID, h.lastMin, h.lastReason, resp)
 	}
 }
@@ -106,10 +107,10 @@ func TestPamCheckOnlyRoot(t *testing.T) {
 	h := &fakeHandler{}
 	path := start(t, h, asUID(1000))
 	var resp Response
-	if err := Call(path, Request{Op: "pamcheck", User: "ben"}, &resp); err == nil || resp.Error != "verboten" {
+	if err := Call(path, Request{Op: "pamcheck", User: "ben"}, &resp); err == nil || resp.Error != "forbidden" {
 		t.Errorf("non-root: err=%v resp=%+v", err, resp)
 	}
-	if err := Call(path, Request{Op: "reconcile"}, &resp); err == nil || resp.Error != "verboten" || h.reconciled {
+	if err := Call(path, Request{Op: "reconcile"}, &resp); err == nil || resp.Error != "forbidden" || h.reconciled {
 		t.Errorf("reconcile non-root: err=%v resp=%+v", err, resp)
 	}
 
@@ -134,14 +135,14 @@ func TestInvalidJSONKeepsServing(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.SetDeadline(time.Now().Add(2 * time.Second))
-	c.Write([]byte("{kaputt\n"))
+	c.Write([]byte("{broken\n"))
 	line, _ := bufio.NewReader(c).ReadString('\n')
 	c.Close()
 	if !strings.Contains(line, `"error"`) {
 		t.Errorf("got %q", line)
 	}
 	var resp Response
-	if err := Call(path, Request{Op: "unbekannt"}, &resp); err == nil || resp.Error == "" {
+	if err := Call(path, Request{Op: "unknown"}, &resp); err == nil || resp.Error == "" {
 		t.Errorf("unknown op: %+v", resp)
 	}
 	if err := Call(path, Request{Op: "status"}, &resp); err != nil {
@@ -167,5 +168,32 @@ func TestCallNoServer(t *testing.T) {
 	var resp Response
 	if err := Call(filepath.Join(t.TempDir(), "none.sock"), Request{Op: "status"}, &resp); err == nil {
 		t.Error("expected error")
+	}
+}
+
+type langHandler struct{ fakeHandler }
+
+func (langHandler) AccountLang(uid int) i18n.Lang {
+	if uid == 1000 {
+		return i18n.DE
+	}
+	return i18n.EN
+}
+
+// TestStatusCarriesLanguage: the status answer tells the dialog and the
+// indicator which language the calling account uses.
+func TestStatusCarriesLanguage(t *testing.T) {
+	path := start(t, &langHandler{}, asUID(1000))
+	var resp Response
+	if err := Call(path, Request{Op: "status"}, &resp); err != nil || resp.Lang != "de" {
+		t.Errorf("1000: err=%v lang=%q", err, resp.Lang)
+	}
+	path = start(t, &langHandler{}, asUID(1001))
+	if err := Call(path, Request{Op: "status"}, &resp); err != nil || resp.Lang != "en" {
+		t.Errorf("1001: err=%v lang=%q", err, resp.Lang)
+	}
+	path = start(t, &fakeHandler{}, asUID(1000))
+	if err := Call(path, Request{Op: "status"}, &resp); err != nil || resp.Lang != "" {
+		t.Errorf("handler without languages: err=%v lang=%q", err, resp.Lang)
 	}
 }
