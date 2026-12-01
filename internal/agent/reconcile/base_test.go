@@ -1,0 +1,291 @@
+package reconcile
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/steviee/zeitly/internal/protocol"
+)
+
+type fakeExec struct{ calls []string }
+
+func (f *fakeExec) run(name string, args ...string) error {
+	f.calls = append(f.calls, strings.TrimSpace(name+" "+strings.Join(args, " ")))
+	return nil
+}
+
+func newEnv(t *testing.T) (Env, *fakeExec) {
+	t.Helper()
+	root := t.TempDir()
+	for _, f := range []string{"gdm-password", "gdm-autologin", "login", "sshd"} {
+		copyFile(t, filepath.Join("testdata/pam.d", f), filepath.Join(root, "etc/pam.d", f))
+	}
+	writeFile(t, filepath.Join(root, "etc/passwd"),
+		"root:x:0:0::/root:/usr/bin/fish\nben:x:1000:1000::/home/ben:/bin/bash\nadmin:x:1001:1001::/home/admin:/bin/bash\n")
+	fe := &fakeExec{}
+	return Env{Root: root, Exec: fe.run}, fe
+}
+
+func copyFile(t *testing.T, src, dst string) {
+	t.Helper()
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dst, string(b))
+}
+
+func writeFile(t *testing.T, p, s string) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestPamInsertIdempotent(t *testing.T) {
+	e, _ := newEnv(t)
+	p := pamPart{}
+	for i := 0; i < 2; i++ {
+		if err := p.Apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range pamFiles {
+		got := read(t, filepath.Join(e.Root, "etc/pam.d", f))
+		orig := read(t, filepath.Join("testdata/pam.d", f))
+		if strings.Count(got, pamExecLine) != 1 {
+			t.Errorf("%s: line count %d\n%s", f, strings.Count(got, pamExecLine), got)
+		}
+		lines := strings.Split(got, "\n")
+		firstAccount := -1
+		for i, l := range lines {
+			if strings.HasPrefix(strings.TrimSpace(l), "account") {
+				firstAccount = i
+				break
+			}
+		}
+		if firstAccount < 0 || lines[firstAccount] != pamSkipLine || lines[firstAccount+1] != pamExecLine || lines[firstAccount-1] != pamMarker {
+			t.Errorf("%s: zeitly lines not first account lines:\n%s", f, got)
+		}
+		// Rest der Datei unverändert.
+		stripped := strings.Replace(got, pamMarker+"\n"+pamSkipLine+"\n"+pamExecLine+"\n", "", 1)
+		if stripped != orig {
+			t.Errorf("%s: rest changed:\n%s", f, got)
+		}
+	}
+	ok, err := p.Check(e)
+	if !ok || err != nil {
+		t.Errorf("check after apply: %v %v", ok, err)
+	}
+}
+
+func TestPamMissingFilesSkipped(t *testing.T) {
+	e, _ := newEnv(t)
+	os.Remove(filepath.Join(e.Root, "etc/pam.d/gdm-autologin"))
+	p := pamPart{}
+	if err := p.Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(e.Root, "etc/pam.d/gdm-autologin")); err == nil {
+		t.Error("missing file must not be created")
+	}
+	if ok, _ := p.Check(e); !ok {
+		t.Error("check must ignore missing files")
+	}
+}
+
+func TestPamRepairAfterOverwrite(t *testing.T) {
+	e, _ := newEnv(t)
+	want := []Part{pamPart{}}
+	st, applied := Run(e, want, nil)
+	if st[0].State != protocol.PartOK || strings.Join(applied, ",") != "pam" {
+		t.Fatalf("first run: %+v %v", st, applied)
+	}
+	// pacman überschreibt die Datei mit dem Original.
+	copyFile(t, "testdata/pam.d/sshd", filepath.Join(e.Root, "etc/pam.d/sshd"))
+	if ok, _ := (pamPart{}).Check(e); ok {
+		t.Fatal("check must detect overwrite")
+	}
+	st, _ = Run(e, want, applied)
+	if st[0].State != protocol.PartRepaired {
+		t.Errorf("got %+v", st)
+	}
+	st, _ = Run(e, want, applied)
+	if st[0].State != protocol.PartOK {
+		t.Errorf("third run: %+v", st)
+	}
+}
+
+func TestPamLineMovedIsRepaired(t *testing.T) {
+	e, _ := newEnv(t)
+	p := pamPart{}
+	p.Apply(e)
+	f := filepath.Join(e.Root, "etc/pam.d/login")
+	s := read(t, f)
+	s = strings.Replace(s, pamMarker+"\n"+pamSkipLine+"\n"+pamExecLine+"\n", "", 1) + pamExecLine + "\n"
+	writeFile(t, f, s)
+	if ok, _ := p.Check(e); ok {
+		t.Fatal("misplaced line must fail check")
+	}
+	p.Apply(e)
+	if got := read(t, f); strings.Count(got, pamExecLine) != 1 {
+		t.Errorf("duplicate after repair:\n%s", got)
+	}
+}
+
+func TestRemoveRestoresOriginal(t *testing.T) {
+	e, _ := newEnv(t)
+	p := pamPart{}
+	p.Apply(e)
+	if err := p.Remove(e); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range pamFiles {
+		if read(t, filepath.Join(e.Root, "etc/pam.d", f)) != read(t, filepath.Join("testdata/pam.d", f)) {
+			t.Errorf("%s not restored", f)
+		}
+	}
+}
+
+func TestRunRemovesDropped(t *testing.T) {
+	e, _ := newEnv(t)
+	launcher := statusLauncher()
+	if err := launcher.Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(e.Root, "usr/share/applications/zeitly.desktop")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	st, applied := Run(e, nil, []string{"status-launcher"})
+	if len(st) != 1 || st[0].Part != "status-launcher" || st[0].State != protocol.PartRemoved {
+		t.Errorf("status: %+v", st)
+	}
+	if len(applied) != 0 {
+		t.Errorf("applied: %v", applied)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Error("file must be gone")
+	}
+}
+
+func TestBaseParts(t *testing.T) {
+	d := protocol.DesiredState{ServerSSHPubKey: "ssh-ed25519 AAAAC3Nza zeitly-server", SSHUser: "root"}
+	var names []string
+	for _, p := range Parts(d) {
+		names = append(names, p.Name())
+	}
+	if got := strings.Join(names, ","); got != "agent-unit,pam,pacman-hook,server-ssh-key,status-launcher" {
+		t.Errorf("parts: %s", got)
+	}
+	d.ServerSSHPubKey = ""
+	for _, p := range Parts(d) {
+		if p.Name() == "server-ssh-key" {
+			t.Error("no key part without key")
+		}
+	}
+}
+
+func TestAgentUnit(t *testing.T) {
+	e, fe := newEnv(t)
+	st, _ := Run(e, []Part{agentUnit()}, nil)
+	if st[0].State != protocol.PartOK {
+		t.Fatalf("%+v", st)
+	}
+	unit := read(t, filepath.Join(e.Root, "etc/systemd/system/zeitly-agent.service"))
+	if !strings.HasPrefix(unit, Header) || !strings.Contains(unit, "Restart=always") || !strings.Contains(unit, "ExecStart=/usr/lib/zeitly/zeitly-agent run") {
+		t.Errorf("unit:\n%s", unit)
+	}
+	calls := strings.Join(fe.calls, ";")
+	if !strings.Contains(calls, "systemctl daemon-reload") || !strings.Contains(calls, "systemctl enable zeitly-agent.service") {
+		t.Errorf("calls: %s", calls)
+	}
+}
+
+func TestPacmanHook(t *testing.T) {
+	e, _ := newEnv(t)
+	if err := pacmanHook().Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	h := read(t, filepath.Join(e.Root, "etc/pacman.d/hooks/zeitly.hook"))
+	for _, s := range []string{"When = PostTransaction", "Exec = /usr/lib/zeitly/zeitly-agent reconcile", Header} {
+		if !strings.Contains(h, s) {
+			t.Errorf("missing %q:\n%s", s, h)
+		}
+	}
+}
+
+func TestServerSSHKey(t *testing.T) {
+	e, _ := newEnv(t)
+	key := "ssh-ed25519 AAAAC3NzaKEY zeitly-server"
+	writeFile(t, filepath.Join(e.Root, "root/.ssh/authorized_keys"), "ssh-ed25519 OTHER parent@laptop\n")
+	p := sshKeyPart{user: "root", key: key}
+	if ok, _ := p.Check(e); ok {
+		t.Fatal("check before apply")
+	}
+	p.Apply(e)
+	p.Apply(e)
+	got := read(t, filepath.Join(e.Root, "root/.ssh/authorized_keys"))
+	if got != "ssh-ed25519 OTHER parent@laptop\n"+key+"\n" {
+		t.Errorf("got %q", got)
+	}
+	if ok, _ := p.Check(e); !ok {
+		t.Error("check after apply")
+	}
+	p.Remove(e)
+	if got := read(t, filepath.Join(e.Root, "root/.ssh/authorized_keys")); got != "ssh-ed25519 OTHER parent@laptop\n" {
+		t.Errorf("after remove %q", got)
+	}
+	// Konto ohne vorhandenes .ssh.
+	p = sshKeyPart{user: "admin", key: key}
+	if err := p.Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	fi, _ := os.Stat(filepath.Join(e.Root, "home/admin/.ssh/authorized_keys"))
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	if err := (sshKeyPart{user: "nobody", key: key}).Apply(e); err == nil {
+		t.Error("unknown user must fail")
+	}
+}
+
+func TestRunReportsError(t *testing.T) {
+	e, _ := newEnv(t)
+	st, applied := Run(e, []Part{failing{}}, nil)
+	if st[0].State != protocol.PartError || st[0].Detail == "" || len(applied) != 0 {
+		t.Errorf("%+v %v", st, applied)
+	}
+}
+
+type failing struct{}
+
+func (failing) Name() string            { return "failing" }
+func (failing) Check(Env) (bool, error) { return false, nil }
+func (failing) Apply(Env) error         { return os.ErrPermission }
+func (failing) Remove(Env) error        { return nil }
+
+func TestSSHKeyRemoveDuringUninstall(t *testing.T) {
+	e, _ := newEnv(t)
+	key := "ssh-ed25519 AAAAC3NzaKEY zeitly-server"
+	(sshKeyPart{user: "admin", key: key}).Apply(e)
+	st, _ := Run(e, nil, []string{"server-ssh-key"})
+	if st[0].State != protocol.PartRemoved {
+		t.Fatalf("%+v", st)
+	}
+	if got := read(t, filepath.Join(e.Root, "home/admin/.ssh/authorized_keys")); got != "" {
+		t.Errorf("key left: %q", got)
+	}
+}
