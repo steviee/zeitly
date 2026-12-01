@@ -7,7 +7,7 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// Status einer Anfrage.
+// Request states.
 const (
 	RequestOpen     = "open"
 	RequestApproved = protocol.RequestApproved
@@ -15,10 +15,10 @@ const (
 	RequestExpired  = "expired"
 )
 
-// RequestTTL: so lange bleibt eine Anfrage offen (wie ihre Aktions-Token).
+// RequestTTL is how long a request stays open (as do its action tokens).
 const RequestTTL = 12 * time.Hour
 
-// Request ist eine Anfrage nach mehr Zeit.
+// Request is a request for more time.
 type Request struct {
 	ID         int64
 	PersonID   int64
@@ -45,14 +45,14 @@ func scanRequest(sc interface{ Scan(...any) error }) (Request, error) {
 	return r, err
 }
 
-// expire markiert offene Anfragen älter als RequestTTL als abgelaufen.
+// expire marks open requests older than RequestTTL as expired.
 func (s *Store) expire(now time.Time) error {
 	_, err := s.db.Exec(`UPDATE request SET status = ?, decided_at = ? WHERE status = ? AND created_at <= ?`,
 		RequestExpired, now.Unix(), RequestOpen, now.Add(-RequestTTL).Unix())
 	return err
 }
 
-// CreateRequest legt eine offene Anfrage an.
+// CreateRequest creates an open request.
 func (s *Store) CreateRequest(personID, deviceID int64, uid, minutes int, reason string, now time.Time) (Request, error) {
 	res, err := s.db.Exec(`INSERT INTO request(person_id, device_id, uid, minutes, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
 		personID, deviceID, uid, minutes, reason, now.Unix())
@@ -66,13 +66,13 @@ func (s *Store) CreateRequest(personID, deviceID int64, uid, minutes int, reason
 	return s.GetRequest(id)
 }
 
-// GetRequest liefert eine Anfrage.
+// GetRequest returns a request.
 func (s *Store) GetRequest(id int64) (Request, error) {
 	r, err := scanRequest(s.db.QueryRow(`SELECT `+requestCols+` FROM request WHERE id = ?`, id))
 	return r, notFound(err)
 }
 
-// OpenRequest liefert die offene Anfrage einer Person oder nil.
+// OpenRequest returns a person's open request, or nil.
 func (s *Store) OpenRequest(personID int64, now time.Time) (*Request, error) {
 	if err := s.expire(now); err != nil {
 		return nil, err
@@ -88,7 +88,7 @@ func (s *Store) OpenRequest(personID int64, now time.Time) (*Request, error) {
 	return &r, nil
 }
 
-// ListRequests liefert offene Anfragen (open=true) oder den Verlauf, neueste zuerst.
+// ListRequests returns open requests (open=true) or the history, newest first.
 func (s *Store) ListRequests(open bool, now time.Time, limit int) ([]Request, error) {
 	if err := s.expire(now); err != nil {
 		return nil, err
@@ -113,9 +113,9 @@ func (s *Store) ListRequests(open bool, now time.Time, limit int) ([]Request, er
 	return out, rows.Err()
 }
 
-// DecideRequest entscheidet eine offene Anfrage. Bei Genehmigung werden
-// minutes für den Tag ab dayStart gutgeschrieben. Alle Aktions-Token der
-// Anfrage verfallen. Ist die Anfrage nicht mehr offen, liefert es ErrNotFound.
+// DecideRequest decides an open request. On approval, minutes are credited
+// for the day starting at dayStart. All of the request's action tokens are
+// invalidated. If the request is no longer open, it returns ErrNotFound.
 func (s *Store) DecideRequest(id int64, approve bool, minutes int, by string, dayStart, now time.Time) (Request, error) {
 	if err := s.expire(now); err != nil {
 		return Request{}, err
@@ -131,7 +131,7 @@ func (s *Store) DecideRequest(id int64, approve bool, minutes int, by string, da
 		if approve {
 			status, granted = RequestApproved, minutes
 			if _, err := tx.Exec(`INSERT INTO "grant"(person_id, day_start, minutes, reason, by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-				personID, dayStart.Unix(), minutes, "Anfrage: "+reason, by, now.Unix()); err != nil {
+				personID, dayStart.Unix(), minutes, GrantRequestPrefix+reason, by, now.Unix()); err != nil {
 				return err
 			}
 		}
@@ -148,8 +148,8 @@ func (s *Store) DecideRequest(id int64, approve bool, minutes int, by string, da
 	return s.GetRequest(id)
 }
 
-// UndeliveredDecisions liefert entschiedene Anfragen eines Rechners, die der
-// Agent noch nicht erfahren hat.
+// UndeliveredDecisions returns a device's decided requests that the agent
+// has not been told about yet.
 func (s *Store) UndeliveredDecisions(deviceID int64) ([]Request, error) {
 	rows, err := s.db.Query(`SELECT `+requestCols+` FROM request WHERE device_id = ? AND status IN (?, ?) AND delivered_at IS NULL ORDER BY id`,
 		deviceID, RequestApproved, RequestDenied)
@@ -168,7 +168,7 @@ func (s *Store) UndeliveredDecisions(deviceID int64) ([]Request, error) {
 	return out, rows.Err()
 }
 
-// MarkDelivered vermerkt, dass der Agent die Entscheidungen bekommen hat.
+// MarkDelivered records that the agent has received the decisions.
 func (s *Store) MarkDelivered(ids []int64, now time.Time) error {
 	return s.tx(func(tx *sql.Tx) error {
 		for _, id := range ids {
@@ -180,23 +180,23 @@ func (s *Store) MarkDelivered(ids []int64, now time.Time) error {
 	})
 }
 
-// --- Aktions-Token (ntfy) -------------------------------------------------------
+// --- Action tokens (ntfy) -------------------------------------------------------
 
-// AddActionToken speichert den Hash eines Einmal-Tokens für eine Anfrage.
+// AddActionToken stores the hash of a one-time token for a request.
 func (s *Store) AddActionToken(tokenHash string, requestID int64, expires time.Time) error {
 	_, err := s.db.Exec(`INSERT INTO action_token(token_hash, request_id, expires_at) VALUES (?, ?, ?)`, tokenHash, requestID, expires.Unix())
 	return err
 }
 
-// ActionToken liefert die Anfrage zu einem gültigen Token, sonst ErrNotFound.
+// ActionToken returns the request of a valid token, otherwise ErrNotFound.
 func (s *Store) ActionToken(tokenHash string, now time.Time) (int64, error) {
 	var id int64
 	err := s.db.QueryRow(`SELECT request_id FROM action_token WHERE token_hash = ? AND expires_at > ?`, tokenHash, now.Unix()).Scan(&id)
 	return id, notFound(err)
 }
 
-// RequestStats liefert, wie viele Anfragen eine Person seit since gestellt
-// hat (abgelaufene zählen nicht) und wann zuletzt eine abgelehnt wurde.
+// RequestStats returns how many requests a person has made since since
+// (expired ones do not count) and when one was last denied.
 func (s *Store) RequestStats(personID int64, since time.Time) (count int, lastDenied time.Time, err error) {
 	err = s.db.QueryRow(`SELECT COUNT(*) FROM request WHERE person_id = ? AND created_at >= ? AND status <> ?`,
 		personID, since.Unix(), RequestExpired).Scan(&count)

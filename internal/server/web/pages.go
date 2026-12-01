@@ -239,7 +239,7 @@ func (s *Server) grant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	if err := s.Store.AddGrant(id, budget.DayStart(now, p.ResetHHMM), m, "von Hand", by(r)); err != nil {
+	if err := s.Store.AddGrant(id, budget.DayStart(now, p.ResetHHMM), m, store.GrantManual, by(r)); err != nil {
 		s.fail(w, err)
 		return
 	}

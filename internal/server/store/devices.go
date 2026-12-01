@@ -9,14 +9,14 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// Device ist ein Rechner mit Agent.
+// Device is a computer running the agent.
 type Device struct {
 	ID           int64
 	Hostname     string
 	SSHHost      string
 	SSHUser      string
 	AgentVersion string
-	LastSeen     time.Time // Null-Zeit: nie gesehen
+	LastSeen     time.Time // zero time: never seen
 	AutoUpdates  bool
 	Parts        []protocol.PartStatus
 }
@@ -38,7 +38,7 @@ func scanDevice(sc interface{ Scan(...any) error }) (Device, error) {
 	return d, nil
 }
 
-// CreateDevice legt einen Rechner an. tokenHash ist der SHA-256 des Geräte-Tokens.
+// CreateDevice creates a device. tokenHash is the SHA-256 of the device token.
 func (s *Store) CreateDevice(hostname, sshHost, sshUser, tokenHash string) (int64, error) {
 	res, err := s.db.Exec(`INSERT INTO device(hostname, ssh_host, ssh_user, token_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
 		hostname, sshHost, sshUser, tokenHash, time.Now().Unix())
@@ -48,19 +48,19 @@ func (s *Store) CreateDevice(hostname, sshHost, sshUser, tokenHash string) (int6
 	return res.LastInsertId()
 }
 
-// DeviceByToken liefert den Rechner zu einem Token-Hash.
+// DeviceByToken returns the device for a token hash.
 func (s *Store) DeviceByToken(tokenHash string) (Device, error) {
 	d, err := scanDevice(s.db.QueryRow(`SELECT `+deviceCols+` FROM device WHERE token_hash = ?`, tokenHash))
 	return d, notFound(err)
 }
 
-// GetDevice liefert einen Rechner.
+// GetDevice returns a device.
 func (s *Store) GetDevice(id int64) (Device, error) {
 	d, err := scanDevice(s.db.QueryRow(`SELECT `+deviceCols+` FROM device WHERE id = ?`, id))
 	return d, notFound(err)
 }
 
-// ListDevices liefert alle Rechner nach Namen.
+// ListDevices returns all devices ordered by name.
 func (s *Store) ListDevices() ([]Device, error) {
 	rows, err := s.db.Query(`SELECT ` + deviceCols + ` FROM device ORDER BY hostname COLLATE NOCASE, id`)
 	if err != nil {
@@ -78,14 +78,14 @@ func (s *Store) ListDevices() ([]Device, error) {
 	return out, rows.Err()
 }
 
-// DeviceSeen speichert, was ein Abgleich über den Rechner mitbringt.
+// DeviceSeen stores what a sync reports about the device.
 func (s *Store) DeviceSeen(id int64, hostname, version string, parts []protocol.PartStatus, now time.Time) error {
 	b, err := json.Marshal(parts)
 	if err != nil {
 		return err
 	}
 	if parts == nil {
-		// Ohne neue Angaben den letzten Stand behalten.
+		// Without new part states, keep the last known ones.
 		_, err = s.db.Exec(`UPDATE device SET hostname = COALESCE(NULLIF(?, ''), hostname), agent_version = ?, last_seen = ? WHERE id = ?`,
 			hostname, version, now.Unix(), id)
 		return err
@@ -95,21 +95,21 @@ func (s *Store) DeviceSeen(id int64, hostname, version string, parts []protocol.
 	return err
 }
 
-// SetAutoUpdates schaltet „Automatische Updates“ für einen Rechner.
+// SetAutoUpdates switches "Automatic updates" for a device.
 func (s *Store) SetAutoUpdates(id int64, on bool) error {
 	_, err := s.db.Exec(`UPDATE device SET auto_updates = ? WHERE id = ?`, b2i(on), id)
 	return err
 }
 
-// SetDeviceToken ersetzt den Token-Hash (neue Installation).
+// SetDeviceToken replaces the token hash (fresh installation).
 func (s *Store) SetDeviceToken(id int64, tokenHash string) error {
 	_, err := s.db.Exec(`UPDATE device SET token_hash = ? WHERE id = ?`, tokenHash, id)
 	return err
 }
 
-// DeleteDevice löscht einen Rechner samt Konten, Ereignissen und Minuten.
-// Ein offener Deinstallations-Befehl wird mitgelöscht, damit ein später
-// angelegter Rechner mit derselben ID ihn nicht erbt.
+// DeleteDevice deletes a device with its accounts, events and minutes.
+// A pending uninstall command is deleted too, so that a device created
+// later with the same ID does not inherit it.
 func (s *Store) DeleteDevice(id int64) error {
 	return s.tx(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`DELETE FROM device WHERE id = ?`, id); err != nil {
@@ -120,21 +120,21 @@ func (s *Store) DeleteDevice(id int64) error {
 	})
 }
 
-// --- Konten ---------------------------------------------------------------------
+// --- Accounts ---------------------------------------------------------------------
 
-// Account ist ein Konto auf einem Rechner.
+// Account is a user account on a device.
 type Account struct {
 	DeviceID int64
 	UID      int
 	Username string
 	Shell    string
-	PersonID *int64 // nil = nicht verwaltet
-	Decided  bool   // false = neu, noch nicht zugeordnet
+	PersonID *int64 // nil = unmanaged
+	Decided  bool   // false = new, not assigned yet
 }
 
-// SetAccounts gleicht die Konten eines Rechners mit der Meldung des Agenten
-// ab. Die Zuordnung hängt an der UID: Umbenennungen behalten sie, neue
-// Konten sind nicht verwaltet, verschwundene werden entfernt.
+// SetAccounts reconciles a device's accounts with the agent's report. The
+// assignment is keyed by UID: renamed accounts keep it, new accounts are
+// unmanaged, vanished ones are removed.
 func (s *Store) SetAccounts(deviceID int64, accounts []protocol.Account) error {
 	return s.tx(func(tx *sql.Tx) error {
 		keep := map[int]bool{}
@@ -171,7 +171,7 @@ func (s *Store) SetAccounts(deviceID int64, accounts []protocol.Account) error {
 	})
 }
 
-// AssignAccount ordnet ein Konto einer Person zu (nil = nicht verwaltet).
+// AssignAccount assigns an account to a person (nil = unmanaged).
 func (s *Store) AssignAccount(deviceID int64, uid int, personID *int64) error {
 	res, err := s.db.Exec(`UPDATE account SET person_id = ?, decided = 1 WHERE device_id = ? AND uid = ?`,
 		nullInt64(personID), deviceID, uid)
@@ -206,19 +206,20 @@ func (s *Store) queryAccounts(where string, args ...any) ([]Account, error) {
 	return out, rows.Err()
 }
 
-// Accounts liefert die Konten eines Rechners.
+// Accounts returns a device's accounts.
 func (s *Store) Accounts(deviceID int64) ([]Account, error) {
 	return s.queryAccounts(`device_id = ?`, deviceID)
 }
 
-// PersonAccounts liefert die Konten einer Person auf allen Rechnern.
+// PersonAccounts returns a person's accounts on all devices.
 func (s *Store) PersonAccounts(personID int64) ([]Account, error) {
 	return s.queryAccounts(`person_id = ?`, personID)
 }
 
-// --- Ereignisse -------------------------------------------------------------------
+// --- Events -------------------------------------------------------------------
 
-// Event ist ein gespeichertes Ereignis.
+// Event is a stored event. Kind and Data are structured (see
+// protocol.Event); the web UI renders them per language.
 type Event struct {
 	ID       int64
 	DeviceID int64
@@ -227,7 +228,7 @@ type Event struct {
 	Data     map[string]string
 }
 
-// AddEvents speichert Ereignisse eines Rechners; doppelte IDs werden ignoriert.
+// AddEvents stores a device's events; duplicate IDs are ignored.
 func (s *Store) AddEvents(deviceID int64, events []protocol.Event) error {
 	if len(events) == 0 {
 		return nil
@@ -250,7 +251,7 @@ func (s *Store) AddEvents(deviceID int64, events []protocol.Event) error {
 	})
 }
 
-// Events liefert die letzten Ereignisse eines Rechners (deviceID 0 = alle), neueste zuerst.
+// Events returns a device's latest events (deviceID 0 = all), newest first.
 func (s *Store) Events(deviceID int64, limit int) ([]Event, error) {
 	q := `SELECT id, device_id, kind, at, data_json FROM event`
 	var args []any

@@ -6,14 +6,14 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// Admin ist ein Eltern-Login.
+// Admin is a parent login.
 type Admin struct {
 	ID           int64
 	Name         string
 	PasswordHash string
 }
 
-// CreateAdmin legt einen Admin an.
+// CreateAdmin creates an admin.
 func (s *Store) CreateAdmin(name, passwordHash string) (int64, error) {
 	res, err := s.db.Exec(`INSERT INTO admin(name, password_hash, created_at) VALUES (?, ?, ?)`, name, passwordHash, time.Now().Unix())
 	if err != nil {
@@ -22,21 +22,21 @@ func (s *Store) CreateAdmin(name, passwordHash string) (int64, error) {
 	return res.LastInsertId()
 }
 
-// AdminCount zählt die Admins.
+// AdminCount counts the admins.
 func (s *Store) AdminCount() (int, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM admin`).Scan(&n)
 	return n, err
 }
 
-// AdminByName liefert einen Admin.
+// AdminByName returns an admin.
 func (s *Store) AdminByName(name string) (Admin, error) {
 	var a Admin
 	err := s.db.QueryRow(`SELECT id, name, password_hash FROM admin WHERE name = ?`, name).Scan(&a.ID, &a.Name, &a.PasswordHash)
 	return a, notFound(err)
 }
 
-// ListAdmins liefert alle Admins.
+// ListAdmins returns all admins.
 func (s *Store) ListAdmins() ([]Admin, error) {
 	rows, err := s.db.Query(`SELECT id, name, password_hash FROM admin ORDER BY name`)
 	if err != nil {
@@ -54,19 +54,19 @@ func (s *Store) ListAdmins() ([]Admin, error) {
 	return out, rows.Err()
 }
 
-// DeleteAdmin löscht einen Admin samt Sitzungen.
+// DeleteAdmin deletes an admin with their sessions.
 func (s *Store) DeleteAdmin(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM admin WHERE id = ?`, id)
 	return err
 }
 
-// SetAdminPassword ersetzt den Passwort-Hash.
+// SetAdminPassword replaces the password hash.
 func (s *Store) SetAdminPassword(id int64, hash string) error {
 	_, err := s.db.Exec(`UPDATE admin SET password_hash = ? WHERE id = ?`, hash, id)
 	return err
 }
 
-// Session ist eine Anmeldung im Web-UI.
+// Session is a login to the web UI.
 type Session struct {
 	AdminID   int64
 	AdminName string
@@ -74,14 +74,14 @@ type Session struct {
 	Expires   time.Time
 }
 
-// CreateSession speichert eine Sitzung unter dem Hash ihres Tokens.
+// CreateSession stores a session under the hash of its token.
 func (s *Store) CreateSession(tokenHash string, adminID int64, csrf string, expires time.Time) error {
 	_, err := s.db.Exec(`INSERT INTO admin_session(token_hash, admin_id, csrf, expires_at) VALUES (?, ?, ?, ?)`,
 		tokenHash, adminID, csrf, expires.Unix())
 	return err
 }
 
-// SessionByToken liefert eine gültige Sitzung, sonst ErrNotFound.
+// SessionByToken returns a valid session, otherwise ErrNotFound.
 func (s *Store) SessionByToken(tokenHash string, now time.Time) (Session, error) {
 	var se Session
 	var exp int64
@@ -91,21 +91,21 @@ func (s *Store) SessionByToken(tokenHash string, now time.Time) (Session, error)
 	return se, notFound(err)
 }
 
-// DeleteSession beendet eine Sitzung.
+// DeleteSession ends a session.
 func (s *Store) DeleteSession(tokenHash string) error {
 	_, err := s.db.Exec(`DELETE FROM admin_session WHERE token_hash = ?`, tokenHash)
 	return err
 }
 
-// --- App-Regeln --------------------------------------------------------------------
+// --- App rules --------------------------------------------------------------------
 
-// AppRule ist eine Regel aus der Datenbank.
+// AppRule is a rule from the database.
 type AppRule struct {
 	ID int64
 	protocol.AppRule
 }
 
-// ListAppRules liefert die eigenen App-Regeln.
+// ListAppRules returns the user-defined app rules.
 func (s *Store) ListAppRules() ([]AppRule, error) {
 	rows, err := s.db.Query(`SELECT id, key, name, scope_prefix, cmdline_regex FROM app_rule ORDER BY id`)
 	if err != nil {
@@ -123,7 +123,7 @@ func (s *Store) ListAppRules() ([]AppRule, error) {
 	return out, rows.Err()
 }
 
-// AddAppRule speichert eine App-Regel.
+// AddAppRule stores an app rule.
 func (s *Store) AddAppRule(r protocol.AppRule) (int64, error) {
 	res, err := s.db.Exec(`INSERT INTO app_rule(key, name, scope_prefix, cmdline_regex) VALUES (?, ?, ?, ?)`,
 		r.Key, r.Name, r.ScopePrefix, r.CmdlineRegex)
@@ -133,7 +133,7 @@ func (s *Store) AddAppRule(r protocol.AppRule) (int64, error) {
 	return res.LastInsertId()
 }
 
-// DeleteAppRule löscht eine App-Regel.
+// DeleteAppRule deletes an app rule.
 func (s *Store) DeleteAppRule(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM app_rule WHERE id = ?`, id)
 	return err

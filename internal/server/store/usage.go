@@ -9,14 +9,14 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// Aufbewahrung der Minutendaten, danach Tagessummen.
+// KeepMinutes is how long per-minute data is kept; after that only daily totals remain.
 const KeepMinutes = 30 * 24 * time.Hour
 
-// TotalKey ist der App-Schlüssel der Gesamtzeit in usage_day.
+// TotalKey is the app key of the total time in usage_day.
 const TotalKey = "_total"
 
-// RecordMinutes speichert gemeldete Minuten eines Rechners. Wiederholte
-// Lieferungen derselben (Rechner, UID, Minute) ändern nichts.
+// RecordMinutes stores a device's reported minutes. Repeated deliveries of
+// the same (device, UID, minute) change nothing.
 func (s *Store) RecordMinutes(deviceID int64, reports []protocol.MinuteReport) error {
 	if len(reports) == 0 {
 		return nil
@@ -58,11 +58,11 @@ func (s *Store) RecordMinutes(deviceID int64, reports []protocol.MinuteReport) e
 	})
 }
 
-// dayEnd liefert den Beginn des Folgetags (gleiche Uhrzeit, DST-fest).
+// dayEnd returns the start of the next day (same wall time, DST-safe).
 func dayEnd(dayStart time.Time) time.Time { return dayStart.AddDate(0, 0, 1) }
 
-// PersonDay liefert verbrauchte und gutgeschriebene Minuten einer Person für
-// den Tag ab dayStart. Parallele Minuten auf mehreren Rechnern zählen einmal.
+// PersonDay returns a person's used and granted minutes for the day
+// starting at dayStart. Parallel minutes on several devices count once.
 func (s *Store) PersonDay(personID int64, dayStart time.Time) (usedMin, grantedMin int, err error) {
 	from, to := dayStart.Unix(), dayEnd(dayStart).Unix()
 	err = s.db.QueryRow(`SELECT
@@ -77,14 +77,14 @@ func (s *Store) PersonDay(personID int64, dayStart time.Time) (usedMin, grantedM
 	return usedMin, grantedMin, err
 }
 
-// AppMinutes ist die Nutzung einer App.
+// AppMinutes is the usage of one app.
 type AppMinutes struct {
 	Key, Name string
 	Minutes   int
 }
 
-// AppUsage liefert die Minuten pro App einer Person im Zeitraum [from, to),
-// meiste zuerst. Dieselbe App auf zwei Rechnern in derselben Minute zählt einmal.
+// AppUsage returns a person's minutes per app in [from, to), most first.
+// The same app on two devices in the same minute counts once.
 func (s *Store) AppUsage(personID int64, from, to time.Time) ([]AppMinutes, error) {
 	rows, err := s.db.Query(`
 		SELECT k, COALESCE(a.name, k), SUM(n) FROM (
@@ -111,14 +111,14 @@ func (s *Store) AppUsage(personID int64, from, to time.Time) ([]AppMinutes, erro
 	return out, rows.Err()
 }
 
-// DayTotal ist die Gesamtzeit eines Tages.
+// DayTotal is the total time of one day.
 type DayTotal struct {
 	DayStart time.Time
 	Minutes  int
 }
 
-// DailyTotals liefert die Gesamtzeit pro Tag für die days Tage bis
-// einschließlich des Tages von now (älteste zuerst, Tage ohne Nutzung mit 0).
+// DailyTotals returns the total time per day for the days days up to and
+// including the day of now (oldest first, days without usage as 0).
 func (s *Store) DailyTotals(personID int64, resetHHMM string, now time.Time, days int) ([]DayTotal, error) {
 	start := budget.DayStart(now, resetHHMM)
 	out := make([]DayTotal, days)
@@ -133,15 +133,15 @@ func (s *Store) DailyTotals(personID int64, resetHHMM string, now time.Time, day
 	return out, nil
 }
 
-// LastActivity ist die letzte gemeldete Minute einer Person.
+// LastActivity is a person's most recently reported minute.
 type LastActivity struct {
 	DeviceID int64
 	Hostname string
 	Minute   time.Time
-	Apps     []string // Anzeigenamen
+	Apps     []string // display names
 }
 
-// LastActivity liefert die jüngste Minute einer Person (nil, wenn keine).
+// LastActivity returns a person's latest minute (nil if there is none).
 func (s *Store) LastActivity(personID int64) (*LastActivity, error) {
 	var la LastActivity
 	var minute int64
@@ -170,8 +170,8 @@ func (s *Store) LastActivity(personID int64) (*LastActivity, error) {
 	return &la, rows.Err()
 }
 
-// Compact fasst Minuten älter als 30 Tage zu Tagessummen pro Person
-// zusammen und löscht sie. Minuten ohne Person werden nur gelöscht.
+// Compact folds minutes older than 30 days into daily totals per person
+// and deletes them. Minutes without a person are just deleted.
 func (s *Store) Compact(now time.Time) error {
 	cutoff := now.Add(-KeepMinutes).Unix()
 	persons, err := s.ListPersons()

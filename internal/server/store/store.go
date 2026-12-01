@@ -1,6 +1,6 @@
-// Package store ist die SQLite-Datenbank des Servers (Spec 7.1). Zeiten
-// liegen als Unix-Sekunden in der Datenbank, Tage beginnen zur
-// Reset-Uhrzeit der Person in der Zeitzone des Servers.
+// Package store is the server's SQLite database (spec 7.1). Times are
+// stored as Unix seconds; a day starts at the person's reset time in the
+// server's time zone.
 package store
 
 import (
@@ -15,27 +15,29 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// ErrNotFound meldet einen fehlenden Datensatz.
-var ErrNotFound = errors.New("nicht gefunden")
+// ErrNotFound reports a missing record.
+var ErrNotFound = errors.New("not found")
 
-// Store kapselt die Datenbank.
+// Store wraps the database.
 type Store struct {
 	db *sql.DB
 }
 
-// Open öffnet (und migriert) die Datenbank unter path.
+// Open opens (and migrates) the database at path.
 func Open(path string) (*Store, error) {
 	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
-	// Eine Verbindung: SQLite schreibt ohnehin seriell, so gibt es kein SQLITE_BUSY.
+	// One connection: SQLite serialises writes anyway, and this avoids SQLITE_BUSY.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
@@ -45,7 +47,7 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-// Close schließt die Datenbank.
+// Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) migrate() error {
@@ -142,9 +144,9 @@ func notFound(err error) error {
 	return err
 }
 
-// --- Einstellungen ----------------------------------------------------------
+// --- Settings ----------------------------------------------------------
 
-// Setting liefert einen Wert; fehlt er, "" ohne Fehler.
+// Setting returns a value, or "" without an error if it is missing.
 func (s *Store) Setting(key string) (string, error) {
 	var v string
 	err := s.db.QueryRow(`SELECT value FROM setting WHERE key = ?`, key).Scan(&v)
@@ -154,8 +156,22 @@ func (s *Store) Setting(key string) (string, error) {
 	return v, err
 }
 
-// SetSetting speichert einen Wert.
+// SetSetting stores a value.
 func (s *Store) SetSetting(key, value string) error {
 	_, err := s.db.Exec(`INSERT INTO setting(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
+}
+
+// SettingLanguage is the server language: it picks the language of push
+// notifications and of the pages behind their action links. The web UI
+// itself follows each browser (cookie or Accept-Language).
+const SettingLanguage = "language"
+
+// Language returns the server language, or i18n.Default if none is set.
+func (s *Store) Language() i18n.Lang {
+	v, _ := s.Setting(SettingLanguage)
+	if l := i18n.Lang(v); i18n.Valid(l) {
+		return l
+	}
+	return i18n.Default
 }
