@@ -12,8 +12,8 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// DefaultRules sind die mitgelieferten Regeln für Spiele, die ein Launcher
-// als Kindprozess startet.
+// DefaultRules are the built-in rules for games that a launcher starts as
+// a child process.
 func DefaultRules() []protocol.AppRule {
 	return []protocol.AppRule{
 		{Key: "minecraft", Name: "Minecraft",
@@ -25,9 +25,9 @@ func DefaultRules() []protocol.AppRule {
 	}
 }
 
-// Namer ermittelt App-Schlüssel und Anzeigenamen.
+// Namer determines app keys and display names.
 type Namer struct {
-	Root  string // "/" im Betrieb, Fake-Root in Tests
+	Root  string // "/" in production, a fake root in tests
 	Rules []protocol.AppRule
 
 	once  sync.Once
@@ -68,9 +68,9 @@ func (n *Namer) cmdline(pid int) string {
 	return strings.TrimSpace(strings.ReplaceAll(string(b), "\x00", " "))
 }
 
-// Resolve liefert Schlüssel und Anzeigenamen eines Scopes. home ist das
-// Home-Verzeichnis des Kontos (absolut, ohne Root).
-// Schlüssel: rule:<Key>, steam:<appid>, flatpak:<app-id>, desktop:<id>, scope:<name>.
+// Resolve returns the key and display name of a scope. home is the
+// account's home directory (absolute, without Root).
+// Keys: rule:<Key>, steam:<appid>, flatpak:<app-id>, desktop:<id>, scope:<name>.
 func (n *Namer) Resolve(home string, s Scope) (key, name string) {
 	for _, pid := range s.PIDs {
 		if r := n.matchRule(s.Unit, n.cmdline(pid)); r != nil {
@@ -102,8 +102,8 @@ func (n *Namer) Resolve(home string, s Scope) (key, name string) {
 	return "scope:" + id, id
 }
 
-// parseUnit zerlegt "app-<art>-<id>-<n>.scope". Trennstriche innerhalb von
-// Namen sind von systemd als \x2d escaped, echte Striche trennen also.
+// parseUnit splits "app-<kind>-<id>-<n>.scope". Dashes inside names are
+// escaped by systemd as \x2d, so real dashes separate.
 func parseUnit(unit string) (kind, id string) {
 	s := strings.TrimSuffix(strings.TrimPrefix(unit, "app-"), ".scope")
 	if i := strings.LastIndexByte(s, '-'); i > 0 {
@@ -150,7 +150,7 @@ func (n *Namer) desktopName(home, id string) string {
 	return ""
 }
 
-// readDesktopName liest Name= aus dem Abschnitt [Desktop Entry].
+// readDesktopName reads Name= from the [Desktop Entry] section.
 func readDesktopName(path string) string {
 	f, err := os.Open(path)
 	if err != nil {

@@ -1,5 +1,5 @@
-// Package usage liest laufende Apps eines Kontos aus den cgroup-Scopes von
-// systemd und ermittelt App-Schlüssel und Anzeigenamen (Spec 6.1).
+// Package usage reads an account's running apps from systemd's cgroup
+// scopes and determines app keys and display names (spec 6.1).
 package usage
 
 import (
@@ -14,13 +14,13 @@ import (
 	"strings"
 )
 
-// Scope ist ein laufender App-Scope mit seinen Prozessen.
+// Scope is a running app scope with its processes.
 type Scope struct {
-	Unit string // z. B. "app-gnome-firefox-7847.scope" (systemd-escaped)
+	Unit string // e.g. "app-gnome-firefox-7847.scope" (systemd-escaped)
 	PIDs []int
 }
 
-// AppSliceDir liefert das app.slice-Verzeichnis eines Kontos.
+// AppSliceDir returns an account's app.slice directory.
 func AppSliceDir(cgroupRoot string, uid int) string {
 	return filepath.Join(cgroupRoot, "user.slice",
 		fmt.Sprintf("user-%d.slice", uid),
@@ -28,8 +28,8 @@ func AppSliceDir(cgroupRoot string, uid int) string {
 		"app.slice")
 }
 
-// ScanApps liefert alle App-Scopes eines Kontos, die Prozesse enthalten.
-// Fehlt das Verzeichnis (Konto nicht angemeldet), ist das kein Fehler.
+// ScanApps returns all app scopes of an account that contain processes.
+// A missing directory (account not logged in) is not an error.
 func ScanApps(cgroupRoot string, uid int) ([]Scope, error) {
 	dir := AppSliceDir(cgroupRoot, uid)
 	entries, err := os.ReadDir(dir)
@@ -47,7 +47,7 @@ func ScanApps(cgroupRoot string, uid int) ([]Scope, error) {
 		}
 		pids, err := readPIDs(filepath.Join(dir, name, "cgroup.procs"))
 		if err != nil || len(pids) == 0 {
-			continue // Scope ist zwischenzeitlich verschwunden oder leer
+			continue // scope vanished in the meantime or is empty
 		}
 		out = append(out, Scope{Unit: name, PIDs: pids})
 	}
@@ -71,8 +71,8 @@ func readPIDs(path string) ([]int, error) {
 	return pids, sc.Err()
 }
 
-// Unescape löst systemd-Escapes der Form \xNN auf. Ungültige Sequenzen
-// bleiben unverändert.
+// Unescape resolves systemd escapes of the form \xNN. Invalid sequences
+// stay unchanged.
 func Unescape(s string) string {
 	if !strings.Contains(s, `\x`) {
 		return s

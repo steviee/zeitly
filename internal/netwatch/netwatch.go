@@ -1,10 +1,10 @@
-// Package netwatch ist die Zustandsmaschine für Netzwerkverlust:
-// Gnadenfrist, dann Countdown, dann Sperre (Spec 6.4). Rein, ohne Ein-/Ausgabe.
+// Package netwatch is the state machine for network loss: grace period,
+// then countdown, then lock (spec 6.4). Pure, without I/O.
 package netwatch
 
 import "time"
 
-// Phase des Netzwerkzustands.
+// Phase of the network state.
 type Phase int
 
 const (
@@ -28,25 +28,25 @@ func (p Phase) String() string {
 	return "unknown"
 }
 
-// Snapshot ist der persistierte Zustand. Er übersteht einen Neustart,
-// damit ein Neustart den Countdown nicht zurücksetzt.
+// Snapshot is the persisted state. It survives a restart so that a
+// restart does not reset the countdown.
 type Snapshot struct {
-	DownSince      int64 `json:"down_since"` // Unix-Sekunden, 0 = online
+	DownSince      int64 `json:"down_since"` // Unix seconds, 0 = online
 	ExpiredLatched bool  `json:"expired_latched"`
 }
 
-// Tracker verfolgt einen Verbindungsverlust.
+// Tracker follows a connection loss.
 type Tracker struct {
 	grace, countdown time.Duration
 	s                Snapshot
 }
 
-// New erzeugt einen Tracker aus einem gespeicherten Zustand.
+// New creates a Tracker from a saved state.
 func New(grace, countdown time.Duration, s Snapshot) *Tracker {
 	return &Tracker{grace: grace, countdown: countdown, s: s}
 }
 
-// Update übernimmt den aktuellen Link-Zustand und liefert die Phase.
+// Update takes the current link state and returns the phase.
 func (t *Tracker) Update(now time.Time, linkUp bool) Phase {
 	if linkUp {
 		t.s = Snapshot{}
@@ -58,8 +58,8 @@ func (t *Tracker) Update(now time.Time, linkUp bool) Phase {
 	return t.Phase(now)
 }
 
-// Phase liefert die Phase zum Zeitpunkt now, ohne den Link-Zustand zu ändern.
-// Ein abgelaufener Countdown bleibt abgelaufen, bis die Verbindung zurück ist.
+// Phase returns the phase at time now without changing the link state.
+// An expired countdown stays expired until the connection is back.
 func (t *Tracker) Phase(now time.Time) Phase {
 	if t.s.ExpiredLatched {
 		return Expired
@@ -78,8 +78,8 @@ func (t *Tracker) Phase(now time.Time) Phase {
 	return Expired
 }
 
-// CountdownLeft liefert die verbleibende Zeit bis zur Sperre, höchstens die
-// Countdown-Dauer. Online oder abgelaufen: 0.
+// CountdownLeft returns the time left until the lock, at most the
+// countdown duration. Online or expired: 0.
 func (t *Tracker) CountdownLeft(now time.Time) time.Duration {
 	if t.s.DownSince == 0 || t.s.ExpiredLatched {
 		return 0
@@ -94,7 +94,7 @@ func (t *Tracker) CountdownLeft(now time.Time) time.Duration {
 	return left
 }
 
-// Snapshot liefert den zu persistierenden Zustand.
+// Snapshot returns the state to persist.
 func (t *Tracker) Snapshot() Snapshot { return t.s }
 
 func (t *Tracker) elapsed(now time.Time) time.Duration {

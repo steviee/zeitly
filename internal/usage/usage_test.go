@@ -10,7 +10,7 @@ import (
 
 const appSlice = "sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice"
 
-// fixture baut einen Fake-Root mit cgroup-Baum, /proc, .desktop-Dateien und Steam-Bibliothek.
+// fixture builds a fake root with a cgroup tree, /proc, .desktop files and a Steam library.
 type fixture struct {
 	t    *testing.T
 	root string
@@ -52,7 +52,7 @@ func TestScanApps(t *testing.T) {
 	f.scope("app-steam-app2183900-31715.scope", 31715)
 	f.write(filepath.Join(appSlice, `app-dbus\x2d:1.2\x2dorg.gnome.Something.slice`, "cgroup.procs"), "")
 	f.write(filepath.Join(appSlice, "cgroup.procs"), "")
-	f.scope("app-gnome-empty-1.scope") // leerer Scope: ignoriert
+	f.scope("app-gnome-empty-1.scope") // empty scope: ignored
 
 	got, err := ScanApps(f.cgroupRoot(), 1000)
 	if err != nil {

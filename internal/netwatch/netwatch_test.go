@@ -54,7 +54,7 @@ func TestRecovery(t *testing.T) {
 	if s := tr.Snapshot(); s.DownSince != 0 || s.ExpiredLatched {
 		t.Errorf("snapshot after recovery: %+v", s)
 	}
-	// Neuer Ausfall beginnt von vorn.
+	// A new outage starts from scratch.
 	if p := tr.Update(m(10), false); p != Grace {
 		t.Errorf("new outage: got %v", p)
 	}
@@ -77,7 +77,7 @@ func TestRestoreAfterRestart(t *testing.T) {
 	if p := tr.Update(m(0), false); p != Expired {
 		t.Errorf("latched: got %v, want Expired", p)
 	}
-	// Auch wenn die Uhr zurückgestellt wurde, bleibt es abgelaufen.
+	// Even if the clock was turned back, it stays expired.
 	tr = New(2*time.Minute, 15*time.Minute, Snapshot{DownSince: m(30).Unix(), ExpiredLatched: true})
 	if p := tr.Update(m(0), false); p != Expired {
 		t.Errorf("latched with clock back: got %v", p)

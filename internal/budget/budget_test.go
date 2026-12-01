@@ -33,8 +33,8 @@ func TestDayStart(t *testing.T) {
 		{"2026-12-01 04:00", "04:00", "2026-12-01 04:00"},
 		{"2026-12-01 23:30", "04:00", "2026-12-01 04:00"},
 		{"2026-12-01 00:10", "00:00", "2026-12-01 00:00"},
-		{"2026-12-01 05:00", "", "2026-12-01 04:00"}, // Standard 04:00
-		// Zeitumstellung: Tag nach Umstellung auf Sommerzeit.
+		{"2026-12-01 05:00", "", "2026-12-01 04:00"}, // default 04:00
+		// Clock change: the day after switching to summer time.
 		{"2026-03-29 12:00", "04:00", "2026-03-29 04:00"},
 	}
 	for _, c := range cases {
@@ -76,30 +76,30 @@ func TestEvaluatePriority(t *testing.T) {
 		want  Verdict
 	}{
 		{"frei", func(r *protocol.AccountRules) {}, 0, false, Allowed},
-		{"manuell ohne Ende", func(r *protocol.AccountRules) { r.ManualLock = true }, 0, false, LockedManual},
-		{"manuell bis später", func(r *protocol.AccountRules) {
+		{"manual without end", func(r *protocol.AccountRules) { r.ManualLock = true }, 0, false, LockedManual},
+		{"manual until later", func(r *protocol.AccountRules) {
 			r.ManualLock, r.ManualLockUntil = true, now.Add(time.Hour).Unix()
 		}, 0, false, LockedManual},
-		{"manuell abgelaufen", func(r *protocol.AccountRules) {
+		{"manual expired", func(r *protocol.AccountRules) {
 			r.ManualLock, r.ManualLockUntil = true, now.Add(-time.Minute).Unix()
 		}, 0, false, Allowed},
-		{"manuell geht vor Netz und Budget", func(r *protocol.AccountRules) {
+		{"manual beats network and budget", func(r *protocol.AccountRules) {
 			r.ManualLock, r.UsedMin = true, 60
 		}, 0, true, LockedManual},
-		{"manuell trotz Gutschrift", func(r *protocol.AccountRules) {
+		{"manual despite grant", func(r *protocol.AccountRules) {
 			r.ManualLock, r.GrantedMin = true, 15
 		}, 0, false, LockedManual},
-		{"Netz abgelaufen", func(r *protocol.AccountRules) {}, 0, true, LockedNetwork},
-		{"Netz geht vor Budget", func(r *protocol.AccountRules) { r.UsedMin = 60 }, 0, true, LockedNetwork},
-		{"Budget aufgebraucht", func(r *protocol.AccountRules) { r.UsedMin = 55 }, 5, false, LockedBudget},
-		{"Gutschrift hebt Budget-Sperre auf", func(r *protocol.AccountRules) {
+		{"network expired", func(r *protocol.AccountRules) {}, 0, true, LockedNetwork},
+		{"network beats budget", func(r *protocol.AccountRules) { r.UsedMin = 60 }, 0, true, LockedNetwork},
+		{"budget used up", func(r *protocol.AccountRules) { r.UsedMin = 55 }, 5, false, LockedBudget},
+		{"grant lifts budget lock", func(r *protocol.AccountRules) {
 			r.UsedMin, r.GrantedMin = 60, 15
 		}, 0, false, Allowed},
-		{"nicht verwaltet", func(r *protocol.AccountRules) {
+		{"not managed", func(r *protocol.AccountRules) {
 			r.Managed, r.ManualLock, r.UsedMin = false, true, 999
 		}, 0, true, Allowed},
-		{"kein Limit trotz Netz", func(r *protocol.AccountRules) { r.DailyBudgetMin = nil }, 0, true, Allowed},
-		{"kein Limit, manuell gesperrt", func(r *protocol.AccountRules) {
+		{"no limit despite network", func(r *protocol.AccountRules) { r.DailyBudgetMin = nil }, 0, true, Allowed},
+		{"no limit, manually locked", func(r *protocol.AccountRules) {
 			r.DailyBudgetMin, r.ManualLock = nil, true
 		}, 0, false, LockedManual},
 	}
