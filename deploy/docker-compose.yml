@@ -1,0 +1,23 @@
+# Start: docker compose -f deploy/docker-compose.yml up -d --build
+# Vorher die beiden Adressen an den eigenen Server anpassen.
+services:
+  zeitly:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        VERSION: "${ZEITLY_VERSION:-dev}"
+    image: zeitly:${ZEITLY_VERSION:-dev}
+    restart: unless-stopped
+    ports:
+      - "8080:8080" # Web-UI und ntfy-Aktionen (HTTP, nur Heimnetz)
+      - "8443:8443" # Agent-API (HTTPS, gepinntes Zertifikat)
+    environment:
+      ZEITLY_PUBLIC_URL: "http://zeitly.lan:8080"
+      ZEITLY_AGENT_URL: "https://zeitly.lan:8443"
+      TZ: "Europe/Berlin"
+    volumes:
+      - zeitly-data:/data
+
+volumes:
+  zeitly-data:
