@@ -98,3 +98,20 @@ func TestRequestDialogArgs(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestStrv(t *testing.T) {
+	if got := parseStrv("@as []"); len(got) != 0 {
+		t.Errorf("leer: %q", got)
+	}
+	got := parseStrv("['dash-to-dock@micxgx.gmail.com', 'x@y']")
+	if len(got) != 2 || got[0] != "dash-to-dock@micxgx.gmail.com" {
+		t.Fatalf("%q", got)
+	}
+	list, changed := addStrv(got, IndicatorExtension)
+	if !changed || formatStrv(list) != "['dash-to-dock@micxgx.gmail.com', 'x@y', 'appindicatorsupport@rgcjonas.gmail.com']" {
+		t.Fatalf("%s", formatStrv(list))
+	}
+	if _, changed := addStrv(list, IndicatorExtension); changed {
+		t.Fatal("doppelt hinzugefügt")
+	}
+}

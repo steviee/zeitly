@@ -20,13 +20,13 @@ func Parts(d protocol.DesiredState) []Part {
 	if d.ServerSSHPubKey != "" && d.SSHUser != "" {
 		parts = append(parts, sshKeyPart{user: d.SSHUser, key: strings.TrimSpace(d.ServerSSHPubKey)})
 	}
-	parts = append(parts, statusLauncher())
+	parts = append(parts, statusLauncher(), indicatorPart{})
 	return append(parts, switchParts(d)...)
 }
 
 // allParts liefert je eine Instanz jedes bekannten Teils (für Remove).
 func allParts() []Part {
-	return append([]Part{agentUnit(), pamPart{}, pacmanHook(), sshKeyPart{}, statusLauncher()}, allSwitchParts()...)
+	return append([]Part{agentUnit(), pamPart{}, pacmanHook(), sshKeyPart{}, statusLauncher(), indicatorPart{}}, allSwitchParts()...)
 }
 
 // --- Dateien mit festem Inhalt -------------------------------------------

@@ -29,6 +29,8 @@ func StatusText(r sock.Response) (text string, canRequest bool) {
 		return "Keine Netzwerkverbindung.", false
 	case r.Unlimited:
 		return "Heute ohne Zeitlimit.", false
+	case r.RequestOpen:
+		return fmt.Sprintf("Heute noch %d Minuten Bildschirmzeit. Deine Anfrage ist unterwegs.", r.RemainingMin), false
 	case r.RemainingMin == 1:
 		return "Heute noch 1 Minute Bildschirmzeit.", true
 	}
@@ -50,6 +52,12 @@ func Run(d Deps) {
 	if !d.Question(text, "Mehr Zeit anfragen", "Schließen") {
 		return
 	}
+	Ask(d)
+}
+
+// Ask zeigt den Anfrage-Dialog und schickt die Anfrage (auch aus der
+// Statusanzeige in der oberen Leiste).
+func Ask(d Deps) {
 	min, reason, ok := d.Dialog()
 	if !ok {
 		return

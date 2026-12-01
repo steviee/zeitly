@@ -246,3 +246,82 @@ func RequestDialogArgs() []string {
 func ParseZenity(out string, exitCode int) (minutes int, reason string, ok bool) {
 	return parseZenity(out, exitCode)
 }
+
+// IndicatorExtension ist die GNOME-Erweiterung, die StatusNotifierItems in
+// der oberen Leiste zeigt (Paket gnome-shell-extension-appindicator).
+const IndicatorExtension = "appindicatorsupport@rgcjonas.gmail.com"
+
+// IndicatorUnit ist der Nutzerdienst, in dem die Statusanzeige läuft.
+const IndicatorUnit = "zeitly-indicator.service"
+
+// EnsureIndicator sorgt in der Sitzung eines Kontos dafür, dass die
+// AppIndicator-Erweiterung eingeschaltet ist und die Statusanzeige läuft.
+// Schaltet ein Kind die Erweiterung ab, schaltet zeitly sie wieder ein
+// (Spec mehr-zeit E5).
+func (r *ExecRunner) EnsureIndicator(uid int, binary string) error {
+	name, env, err := sessionContext(uid)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	gs := func(args ...string) (string, error) {
+		out, _, err := run(ctx, asUser(name, env, append([]string{"gsettings"}, args...)...))
+		return strings.TrimSpace(out), err
+	}
+	cur, err := gs("get", "org.gnome.shell", "enabled-extensions")
+	if err != nil {
+		return fmt.Errorf("gsettings: %w", err)
+	}
+	if exts, changed := addStrv(parseStrv(cur), IndicatorExtension); changed {
+		if _, err := gs("set", "org.gnome.shell", "enabled-extensions", formatStrv(exts)); err != nil {
+			return fmt.Errorf("erweiterung einschalten: %w", err)
+		}
+	}
+	if v, err := gs("get", "org.gnome.shell", "disable-user-extensions"); err == nil && v == "true" {
+		if _, err := gs("set", "org.gnome.shell", "disable-user-extensions", "false"); err != nil {
+			return err
+		}
+	}
+	machine := "--machine=" + name + "@"
+	if _, code, _ := run(ctx, []string{"systemctl", "--user", machine, "is-active", "--quiet", IndicatorUnit}); code == 0 {
+		return nil
+	}
+	_, _, err = run(ctx, []string{"systemd-run", "--user", machine, "--unit=" + IndicatorUnit, "--collect", "--quiet",
+		"--description=zeitly Statusanzeige", "-p", "Restart=on-failure", "-p", "RestartSec=10", binary, "indicator"})
+	if err != nil {
+		return fmt.Errorf("statusanzeige starten: %w", err)
+	}
+	return nil
+}
+
+// parseStrv liest eine GVariant-Stringliste wie "['a', 'b']" oder "@as []".
+func parseStrv(s string) []string {
+	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "@as"))
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "["), "]")
+	var out []string
+	for _, f := range strings.Split(s, ",") {
+		f = strings.Trim(strings.TrimSpace(f), `'"`)
+		if f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func addStrv(list []string, v string) ([]string, bool) {
+	for _, x := range list {
+		if x == v {
+			return list, false
+		}
+	}
+	return append(list, v), true
+}
+
+func formatStrv(list []string) string {
+	q := make([]string, len(list))
+	for i, v := range list {
+		q[i] = "'" + strings.ReplaceAll(v, "'", "") + "'"
+	}
+	return "[" + strings.Join(q, ", ") + "]"
+}

@@ -28,6 +28,8 @@ func main() {
 		os.Exit(pamCheck())
 	case "status-dialog":
 		statusDialog()
+	case "indicator":
+		runIndicator()
 	case "run":
 		run()
 	case "reconcile":
@@ -40,7 +42,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: zeitly-agent run | pam-check | status-dialog | reconcile | uninstall | --version")
+	fmt.Fprintln(os.Stderr, "Aufruf: zeitly-agent run | pam-check | status-dialog | indicator | reconcile | uninstall | --version")
 	os.Exit(2)
 }
 

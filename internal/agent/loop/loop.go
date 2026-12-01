@@ -72,6 +72,8 @@ type Loop struct {
 
 	mu            sync.Mutex
 	syncMu        sync.Mutex
+	indicatorSeen map[string]bool // Sitzungen, für die die Anzeige gestartet wurde
+	indicatorErr  map[int]string  // letzter Fehler je Konto ("" = ok)
 	enf           *enforce.Enforcer
 	namer         *usage.Namer
 	started       bool
@@ -97,6 +99,8 @@ func (l *Loop) init() {
 	l.State.Enforce = l.enf.Memory()
 	l.seen = map[string]bool{}
 	l.lastPartErr = map[string]string{}
+	l.indicatorSeen = map[string]bool{}
+	l.indicatorErr = map[int]string{}
 	l.linkUp = true
 	l.setNamer()
 }
@@ -135,9 +139,11 @@ func (l *Loop) Tick(now time.Time) {
 	l.measure(now, sessions)
 	l.updateNet(now)
 	later = append(later, l.enforce(now, sessions)...)
-	if !l.started || now.Sub(l.lastReconcile) >= ReconcileEvery {
+	indicatorsDue := !l.started || now.Sub(l.lastReconcile) >= ReconcileEvery
+	if indicatorsDue {
 		l.reconcile(now)
 	}
+	later = append(later, l.indicators(now, sessions, indicatorsDue)...)
 	l.started = true
 	req, nEvents, upTo, doSync := l.syncRequest(now)
 	l.save()
@@ -465,6 +471,66 @@ func minutes(n int) string {
 	return fmt.Sprintf("%d Minuten", n)
 }
 
+// indicators hält die Statusanzeige in den Sitzungen verwalteter Konten am
+// Laufen: sofort bei einer neuen Sitzung und sonst alle ReconcileEvery.
+func (l *Loop) indicators(now time.Time, sessions []enforce.Session, due bool) []func() {
+	if l.BinaryPath == "" {
+		return nil
+	}
+	todo := map[int]bool{}
+	present := map[string]bool{}
+	for _, s := range sessions {
+		present[s.ID] = true
+		if !s.Active {
+			continue
+		}
+		if _, ok := l.managed(s.UID, now); !ok {
+			continue
+		}
+		if due || !l.indicatorSeen[s.ID] {
+			todo[s.UID] = true
+		}
+		l.indicatorSeen[s.ID] = true
+	}
+	for id := range l.indicatorSeen {
+		if !present[id] {
+			delete(l.indicatorSeen, id)
+		}
+	}
+	var later []func()
+	for uid := range todo {
+		uid := uid
+		later = append(later, func() {
+			err := l.Runner.EnsureIndicator(uid, l.BinaryPath)
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			msg := ""
+			if err != nil {
+				msg = err.Error()
+			}
+			if msg != "" && l.indicatorErr[uid] != msg {
+				l.State.AddEvent(protocol.EventAgentError, time.Now(), map[string]string{"detail": fmt.Sprintf("statusanzeige uid %d: %s", uid, msg)})
+			}
+			l.indicatorErr[uid] = msg
+		})
+	}
+	return later
+}
+
+// indicatorStatus fasst den Zustand der Statusanzeige als Teil zusammen.
+func (l *Loop) indicatorStatus() []protocol.PartStatus {
+	if len(l.indicatorErr) == 0 {
+		return nil
+	}
+	st := protocol.PartStatus{Part: "status-indicator", State: protocol.PartOK}
+	for uid, msg := range l.indicatorErr {
+		if msg != "" {
+			st.State, st.Detail = protocol.PartError, fmt.Sprintf("UID %d: %s", uid, msg)
+		}
+	}
+	return []protocol.PartStatus{st}
+}
+
 // --- Sollzustand ---------------------------------------------------------------
 
 func (l *Loop) desired() protocol.DesiredState {
@@ -523,7 +589,7 @@ func (l *Loop) syncRequest(now time.Time) (protocol.SyncRequest, int, int64, boo
 		Accounts:     accounts,
 		Minutes:      append([]protocol.MinuteReport(nil), l.State.Pending...),
 		Events:       append([]protocol.Event(nil), l.State.Events...),
-		Parts:        append([]protocol.PartStatus(nil), l.parts...),
+		Parts:        append(append([]protocol.PartStatus(nil), l.parts...), l.indicatorStatus()...),
 		ClockUnix:    now.Unix(),
 	}
 	upTo := int64(math.MinInt64)

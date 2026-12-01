@@ -110,3 +110,15 @@ func (l *Loop) Reconcile() error {
 	l.save()
 	return nil
 }
+
+// StatusExtra liefert für Statusanzeige und Dialog den Stand der Anfragen.
+func (l *Loop) StatusExtra(uid int) (requestOpen, requestBlocked, offline bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.init()
+	ev, ok := l.evaluate(Now(), uid)
+	if !ok {
+		return false, false, false
+	}
+	return ev.rules.RequestOpen, ev.rules.RequestBlocked, l.Client == nil || !l.online || !l.linkUp
+}

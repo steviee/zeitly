@@ -188,7 +188,7 @@ func TestBaseParts(t *testing.T) {
 	for _, p := range Parts(d) {
 		names = append(names, p.Name())
 	}
-	if got := strings.Join(names, ","); got != "agent-unit,pam,pacman-hook,server-ssh-key,status-launcher" {
+	if got := strings.Join(names, ","); got != "agent-unit,pam,pacman-hook,server-ssh-key,status-launcher,appindicator" {
 		t.Errorf("parts: %s", got)
 	}
 	d.ServerSSHPubKey = ""
@@ -384,5 +384,37 @@ func TestPamUpgradeFromOldBlock(t *testing.T) {
 	(pamPart{}).Remove(e)
 	if read(t, f) != orig {
 		t.Fatal("Remove nicht byte-gleich")
+	}
+}
+
+func TestIndicatorPackage(t *testing.T) {
+	root := t.TempDir()
+	var calls []string
+	e := Env{Root: root, Exec: func(name string, args ...string) error {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		if name == "pacman" && args[0] == "-S" {
+			writeFile(t, filepath.Join(root, indicatorMetadata), "{}")
+		}
+		if name == "pacman" && args[0] == "-Rns" {
+			os.Remove(filepath.Join(root, indicatorMetadata))
+		}
+		return nil
+	}}
+	st, applied := Run(e, []Part{indicatorPart{}}, nil)
+	if st[0].State != protocol.PartOK || len(calls) != 1 || calls[0] != "pacman -S --noconfirm --needed gnome-shell-extension-appindicator" {
+		t.Fatalf("apply: %+v %v", st, calls)
+	}
+	Run(e, nil, applied)
+	if len(calls) != 2 || calls[1] != "pacman -Rns --noconfirm gnome-shell-extension-appindicator" {
+		t.Fatalf("remove: %v", calls)
+	}
+
+	// Schon vorher installiert: zeitly entfernt das Paket nicht.
+	calls = nil
+	writeFile(t, filepath.Join(root, indicatorMetadata), "{}")
+	_, applied = Run(e, []Part{indicatorPart{}}, nil)
+	Run(e, nil, applied)
+	if len(calls) != 0 {
+		t.Fatalf("fremdes Paket angefasst: %v", calls)
 	}
 }

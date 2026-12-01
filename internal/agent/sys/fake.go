@@ -60,8 +60,11 @@ type FakeRunner struct {
 	mu       sync.Mutex
 	Notified []enforce.Action
 	Infos    []string // "titel|text"
-	Click    bool
-	Dialog   struct {
+
+	Indicators   []int
+	IndicatorErr error
+	Click        bool
+	Dialog       struct {
 		Minutes int
 		Reason  string
 		OK      bool
@@ -86,4 +89,12 @@ func (f *FakeRunner) Info(uid int, title, body string) error {
 	defer f.mu.Unlock()
 	f.Infos = append(f.Infos, title+"|"+body)
 	return nil
+}
+
+// EnsureIndicator merkt sich die Konten.
+func (f *FakeRunner) EnsureIndicator(uid int, binary string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Indicators = append(f.Indicators, uid)
+	return f.IndicatorErr
 }

@@ -508,3 +508,23 @@ func TestQuickSyncOnlyWithOpenRequest(t *testing.T) {
 		t.Fatal("weiter schnell abgeglichen, obwohl entschieden")
 	}
 }
+
+func TestIndicatorStarted(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 0), protocol.AccountRules{UID: 1001})
+	h.l.BinaryPath = "/usr/lib/zeitly/zeitly-agent"
+	h.l.Tick(t0) // Start: noch keine Sitzung
+	h.active(1000, "3")
+	h.active(1001, "4")
+	h.l.Tick(t0.Add(time.Minute))
+	if len(h.runner.Indicators) != 1 || h.runner.Indicators[0] != 1000 {
+		t.Fatalf("Indicators: %v", h.runner.Indicators)
+	}
+	h.l.Tick(t0.Add(2 * time.Minute))
+	if len(h.runner.Indicators) != 1 {
+		t.Fatalf("ohne Anlass erneut gestartet: %v", h.runner.Indicators)
+	}
+	h.l.Tick(t0.Add(ReconcileEvery + time.Minute))
+	if len(h.runner.Indicators) != 2 {
+		t.Fatalf("nicht nach ReconcileEvery geprüft: %v", h.runner.Indicators)
+	}
+}

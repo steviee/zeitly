@@ -31,8 +31,8 @@ func zenity(args ...string) (string, int) {
 	return string(out), 0
 }
 
-func statusDialog() {
-	statusdialog.Run(statusdialog.Deps{
+func dialogDeps() statusdialog.Deps {
+	return statusdialog.Deps{
 		Call: func(req sock.Request, resp *sock.Response) error { return sock.Call(sock.DefaultPath, req, resp) },
 		Question: func(text, ok, cancel string) bool {
 			_, code := zenity("--question", "--title=zeitly", "--text="+text, "--ok-label="+ok, "--cancel-label="+cancel)
@@ -45,5 +45,7 @@ func statusDialog() {
 		},
 		Info:  func(t string) { zenity("--info", "--title=zeitly", "--text="+t) },
 		Error: func(t string) { zenity("--error", "--title=zeitly", "--text="+t) },
-	})
+	}
 }
+
+func statusDialog() { statusdialog.Run(dialogDeps()) }

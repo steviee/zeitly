@@ -23,4 +23,6 @@ type UserRunner interface {
 	Notify(uid int, a enforce.Action) (clickedRequest bool, err error)
 	RequestDialog(uid int) (minutes int, reason string, ok bool, err error)
 	Info(uid int, title, body string) error
+	// EnsureIndicator hält die Statusanzeige in der Sitzung am Laufen.
+	EnsureIndicator(uid int, binary string) error
 }

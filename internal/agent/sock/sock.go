@@ -34,6 +34,11 @@ type Handler interface {
 	Reconcile() error
 }
 
+// StatusExtra kann ein Handler zusätzlich anbieten: Stand der Anfragen.
+type StatusExtra interface {
+	StatusExtra(uid int) (requestOpen, requestBlocked, offline bool)
+}
+
 // Request ist eine Anfrage, eine JSON-Zeile.
 type Request struct {
 	Op      string `json:"op"` // status | request | pamcheck | reconcile
@@ -51,7 +56,11 @@ type Response struct {
 	Verdict      string `json:"verdict,omitempty"`
 	Managed      bool   `json:"managed,omitempty"`
 	Allow        bool   `json:"allow,omitempty"`
-	Message      string `json:"message,omitempty"`
+	// Zusatzangaben zu „status“ für Statusanzeige und Dialog.
+	RequestOpen    bool   `json:"request_open,omitempty"`
+	RequestBlocked bool   `json:"request_blocked,omitempty"`
+	Offline        bool   `json:"offline,omitempty"` // Anfragen gerade nicht möglich (kein Server oder Netz)
+	Message        string `json:"message,omitempty"`
 }
 
 // Server lauscht auf dem Socket.
@@ -131,7 +140,11 @@ func (s *Server) dispatch(uid int, req Request) Response {
 	switch req.Op {
 	case "status":
 		rem, unl, v, managed := h.Status(uid)
-		return Response{RemainingMin: rem, Unlimited: unl, Verdict: v.String(), Managed: managed}
+		resp := Response{RemainingMin: rem, Unlimited: unl, Verdict: v.String(), Managed: managed}
+		if x, ok := h.(StatusExtra); ok {
+			resp.RequestOpen, resp.RequestBlocked, resp.Offline = x.StatusExtra(uid)
+		}
+		return resp
 	case "request":
 		if err := h.Request(uid, req.Minutes, req.Reason); err != nil {
 			return Response{Error: err.Error()}

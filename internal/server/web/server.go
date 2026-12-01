@@ -134,6 +134,7 @@ var partLabels = map[string]string{
 	"server-ssh-key": "Server-SSH-Key", "status-launcher": "Status-Starter",
 	"polkit-network": "Netzwerk sperren", "no-admin": "Kein Admin",
 	"sudo-updates": "Updates erlaubt", "auto-updates": "Automatische Updates",
+	"appindicator": "AppIndicator-Erweiterung", "status-indicator": "Statusanzeige",
 }
 
 // fmtMin formatiert Minuten als „1 h 20 min“.

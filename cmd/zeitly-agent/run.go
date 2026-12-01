@@ -191,6 +191,8 @@ func uninstall() {
 }
 
 func cleanupFiles() {
+	// Statusanzeigen in laufenden Sitzungen beenden.
+	_ = exec.Command("pkill", "-f", reconcile.AgentBinary+" indicator").Run()
 	for _, p := range []string{"/usr/lib/zeitly", state.DefaultDir, "/run/zeitly"} {
 		if err := os.RemoveAll(p); err != nil {
 			log.Printf("zeitly: %s entfernen: %v", p, err)
