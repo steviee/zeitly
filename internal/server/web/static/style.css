@@ -1,11 +1,13 @@
 :root {
   --bg: #f6f7f9; --fg: #1d2330; --muted: #677085; --card: #fff; --line: #dde1e8;
-  --accent: #2f6fdf; --accent-fg: #fff; --ok: #2e8b57; --warn: #b7791f; --bad: #c0392b;
+  /* Accent: the logo's teal (#52D6BA), darkened in light mode so links and
+     white button text stay readable. */
+  --brand: #52D6BA; --accent: #137a66; --accent-fg: #fff; --ok: #2e8b57; --warn: #b7791f; --bad: #c0392b;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #14171d; --fg: #e6e9ef; --muted: #9aa3b5; --card: #1d212a; --line: #2e3442;
-    --accent: #5b8ff0; --ok: #4cbf82; --warn: #e0a640; --bad: #ef6b5b; }
+    --accent: #52D6BA; --accent-fg: #1F2A30; --ok: #4cbf82; --warn: #e0a640; --bad: #ef6b5b; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg);
@@ -13,7 +15,12 @@ body { margin: 0; background: var(--bg); color: var(--fg);
 a { color: var(--accent); }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.2rem;
   padding: .7rem 1rem; background: var(--card); border-bottom: 1px solid var(--line); }
-header .brand { font-weight: 700; text-decoration: none; color: var(--fg); }
+header .brand { text-decoration: none; color: var(--fg); }
+.logo { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font-weight: 700; font-size: 1.25rem; white-space: nowrap; letter-spacing: -.02em; }
+.logo-mark { color: var(--brand); }
+.logo-large { margin: 0 0 1rem; text-align: center; }
+.logo-large .logo { font-size: 2.4rem; }
 header nav { display: flex; flex-wrap: wrap; gap: .2rem .9rem; flex: 1; }
 header nav a { text-decoration: none; color: var(--muted); }
 header nav a.on { color: var(--fg); font-weight: 600; }

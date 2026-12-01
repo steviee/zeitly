@@ -1,5 +1,6 @@
 {{define "content"}}{{with .Data}}
 <section class="narrow">
+<p class="logo-large">{{template "logo"}}</p>
 <h1>{{t "web.setup.title"}}</h1>
 <p>{{t "web.setup.intro"}}</p>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}

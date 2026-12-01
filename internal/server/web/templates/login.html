@@ -1,5 +1,6 @@
 {{define "content"}}{{with .Data}}
 <section class="narrow">
+<p class="logo-large">{{template "logo"}}</p>
 <h1>{{t "web.login.title"}}</h1>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 <form method="post" action="/login">

@@ -10,7 +10,7 @@
 <body>
 {{if .Admin}}
 <header>
-  <a class="brand" href="/">zeitly</a>
+  <a class="brand" href="/">{{template "logo"}}</a>
   <nav>
     <a href="/" {{if eq .Nav "overview"}}class="on"{{end}}>{{t "web.nav.overview"}}</a>
     <a href="/requests" {{if eq .Nav "requests"}}class="on"{{end}}>{{t "web.nav.requests"}}</a>
@@ -29,3 +29,5 @@
 </footer>
 </body>
 </html>
+{{/* The wordmark "[z]eitly_" as text, so "eitly" follows the theme's text color. */}}
+{{define "logo"}}<span class="logo" role="img" aria-label="zeitly"><span class="logo-mark">[z]</span>eitly<span class="logo-mark">_</span></span>{{end}}
