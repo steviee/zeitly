@@ -94,7 +94,7 @@ func TestDayBoundary(t *testing.T) {
 	p, a, _ := setup(t, s)
 	next := day.AddDate(0, 0, 1)
 	check(t, s.RecordMinutes(a, minutes(next.Add(-2*time.Minute), 1, nil))) // 03:58
-	check(t, s.RecordMinutes(a, minutes(next.Add(time.Minute), 1, nil)))     // 04:01
+	check(t, s.RecordMinutes(a, minutes(next.Add(time.Minute), 1, nil)))    // 04:01
 	if used, _, _ := s.PersonDay(p, day); used != 1 {
 		t.Fatalf("alter Tag: %d", used)
 	}

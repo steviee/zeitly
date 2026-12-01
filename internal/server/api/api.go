@@ -1,0 +1,293 @@
+// Package api ist die Agent-API des Servers (Spec 7.5): Abgleich,
+// Zeitanfragen und Agent-Updates, nur mit Geräte-Token über HTTPS.
+package api
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/steviee/zeitly/internal/protocol"
+	"github.com/steviee/zeitly/internal/server/store"
+)
+
+// Notifier benachrichtigt die Eltern über eine neue Anfrage (Task 14: ntfy).
+type Notifier interface {
+	Request(r store.Request, person, device string) error
+}
+
+// UninstallSetting ist der Einstellungs-Schlüssel, der einem Rechner beim
+// nächsten Abgleich den Befehl „uninstall“ schickt.
+func UninstallSetting(deviceID int64) string {
+	return "device_uninstall_" + strconv.FormatInt(deviceID, 10)
+}
+
+// HashToken liefert den gespeicherten Hash eines Geräte-Tokens.
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// Handler beantwortet die Agent-API.
+type Handler struct {
+	Store     *store.Store
+	BinDir    string // enthält zeitly-agent-<version>
+	Now       func() time.Time
+	Notifier  Notifier // nil: keine Benachrichtigung
+	SSHPubKey string   // authorized_keys-Zeile des Servers
+
+	mux     *http.ServeMux
+	binMu   sync.Mutex
+	binInfo binaryInfo
+}
+
+type binaryInfo struct {
+	path, version, sha string
+	mod                time.Time
+}
+
+// NewHandler baut die API.
+func NewHandler(s *store.Store, binDir string, now func() time.Time) *Handler {
+	if now == nil {
+		now = time.Now
+	}
+	h := &Handler{Store: s, BinDir: binDir, Now: now, mux: http.NewServeMux()}
+	h.mux.HandleFunc("POST /api/agent/sync", h.auth(h.sync))
+	h.mux.HandleFunc("POST /api/agent/request", h.auth(h.request))
+	h.mux.HandleFunc("GET /api/agent/binary/{version}", h.auth(h.binary))
+	return h
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
+
+type deviceHandler func(w http.ResponseWriter, r *http.Request, d store.Device)
+
+func (h *Handler) auth(next deviceHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || tok == "" {
+			http.Error(w, "nicht angemeldet", http.StatusUnauthorized)
+			return
+		}
+		d, err := h.Store.DeviceByToken(HashToken(tok))
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "nicht angemeldet", http.StatusUnauthorized)
+			return
+		}
+		if err != nil {
+			internal(w, err)
+			return
+		}
+		next(w, r, d)
+	}
+}
+
+func internal(w http.ResponseWriter, err error) {
+	log.Printf("api: %v", err)
+	http.Error(w, "interner fehler", http.StatusInternalServerError)
+}
+
+func (h *Handler) sync(w http.ResponseWriter, r *http.Request, d store.Device) {
+	var req protocol.SyncRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req); err != nil {
+		http.Error(w, "ungültige anfrage", http.StatusBadRequest)
+		return
+	}
+	now := h.Now()
+	// Ohne Kontenliste (z. B. /etc/passwd nicht lesbar) nichts löschen.
+	if len(req.Accounts) > 0 {
+		if err := h.Store.SetAccounts(d.ID, req.Accounts); err != nil {
+			internal(w, err)
+			return
+		}
+	}
+	if err := h.Store.RecordMinutes(d.ID, req.Minutes); err != nil {
+		internal(w, err)
+		return
+	}
+	if err := h.Store.AddEvents(d.ID, req.Events); err != nil {
+		internal(w, err)
+		return
+	}
+	if err := h.Store.DeviceSeen(d.ID, req.Hostname, req.AgentVersion, req.Parts, now); err != nil {
+		internal(w, err)
+		return
+	}
+	resp, ids, err := h.response(d.ID, now)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		return
+	}
+	// Erst nach dem Schreiben als zugestellt vermerken.
+	if err := h.Store.MarkDelivered(ids, now); err != nil {
+		log.Printf("api: zustellung vermerken: %v", err)
+	}
+}
+
+func (h *Handler) response(deviceID int64, now time.Time) (protocol.SyncResponse, []int64, error) {
+	resp := protocol.SyncResponse{ServerTime: now.Unix()}
+	d, err := h.Store.GetDevice(deviceID)
+	if err != nil {
+		return resp, nil, err
+	}
+	if resp.Rules, err = BuildRules(h.Store, d.ID, now); err != nil {
+		return resp, nil, err
+	}
+	if resp.Desired, err = BuildDesired(h.Store, d, h.SSHPubKey); err != nil {
+		return resp, nil, err
+	}
+	if bi, ok := h.agentBinary(); ok {
+		resp.Desired.AgentVersion, resp.Desired.AgentSHA256 = bi.version, bi.sha
+	}
+	if resp.AppRules, err = AppRules(h.Store); err != nil {
+		return resp, nil, err
+	}
+	if v, _ := h.Store.Setting(UninstallSetting(d.ID)); v != "" {
+		resp.Commands = append(resp.Commands, protocol.Command{Kind: protocol.CommandUninstall})
+	}
+	decided, err := h.Store.UndeliveredDecisions(d.ID)
+	if err != nil {
+		return resp, nil, err
+	}
+	var ids []int64
+	for _, q := range decided {
+		resp.RequestUpdates = append(resp.RequestUpdates, protocol.RequestUpdate{UID: q.UID, Status: q.Status, Minutes: q.GrantedMin})
+		ids = append(ids, q.ID)
+	}
+	return resp, ids, nil
+}
+
+func (h *Handler) request(w http.ResponseWriter, r *http.Request, d store.Device) {
+	var req protocol.TimeRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil || req.Minutes < 1 || req.Minutes > 240 {
+		http.Error(w, "ungültige anfrage", http.StatusBadRequest)
+		return
+	}
+	if len(req.Reason) > 500 {
+		req.Reason = req.Reason[:500]
+	}
+	now := h.Now()
+	accounts, err := h.Store.Accounts(d.ID)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	var personID *int64
+	for _, a := range accounts {
+		if a.UID == req.UID {
+			personID = a.PersonID
+		}
+	}
+	if personID == nil {
+		http.Error(w, "nicht verwaltet", http.StatusConflict)
+		return
+	}
+	if lock, err := h.Store.ActiveLock(*personID, now); err != nil {
+		internal(w, err)
+		return
+	} else if lock != nil {
+		http.Error(w, "gesperrt", http.StatusConflict)
+		return
+	}
+	if open, err := h.Store.OpenRequest(*personID, now); err != nil {
+		internal(w, err)
+		return
+	} else if open != nil {
+		http.Error(w, "bereits offen", http.StatusConflict)
+		return
+	}
+	q, err := h.Store.CreateRequest(*personID, d.ID, req.UID, req.Minutes, req.Reason, now)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if h.Notifier != nil {
+		p, err := h.Store.GetPerson(*personID)
+		if err == nil {
+			err = h.Notifier.Request(q, p.Name, d.Hostname)
+		}
+		if err != nil {
+			// Die Anfrage bleibt bestehen und erscheint im UI.
+			log.Printf("api: benachrichtigung für anfrage %d: %v", q.ID, err)
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var versionRe = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
+
+// agentBinary findet die eingebettete Agent-Binary zeitly-agent-<version>
+// und berechnet ihren SHA-256 (zwischengespeichert, solange sie sich nicht ändert).
+func (h *Handler) agentBinary() (binaryInfo, bool) {
+	if h.BinDir == "" {
+		return binaryInfo{}, false
+	}
+	matches, _ := filepath.Glob(filepath.Join(h.BinDir, "zeitly-agent-*"))
+	var path string
+	var fi os.FileInfo
+	for _, m := range matches {
+		st, err := os.Stat(m)
+		if err != nil || !st.Mode().IsRegular() || !versionRe.MatchString(strings.TrimPrefix(filepath.Base(m), "zeitly-agent-")) {
+			continue
+		}
+		if fi == nil || st.ModTime().After(fi.ModTime()) {
+			path, fi = m, st
+		}
+	}
+	if fi == nil {
+		return binaryInfo{}, false
+	}
+	h.binMu.Lock()
+	defer h.binMu.Unlock()
+	if h.binInfo.path == path && h.binInfo.mod.Equal(fi.ModTime()) {
+		return h.binInfo, true
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return binaryInfo{}, false
+	}
+	defer f.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		return binaryInfo{}, false
+	}
+	h.binInfo = binaryInfo{path: path, version: strings.TrimPrefix(filepath.Base(path), "zeitly-agent-"), sha: hex.EncodeToString(sum.Sum(nil)), mod: fi.ModTime()}
+	return h.binInfo, true
+}
+
+func (h *Handler) binary(w http.ResponseWriter, r *http.Request, _ store.Device) {
+	v := r.PathValue("version")
+	if !versionRe.MatchString(v) {
+		http.NotFound(w, r)
+		return
+	}
+	path := filepath.Join(h.BinDir, "zeitly-agent-"+v)
+	f, err := os.Open(path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(w, r, "zeitly-agent", st.ModTime(), f)
+}
