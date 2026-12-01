@@ -43,6 +43,10 @@ type State struct {
 	// ohne Server (z. B. nach einem Neustart) reparieren und benennen kann.
 	Desired  *protocol.DesiredState `json:"desired,omitempty"`
 	AppRules []protocol.AppRule     `json:"app_rules,omitempty"`
+	// UpdateTried merkt sich pro Version den letzten Update-Versuch
+	// (Unix-Sekunden), damit eine falsch gebaute Binary keinen
+	// Neustart-Kreislauf auslöst.
+	UpdateTried map[string]int64 `json:"update_tried,omitempty"`
 }
 
 // New liefert einen leeren Zustand.

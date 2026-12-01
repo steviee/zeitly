@@ -422,6 +422,29 @@ func TestLoopSelfUpdate(t *testing.T) {
 	if strings.Join(h.client.fetched, ",") != "v2" || exited != 1 {
 		t.Fatalf("fetched=%v exited=%d", h.client.fetched, exited)
 	}
+
+	// Neustart mit einer Binary, die sich weiter als v1 meldet: kein
+	// Neustart-Kreislauf, erst nach UpdateRetry ein neuer Versuch mit Ereignis.
+	st, _ := state.Load(h.dir)
+	h2 := newHarness(t)
+	h2.l.State, h2.l.Dir, h2.l.BinaryPath, h2.l.Exit = st, h.dir, h.l.BinaryPath, func() { exited++ }
+	h2.client.err = nil
+	h2.client.resp = h.client.resp
+	h2.l.Tick(t0.Add(2 * time.Minute))
+	if len(h2.client.fetched) != 0 || exited != 1 {
+		t.Fatalf("nach Neustart sofort erneut: fetched=%v exited=%d", h2.client.fetched, exited)
+	}
+	h2.l.Tick(t0.Add(UpdateRetry + time.Minute))
+	if len(h2.client.fetched) != 1 || exited != 2 {
+		t.Fatalf("kein neuer Versuch: fetched=%v exited=%d", h2.client.fetched, exited)
+	}
+	found := false
+	for _, e := range h2.l.State.Events {
+		found = found || (e.Kind == protocol.EventAgentError && strings.Contains(e.Data["detail"], "laufende version ist v1"))
+	}
+	if !found {
+		t.Fatal("kein Ereignis zur falschen Version")
+	}
 }
 
 func TestReadPasswd(t *testing.T) {

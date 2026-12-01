@@ -82,7 +82,6 @@ type Loop struct {
 	lastPartErr   map[string]string
 	skewed        bool
 	listErr       string
-	updateTried   map[string]time.Time
 	uninstalled   bool
 }
 
@@ -97,7 +96,6 @@ func (l *Loop) init() {
 	l.State.Enforce = l.enf.Memory()
 	l.seen = map[string]bool{}
 	l.lastPartErr = map[string]string{}
-	l.updateTried = map[string]time.Time{}
 	l.linkUp = true
 	l.setNamer()
 }
@@ -583,10 +581,25 @@ func (l *Loop) pendingUpdate(now time.Time) *update {
 	if d == nil || d.AgentVersion == "" || d.AgentSHA256 == "" || d.AgentVersion == l.Version || l.BinaryPath == "" {
 		return nil
 	}
-	if t, ok := l.updateTried[d.AgentVersion]; ok && now.Sub(t) < UpdateRetry {
-		return nil
+	if l.State.UpdateTried == nil {
+		l.State.UpdateTried = map[string]int64{}
 	}
-	l.updateTried[d.AgentVersion] = now
+	if t, ok := l.State.UpdateTried[d.AgentVersion]; ok {
+		if now.Sub(time.Unix(t, 0)) < UpdateRetry {
+			return nil
+		}
+		// Schon einmal installiert und trotzdem noch die alte Version:
+		// die Binary meldet eine andere Version als ihr Dateiname.
+		l.State.AddEvent(protocol.EventAgentError, now, map[string]string{
+			"detail": fmt.Sprintf("update auf %s: laufende version ist %s", d.AgentVersion, l.Version),
+		})
+	}
+	for v := range l.State.UpdateTried {
+		if v != d.AgentVersion {
+			delete(l.State.UpdateTried, v)
+		}
+	}
+	l.State.UpdateTried[d.AgentVersion] = now.Unix()
 	return &update{d.AgentVersion, d.AgentSHA256}
 }
 
