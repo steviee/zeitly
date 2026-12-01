@@ -133,8 +133,15 @@ func asUser(name string, env []string, cmd ...string) []string {
 	return append(argv, cmd...)
 }
 
+// NotifyAppName ist der Absendername der Benachrichtigungen. Er darf zu
+// keiner .desktop-Datei passen: Mit „zeitly“ ordnet GNOME 51 die Meldung
+// dem Status-Starter zeitly.desktop zu und zeigt sie nicht an, weil der
+// Absender (ein Prozess des Agent-Dienstes) nicht zu dieser App gehört.
+// Auf testbox mit Bildschirmmitschnitt geprüft.
+const NotifyAppName = "Bildschirmzeit (zeitly)"
+
 func buildNotify(name string, env []string, a enforce.Action) []string {
-	cmd := []string{"notify-send", "-u", "critical", "-a", "zeitly"}
+	cmd := []string{"notify-send", "-u", "critical", "-a", NotifyAppName}
 	if a.RequestButton {
 		cmd = append(cmd, "-A", RequestAction+"=Mehr Zeit anfragen")
 	}

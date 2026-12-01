@@ -13,7 +13,7 @@ func TestNotifyCommand(t *testing.T) {
 	got := buildNotify("ben", env, enforce.Action{Title: "Noch 5 Minuten Bildschirmzeit", Body: "Danach wird die Sitzung gesperrt.", RequestButton: true})
 	want := []string{"runuser", "-u", "ben", "--", "env",
 		"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "XDG_RUNTIME_DIR=/run/user/1000",
-		"notify-send", "-u", "critical", "-a", "zeitly", "-A", "request=Mehr Zeit anfragen",
+		"notify-send", "-u", "critical", "-a", "Bildschirmzeit (zeitly)", "-A", "request=Mehr Zeit anfragen",
 		"Noch 5 Minuten Bildschirmzeit", "Danach wird die Sitzung gesperrt."}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
