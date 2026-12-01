@@ -1,0 +1,93 @@
+package sys
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/steviee/zeitly/internal/enforce"
+)
+
+func TestNotifyCommand(t *testing.T) {
+	env := []string{"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "XDG_RUNTIME_DIR=/run/user/1000"}
+	got := buildNotify("ben", env, enforce.Action{Title: "Noch 5 Minuten Bildschirmzeit", Body: "Danach wird die Sitzung gesperrt.", RequestButton: true})
+	want := []string{"runuser", "-u", "ben", "--", "env",
+		"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "XDG_RUNTIME_DIR=/run/user/1000",
+		"notify-send", "-u", "critical", "-a", "zeitly", "-A", "request=Mehr Zeit anfragen",
+		"Noch 5 Minuten Bildschirmzeit", "Danach wird die Sitzung gesperrt."}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	got = buildNotify("ben", env, enforce.Action{Title: "T", Body: "B"})
+	for _, a := range got {
+		if a == "-A" {
+			t.Errorf("no -A without RequestButton: %q", got)
+		}
+	}
+}
+
+func TestBaseEnv(t *testing.T) {
+	got := baseEnv(1000)
+	if got[0] != "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus" || got[1] != "XDG_RUNTIME_DIR=/run/user/1000" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestParseShowEnvironment(t *testing.T) {
+	out := "HOME=/home/ben\nWAYLAND_DISPLAY=wayland-0\nDISPLAY=:0\nXAUTHORITY=/run/user/1000/.mutter-Xwaylandauth.ABC\nLANG=de_DE.UTF-8\nEVIL=$(rm -rf)\n"
+	got := strings.Join(parseShowEnvironment(out), " ")
+	want := "WAYLAND_DISPLAY=wayland-0 DISPLAY=:0 XAUTHORITY=/run/user/1000/.mutter-Xwaylandauth.ABC LANG=de_DE.UTF-8"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestParseZenity(t *testing.T) {
+	cases := []struct {
+		out    string
+		exit   int
+		min    int
+		reason string
+		ok     bool
+	}{
+		{"30|keine Hausaufgaben\n", 0, 30, "keine Hausaufgaben", true},
+		{"15|\n", 0, 15, "", true},
+		{"60|a|b\n", 0, 60, "a|b", true},
+		{"", 1, 0, "", false},
+		{"|x\n", 0, 0, "", false},
+		{"45|x\n", 0, 0, "", false}, // nur 15/30/60 erlaubt
+	}
+	for _, c := range cases {
+		m, r, ok := parseZenity(c.out, c.exit)
+		if m != c.min || r != c.reason || ok != c.ok {
+			t.Errorf("parseZenity(%q,%d) = %d,%q,%v", c.out, c.exit, m, r, ok)
+		}
+	}
+}
+
+func TestZenityCommand(t *testing.T) {
+	got := strings.Join(buildRequestDialog("ben", []string{"A=1"}), " ")
+	want := `runuser -u ben -- env A=1 zenity --forms --title=Mehr Zeit anfragen --text=Wie viel Zeit möchtest du zusätzlich? --add-combo=Minuten --combo-values=15|30|60 --add-entry=Grund (optional)`
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestDefaultRoute(t *testing.T) {
+	withDefault := "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n" +
+		"enp5s0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n" +
+		"enp5s0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n"
+	if !hasDefaultRoute(withDefault) {
+		t.Error("default route not detected")
+	}
+	without := "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n" +
+		"enp5s0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n"
+	if hasDefaultRoute(without) {
+		t.Error("false default route")
+	}
+	// Default-Route, die nicht UP ist (Flags ohne 0x1).
+	down := "Iface\tDestination\tGateway \tFlags\n" + "enp5s0\t00000000\t0101A8C0\t0002\n"
+	if hasDefaultRoute(down) {
+		t.Error("route without RTF_UP counted")
+	}
+}

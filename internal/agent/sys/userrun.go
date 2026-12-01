@@ -1,0 +1,170 @@
+package sys
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"os/user"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/steviee/zeitly/internal/enforce"
+)
+
+// RequestAction ist der Name der Aktion „Mehr Zeit anfragen“ in notify-send.
+const RequestAction = "request"
+
+// Erlaubte Minuten für eine Anfrage (Spec 6.5).
+var requestChoices = []int{15, 30, 60}
+
+// ExecRunner führt Hilfsprozesse per runuser als das Konto aus.
+type ExecRunner struct {
+	// NotifyTimeout begrenzt, wie lange auf einen Klick gewartet wird.
+	NotifyTimeout time.Duration
+	// DialogTimeout begrenzt die Anzeige des Anfrage-Dialogs.
+	DialogTimeout time.Duration
+}
+
+// NewExecRunner liefert einen Runner mit Standard-Timeouts.
+func NewExecRunner() *ExecRunner {
+	return &ExecRunner{NotifyTimeout: 30 * time.Minute, DialogTimeout: 10 * time.Minute}
+}
+
+func (r *ExecRunner) Notify(uid int, a enforce.Action) (bool, error) {
+	name, env, err := sessionContext(uid)
+	if err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), r.NotifyTimeout)
+	defer cancel()
+	out, _, err := run(ctx, buildNotify(name, env, a))
+	if err != nil {
+		return false, err
+	}
+	return a.RequestButton && strings.TrimSpace(out) == RequestAction, nil
+}
+
+func (r *ExecRunner) Info(uid int, title, body string) error {
+	_, err := r.Notify(uid, enforce.Action{Kind: enforce.Notify, UID: uid, Title: title, Body: body})
+	return err
+}
+
+func (r *ExecRunner) RequestDialog(uid int) (int, string, bool, error) {
+	name, env, err := sessionContext(uid)
+	if err != nil {
+		return 0, "", false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), r.DialogTimeout)
+	defer cancel()
+	out, code, err := run(ctx, buildRequestDialog(name, env))
+	if err != nil && code < 0 {
+		return 0, "", false, err
+	}
+	m, reason, ok := parseZenity(out, code)
+	return m, reason, ok, nil
+}
+
+// run führt argv aus und liefert stdout und Exit-Code (-1, wenn der Prozess
+// nicht lief).
+func run(ctx context.Context, argv []string) (string, int, error) {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return stdout.String(), ee.ExitCode(), err
+	}
+	if err != nil {
+		return "", -1, err
+	}
+	return stdout.String(), 0, nil
+}
+
+// sessionContext liefert Benutzername und Umgebung für Prozesse in der
+// grafischen Sitzung des Kontos.
+func sessionContext(uid int) (string, []string, error) {
+	u, err := user.LookupId(strconv.Itoa(uid))
+	if err != nil {
+		return "", nil, fmt.Errorf("konto %d: %w", uid, err)
+	}
+	env := baseEnv(uid)
+	// Die grafischen Variablen (WAYLAND_DISPLAY, DISPLAY, XAUTHORITY) importiert
+	// GNOME in den systemd-Nutzerdienst; zenity braucht sie.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	argv := append([]string{"runuser", "-u", u.Username, "--", "env"}, env...)
+	argv = append(argv, "systemctl", "--user", "show-environment")
+	if out, _, err := run(ctx, argv); err == nil {
+		env = append(env, parseShowEnvironment(out)...)
+	}
+	return u.Username, env, nil
+}
+
+func baseEnv(uid int) []string {
+	return []string{
+		fmt.Sprintf("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%d/bus", uid),
+		fmt.Sprintf("XDG_RUNTIME_DIR=/run/user/%d", uid),
+	}
+}
+
+// Nur diese Variablen werden aus der Nutzerumgebung übernommen.
+var importedEnv = map[string]bool{
+	"WAYLAND_DISPLAY": true, "DISPLAY": true, "XAUTHORITY": true, "LANG": true,
+}
+
+func parseShowEnvironment(out string) []string {
+	var env []string
+	for _, line := range strings.Split(out, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || !importedEnv[k] || strings.ContainsAny(v, "$`\\'\"") {
+			continue
+		}
+		env = append(env, k+"="+v)
+	}
+	return env
+}
+
+func asUser(name string, env []string, cmd ...string) []string {
+	argv := append([]string{"runuser", "-u", name, "--", "env"}, env...)
+	return append(argv, cmd...)
+}
+
+func buildNotify(name string, env []string, a enforce.Action) []string {
+	cmd := []string{"notify-send", "-u", "critical", "-a", "zeitly"}
+	if a.RequestButton {
+		cmd = append(cmd, "-A", RequestAction+"=Mehr Zeit anfragen")
+	}
+	cmd = append(cmd, a.Title, a.Body)
+	return asUser(name, env, cmd...)
+}
+
+func buildRequestDialog(name string, env []string) []string {
+	return asUser(name, env, "zenity", "--forms",
+		"--title=Mehr Zeit anfragen",
+		"--text=Wie viel Zeit möchtest du zusätzlich?",
+		"--add-combo=Minuten",
+		"--combo-values=15|30|60",
+		"--add-entry=Grund (optional)")
+}
+
+// parseZenity wertet die Ausgabe von zenity --forms aus ("30|Grund").
+func parseZenity(out string, exitCode int) (minutes int, reason string, ok bool) {
+	if exitCode != 0 {
+		return 0, "", false
+	}
+	first, rest, _ := strings.Cut(strings.TrimRight(out, "\r\n"), "|")
+	m, err := strconv.Atoi(strings.TrimSpace(first))
+	if err != nil {
+		return 0, "", false
+	}
+	for _, c := range requestChoices {
+		if m == c {
+			return m, strings.TrimSpace(rest), true
+		}
+	}
+	return 0, "", false
+}
