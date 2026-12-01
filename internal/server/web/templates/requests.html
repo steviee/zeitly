@@ -1,0 +1,28 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
+<h1>Anfragen</h1>
+<section>
+<h2>Offen</h2>
+{{range .Open}}
+<div class="card request">
+  <p><strong>{{.Person}}</strong> möchte {{.Minutes}} Minuten mehr <span class="muted">auf {{.Device}}, {{datetime .CreatedAt}}</span></p>
+  {{if .Reason}}<p class="reason">„{{.Reason}}“</p>{{end}}
+  <form method="post" action="/requests/{{.ID}}/decide" class="buttons">
+    <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/requests">
+    <button name="d" value="15">+15</button><button name="d" value="30">+30</button><button name="d" value="60">+60</button><button name="d" value="no" class="secondary">Nein</button>
+  </form>
+</div>
+{{else}}<p class="muted">Keine offenen Anfragen.</p>{{end}}
+</section>
+<section>
+<h2>Verlauf</h2>
+<table>
+<thead><tr><th>Wann</th><th>Wer</th><th>Wunsch</th><th>Entscheidung</th></tr></thead>
+<tbody>
+{{range .Done}}<tr>
+  <td>{{datetime .CreatedAt}}</td><td>{{.Person}}</td><td>{{.Minutes}} min{{if .Reason}} – {{.Reason}}{{end}}</td>
+  <td>{{if eq .Status "approved"}}+{{.GrantedMin}} min{{else if eq .Status "denied"}}abgelehnt{{else}}abgelaufen{{end}}{{if .DecidedBy}} <span class="muted">({{.DecidedBy}})</span>{{end}}</td>
+</tr>{{else}}<tr><td colspan="4" class="muted">Noch keine.</td></tr>{{end}}
+</tbody>
+</table>
+</section>
+{{end}}{{end}}

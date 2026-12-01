@@ -1,0 +1,14 @@
+{{define "content"}}{{with .Data}}
+<section class="narrow">
+<h1>zeitly einrichten</h1>
+<p>Lege das erste Eltern-Login an.</p>
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+<form method="post" action="/setup">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Name <input name="name" value="{{.Name}}" autocomplete="username" required></label>
+  <label>Passwort <input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+  <label>Passwort wiederholen <input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>
+  <button>Anlegen</button>
+</form>
+</section>
+{{end}}{{end}}

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .Title}}{{.Title}} · {{end}}zeitly</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+{{if .Admin}}
+<header>
+  <a class="brand" href="/">zeitly</a>
+  <nav>
+    <a href="/" {{if eq .Nav "overview"}}class="on"{{end}}>Übersicht</a>
+    <a href="/requests" {{if eq .Nav "requests"}}class="on"{{end}}>Anfragen</a>
+    <a href="/devices" {{if or (eq .Nav "devices") (eq .Nav "device")}}class="on"{{end}}>Rechner</a>
+    <a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>Einstellungen</a>
+  </nav>
+  <form method="post" action="/logout" class="logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Abmelden</button></form>
+</header>
+{{end}}
+<main id="content">
+{{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>

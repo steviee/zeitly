@@ -1,0 +1,58 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
+<h1>Einstellungen</h1>
+
+<section class="card">
+<h2>Benachrichtigung (ntfy)</h2>
+<form method="post" action="/settings" class="settings">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <label>ntfy-Server <input name="ntfy_url" value="{{.NtfyURL}}" placeholder="https://ntfy.sh"></label>
+  <label>Topic <input name="ntfy_topic" value="{{.NtfyTopic}}" placeholder="leer = keine Benachrichtigung"></label>
+  <label>Zugangs-Token <input name="ntfy_token" value="{{.NtfyToken}}" autocomplete="off"></label>
+  <p class="muted">Am besten ein zugriffsgeschütztes Topic. Wer es mitliest, kann höchstens die gerade offene Anfrage entscheiden.</p>
+  <label>Adresse dieses UI im Heimnetz <input name="public_url" value="{{.PublicURL}}" placeholder="http://zeitly.lan:8080"></label>
+  <p class="muted">Die Knöpfe in der Benachrichtigung rufen diese Adresse auf und funktionieren deshalb nur im Heimnetz.</p>
+  <button>Speichern</button>
+</form>
+</section>
+
+<section class="card">
+<h2>Eltern-Logins</h2>
+<ul>{{range .Admins}}<li>{{.Name}}{{if ne .ID $.Data.Self}}
+  <form method="post" action="/settings/admins/{{.ID}}/delete" class="inline" data-confirm="Login {{.Name}} löschen?"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="link">löschen</button></form>{{end}}</li>{{end}}</ul>
+<form method="post" action="/settings/admins" class="inline-form">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input name="name" placeholder="Name" required aria-label="Name">
+  <input type="password" name="password" placeholder="Passwort (mind. 8 Zeichen)" minlength="8" required aria-label="Passwort" autocomplete="new-password">
+  <button>Hinzufügen</button>
+</form>
+</section>
+
+<section class="card">
+<h2>App-Regeln</h2>
+<p class="muted">Launcher starten Spiele als Kindprozess. Eine Regel erkennt sie an der Kommandozeile und zählt sie als eigene App.</p>
+<table>
+<thead><tr><th>Name</th><th>Schlüssel</th><th>Scope beginnt mit</th><th>Muster</th><th></th></tr></thead>
+<tbody>
+{{range .DefaultRules}}<tr><td>{{.Name}}</td><td>{{.Key}}</td><td>{{.ScopePrefix}}</td><td><code>{{.CmdlineRegex}}</code></td><td class="muted">mitgeliefert</td></tr>{{end}}
+{{range .Rules}}<tr><td>{{.Name}}</td><td>{{.Key}}</td><td>{{.ScopePrefix}}</td><td><code>{{.CmdlineRegex}}</code></td>
+  <td><form method="post" action="/settings/rules/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="link">löschen</button></form></td></tr>{{end}}
+</tbody>
+</table>
+<form method="post" action="/settings/rules" class="inline-form">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input name="name" placeholder="Name, z. B. Minecraft" required aria-label="Name">
+  <input name="key" placeholder="Schlüssel, z. B. minecraft" required aria-label="Schlüssel">
+  <input name="scope_prefix" placeholder="Scope beginnt mit (optional)" aria-label="Scope-Präfix">
+  <input name="cmdline_regex" placeholder="Muster (Regex)" required aria-label="Muster">
+  <button>Hinzufügen</button>
+</form>
+</section>
+
+{{if .SSHKey}}
+<section class="card">
+<h2>SSH-Schlüssel des Servers</h2>
+<p class="muted">Für „Rechner hinzufügen“: in <code>~/.ssh/authorized_keys</code> des Zielnutzers eintragen.</p>
+<pre class="key">{{.SSHKey}}</pre>
+</section>
+{{end}}
+{{end}}{{end}}

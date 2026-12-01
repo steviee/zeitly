@@ -26,7 +26,7 @@ func BuildRules(s *store.Store, deviceID int64, now time.Time) ([]protocol.Accou
 		}
 		r, ok := persons[*a.PersonID]
 		if !ok {
-			r, err = personRules(s, *a.PersonID, now)
+			r, err = PersonRules(s, *a.PersonID, now)
 			if err != nil {
 				return nil, err
 			}
@@ -39,7 +39,7 @@ func BuildRules(s *store.Store, deviceID int64, now time.Time) ([]protocol.Accou
 }
 
 // PersonRules liefert die Regeln einer Person (ohne UID).
-func personRules(s *store.Store, personID int64, now time.Time) (protocol.AccountRules, error) {
+func PersonRules(s *store.Store, personID int64, now time.Time) (protocol.AccountRules, error) {
 	p, err := s.GetPerson(personID)
 	if err != nil {
 		return protocol.AccountRules{}, err

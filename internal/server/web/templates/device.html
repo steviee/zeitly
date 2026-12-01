@@ -1,0 +1,50 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
+<h1>{{.Hostname}} <span class="badge {{if .Online}}ok{{else}}off{{end}}">{{if .Online}}online{{else}}offline{{end}}</span></h1>
+<p class="muted">Agent {{if .AgentVersion}}{{.AgentVersion}}{{else}}–{{end}} · zuletzt gesehen {{datetime .LastSeen}}{{if .SSHHost}} · SSH {{.SSHUser}}@{{.SSHHost}}{{end}}</p>
+{{if .Uninstall}}<p class="warning">Der Agent wird beim nächsten Abgleich entfernt.</p>{{end}}
+
+<form method="post" action="/devices/{{.ID}}">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<section class="card">
+  <h2>Konten</h2>
+  {{$persons := .Persons}}
+  {{range .Accounts}}
+  <label class="account">{{.Username}} <span class="muted">(UID {{.UID}})</span>
+    <select name="account_{{.UID}}">
+      {{if not .Decided}}<option value="">Neues Konto – noch nicht zugeordnet</option>{{end}}
+      <option value="none" {{if and .Decided (not .PersonID)}}selected{{end}}>nicht verwaltet</option>
+      {{$pid := derefID .PersonID}}{{range $persons}}<option value="{{.ID}}" {{if eq .ID $pid}}selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  {{else}}<p class="muted">Der Agent hat noch keine Konten gemeldet.</p>{{end}}
+</section>
+<section class="card">
+  <h2>Rechner</h2>
+  <label class="check"><input type="checkbox" name="auto_updates" {{if .AutoUpdates}}checked{{end}}> Automatische Updates <span class="muted">(täglich pacman -Syu und Flatpak)</span></label>
+</section>
+<button>Speichern</button>
+</form>
+
+<section class="card">
+  <h2>Sollzustand</h2>
+  {{with .Parts}}<ul class="parts">{{range .}}<li class="part-{{.State}}"><span>{{partLabel .Part}}</span><span>{{if eq .State "ok"}}ok{{else if eq .State "repaired"}}repariert{{else if eq .State "removed"}}entfernt{{else}}Fehler{{end}}</span>{{if .Detail}}<small>{{.Detail}}</small>{{end}}</li>{{end}}</ul>
+  {{else}}<p class="muted">Noch keine Meldung.</p>{{end}}
+</section>
+
+<section class="card">
+  <h2>Ereignisse</h2>
+  {{with .Events}}<ul class="events">{{range .}}<li><span class="muted">{{datetime .At}}</span> {{eventText .}}</li>{{end}}</ul>
+  {{else}}<p class="muted">Keine.</p>{{end}}
+</section>
+
+<p class="hint">Ohne BIOS-Passwort und gesperrte Bootreihenfolge lässt sich zeitly per USB-Stick umgehen.</p>
+
+<div class="danger-zone">
+<form method="post" action="/devices/{{.ID}}/uninstall" data-confirm="Agent auf {{.Hostname}} entfernen? Er nimmt alle Änderungen zurück.">
+  <input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">Agent entfernen</button>
+</form>
+<form method="post" action="/devices/{{.ID}}/delete" data-confirm="{{.Hostname}} aus zeitly löschen? Der Verlauf dieses Rechners geht verloren. Den Agenten vorher entfernen.">
+  <input type="hidden" name="csrf" value="{{$csrf}}"><button class="secondary">Rechner löschen</button>
+</form>
+</div>
+{{end}}{{end}}

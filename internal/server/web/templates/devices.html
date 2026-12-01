@@ -1,0 +1,14 @@
+{{define "content"}}{{with .Data}}
+<h1>Rechner</h1>
+{{if .CanAdd}}<p><a class="button" href="/devices/new">Rechner hinzufügen</a></p>{{end}}
+{{range .Devices}}
+<div class="card">
+  <div class="row"><h3><a href="/devices/{{.ID}}">{{.Hostname}}</a></h3>
+  <span class="badge {{if .Online}}ok{{else}}off{{end}}">{{if .Online}}online{{else}}offline{{end}}</span></div>
+  <p class="muted">Agent {{if .AgentVersion}}{{.AgentVersion}}{{else}}–{{end}} · zuletzt gesehen {{datetime .LastSeen}} · Sollzustand: {{.PartState}}{{if .Uninstall}} · wird entfernt{{end}}</p>
+</div>
+{{else}}
+<p>Noch keine Rechner.</p>
+{{end}}
+<p class="hint">Ohne BIOS-Passwort und gesperrte Bootreihenfolge lässt sich zeitly per USB-Stick umgehen.</p>
+{{end}}{{end}}

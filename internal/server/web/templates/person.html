@@ -1,0 +1,79 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
+<h1>{{.Name}} <span class="badge">{{.StatusText}}</span></h1>
+{{if .AdminWarning}}<p class="warning">Dieses Konto hat Admin-Rechte und kann zeitly umgehen. Schalte „Kein Admin“ ein.</p>{{end}}
+
+<section class="card">
+  <h2>Heute</h2>
+  {{if .Unlimited}}<p>{{dur .Used}} genutzt · kein Limit</p>
+  {{else}}<p><strong>{{dur .Left}} übrig</strong> · {{dur .Used}} genutzt{{if .Granted}}, +{{.Granted}} min gutgeschrieben{{end}}</p>{{end}}
+  <div class="actions">
+    <form method="post" action="/persons/{{.ID}}/grant" class="buttons">
+      <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}">
+      <button name="minutes" value="15">+15</button><button name="minutes" value="30">+30</button><button name="minutes" value="60">+60</button>
+    </form>
+    {{if .Locked}}
+    <form method="post" action="/persons/{{.ID}}/unlock"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}"><button class="secondary">Entsperren</button></form>
+    {{else}}
+    <form method="post" action="/persons/{{.ID}}/lock" class="lock"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}">
+      <label class="inline">bis <input type="time" name="until"></label><button class="danger">Sperren</button></form>
+    {{end}}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Letzte 7 Tage</h2>
+  <div class="chart">
+  {{$max := .WeekMax}}{{range .Week}}
+    <div class="col" title="{{date .DayStart}}: {{dur .Minutes}}"><span class="v">{{if .Minutes}}{{dur .Minutes}}{{end}}</span><span class="b" style="height: {{pct .Minutes $max}}%"></span><span class="l">{{weekday .DayStart}}</span></div>
+  {{end}}
+  </div>
+  {{with .Apps7}}<h3>Apps</h3><ul class="apps">{{range .}}<li><span>{{.Name}}</span><span>{{dur .Minutes}}</span></li>{{end}}</ul>{{end}}
+</section>
+
+<section class="card">
+  <h2>Letzte 30 Tage</h2>
+  <div class="chart small">
+  {{$max := .MonthMax}}{{range .Month}}
+    <div class="col" title="{{date .DayStart}}: {{dur .Minutes}}"><span class="b" style="height: {{pct .Minutes $max}}%"></span></div>
+  {{end}}
+  </div>
+  {{with .Apps30}}<ul class="apps">{{range .}}<li><span>{{.Name}}</span><span>{{dur .Minutes}}</span></li>{{end}}</ul>{{end}}
+</section>
+
+<section class="card">
+  <h2>Regeln</h2>
+  <form method="post" action="/persons/{{.ID}}" class="settings">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Name <input name="name" value="{{.Name}}" required></label>
+    <label>Tagesbudget in Minuten <input type="number" name="budget" min="0" max="1440" value="{{if .BudgetMin}}{{deref .BudgetMin}}{{else}}120{{end}}"></label>
+    <label class="check"><input type="checkbox" name="unlimited" {{if .BudgetUnset}}checked{{end}}> kein Limit (nur messen)</label>
+    <label>Neuer Tag ab <input type="time" name="reset" value="{{.ResetHHMM}}"></label>
+    <fieldset><legend>Schalter</legend>
+      <label class="check"><input type="checkbox" name="net_lock" {{if .NetLock}}checked{{end}}> Netzwerk sperren <span class="muted">(WLAN und Verbindungen nicht änderbar)</span></label>
+      <label class="check"><input type="checkbox" name="no_admin" {{if .NoAdmin}}checked{{end}}> Kein Admin <span class="muted">(nicht in der Gruppe wheel)</span></label>
+      <label class="check"><input type="checkbox" name="updates_allowed" {{if .UpdatesAllowed}}checked{{end}}> Updates erlaubt <span class="muted">(pacman -Syu ohne Admin)</span></label>
+    </fieldset>
+    <fieldset><legend>Ohne Netzwerk</legend>
+      <label>Gnadenfrist in Minuten <input type="number" name="net_grace" min="0" max="120" value="{{div .NetGraceSec 60}}"></label>
+      <label>Countdown bis zur Sperre in Minuten <input type="number" name="net_countdown" min="1" max="240" value="{{div .NetCountdownSec 60}}"></label>
+    </fieldset>
+    <button>Speichern</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Konten</h2>
+  {{with .AccountList}}<ul>{{range .}}<li>{{.Username}} auf <a href="/devices/{{.DeviceID}}">{{.Device}}</a></li>{{end}}</ul>
+  {{else}}<p class="muted">Keine Konten. Ordne auf der Seite eines Rechners ein Konto zu.</p>{{end}}
+</section>
+
+<section class="card">
+  <h2>Ereignisse</h2>
+  {{with .Events}}<ul class="events">{{range .}}<li><span class="muted">{{datetime .At}} · {{.Device}}</span> {{eventText .Event}}</li>{{end}}</ul>
+  {{else}}<p class="muted">Keine.</p>{{end}}
+</section>
+
+<form method="post" action="/persons/{{.ID}}/delete" class="danger-zone" data-confirm="{{.Name}} wirklich löschen? Die Konten werden dann nicht mehr verwaltet.">
+  <input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">Person löschen</button>
+</form>
+{{end}}{{end}}
