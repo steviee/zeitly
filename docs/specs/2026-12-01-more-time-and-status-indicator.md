@@ -1,212 +1,230 @@
-# zeitly – Mehr Zeit anfragen und Restzeit sehen
+# zeitly – Asking for more time and seeing the remaining time
 
-Stand: 2026-12-01 · Status: entschieden (Abschnitt 10) · Ergänzt [zeitly-design](2026-12-01-zeitly-design.md) (Spec 6.3, 6.5)
+Date: 2026-12-01 · Status: decided (section 10) · Extends [zeitly-design](2026-12-01-zeitly-design.md) (spec 6.3, 6.5)
 
-## 1. Worum es geht
+UI copy is quoted in English with the German original once in parentheses; the UI ships in
+both languages (see the language note in the design spec). Story IDs keep their original
+letters, which code comments refer to: **K** = child (German *Kind*), **E** = parents
+(German *Eltern*). The decisions in section 10 are also numbered E1–E6; this document
+always calls them "decision En".
 
-Ein Kind soll jederzeit sehen, wie viel Bildschirmzeit es heute noch hat, und rechtzeitig
-mehr Zeit anfragen können, ohne dass es zeitly suchen muss. Eltern sollen Anfragen schnell
-und bequem entscheiden, ohne dass Anfragen zur Dauerbelästigung werden.
+## 1. What this is about
 
-Heute (Stand main, 84123f0) gibt es dafür:
+A child should be able to see at any time how much screen time is left today, and ask for
+more time in good time without having to go looking for zeitly. Parents should be able to
+decide requests quickly and conveniently, without requests becoming a constant nuisance.
 
-- Warnungen bei 10, 5 und 1 Minute als kritische Benachrichtigung mit Knopf „Mehr Zeit
-  anfragen“, danach ein zenity-Dialog (15/30/60 Minuten, Grund).
-- Einmal nach dem Login „Heute noch N Minuten Bildschirmzeit“.
-- Den Starter „zeitly“ im App-Menü: zeigt die Restzeit und bietet die Anfrage an.
-- Eltern entscheiden im Web-UI oder per ntfy-Push mit „+15 / +30 / Nein“.
-- Höchstens eine offene Anfrage pro Person, Anfragen verfallen nach 12 Stunden.
+Today (as of main, 84123f0) zeitly offers:
 
-Was fehlt: eine **ständig sichtbare Restzeit** (kein Tray-Icon), ein Weg zur Anfrage
-**nach der Sperre**, Schutz gegen **Anfrage-Spam** und eine **schnellere Rückmeldung**.
+- Warnings at 10, 5 and 1 minute as a critical notification with an "Ask for more time"
+  button (DE: „Mehr Zeit anfragen“), followed by a zenity dialog (15/30/60 minutes,
+  reason).
+- Once after login: "N minutes of screen time left today" (DE: „Heute noch N Minuten
+  Bildschirmzeit“).
+- The "zeitly" launcher in the app menu: shows the remaining time and offers a request.
+- Parents decide in the web UI or via ntfy push with "+15 / +30 / No".
+- At most one open request per person; requests expire after 12 hours.
 
-## 2. Was wir heute auf testbox gelernt haben
+What is missing: an **always-visible remaining time** (no tray icon), a way to ask **after
+the lock**, protection against **request spam**, and **faster feedback**.
 
-Diese Punkte schränken die Lösung ein und sind auf CachyOS mit GNOME 51 unter Wayland
-geprüft (Abnahme Runde 2, `docs/acceptance.md`):
+## 2. What we learned on testbox today
 
-1. **Benachrichtigungen verschwinden still**, wenn der Absendername zu einer .desktop-Datei
-   passt, der Absender aber nicht zu dieser App gehört. „zeitly“ passte zu
-   `zeitly.desktop` und wurde verworfen. Heute heißt der Absender „Bildschirmzeit
-   (zeitly)“. Jede neue Oberfläche muss das berücksichtigen.
-2. **Kritische Benachrichtigungen bleiben stehen**, bis man sie wegklickt. Weitere warten
-   dahinter. Wer die 10-Minuten-Warnung ignoriert, sieht die 5-Minuten-Warnung erst nach
-   dem Wegklicken.
-3. **Der Sperrbildschirm und GDM zeigen keine eigene Oberfläche.** Nur Text über PAM, und
-   auch das nur als Fehlermeldung (`pam_nologin`). Knöpfe oder Eingaben sind dort nicht
-   möglich.
-4. **Entsperren läuft durch die PAM-Account-Phase**, GNOME lässt aber trotzdem in die
-   Sitzung. Deshalb beendet zeitly die Sitzung 2 Minuten nach der Sperre.
-5. **GNOME hat kein Tray.** Ohne Erweiterung gibt es keine Symbole in der oberen Leiste.
-   Auf testbox ist nur dash-to-dock installiert; `gnome-shell-extension-appindicator`
-   (Version 66) liegt in `extra`.
-6. Entscheidungen erreichen den Rechner beim nächsten Abgleich, also **bis zu 60 Sekunden**
-   später. Im Test fühlte sich das träge an.
+These points constrain the solution and were verified on CachyOS with GNOME 51 on Wayland
+(acceptance round 2, `docs/acceptance.md`):
 
-## 3. Personen und Ziele
+1. **Notifications disappear silently** if the sender name matches a .desktop file but the
+   sender does not belong to that app. "zeitly" matched `zeitly.desktop` and was dropped.
+   The sender is now called "Screen Time (zeitly)" (DE: „Bildschirmzeit (zeitly)“). Every
+   new surface has to take this into account.
+2. **Critical notifications stay up** until dismissed. Further ones queue behind them.
+   Anyone who ignores the 10-minute warning only sees the 5-minute warning after
+   dismissing it.
+3. **The lock screen and GDM show no custom UI.** Only text via PAM, and only as an error
+   message (`pam_nologin`). Buttons or input are not possible there.
+4. **Unlocking goes through the PAM account phase**, but GNOME still lets the user back
+   into the session. That is why zeitly ends the session 2 minutes after the lock.
+5. **GNOME has no tray.** Without an extension there are no icons in the top bar. On
+   testbox only dash-to-dock is installed; `gnome-shell-extension-appindicator`
+   (version 66) is in `extra`.
+6. Decisions reach the PC on the next sync, i.e. **up to 60 seconds** later. In testing
+   this felt sluggish.
 
-**Kind** (verwaltetes Konto, kein Admin): Will wissen, wie lange es noch spielen darf,
-will eine Runde fertig spielen können und will nicht überrascht werden.
+## 3. People and goals
 
-**Eltern** (Web-UI, ntfy am Handy): Wollen die Kontrolle behalten, schnell entscheiden
-und nicht zehnmal am Abend dieselbe Frage bekommen.
+**Child** (managed account, no admin): wants to know how much longer they may play, wants
+to be able to finish a round, and does not want to be caught off guard.
 
-**Ziele**
+**Parents** (web UI, ntfy on the phone): want to stay in control, decide quickly, and not
+get the same question ten times in one evening.
 
-- Restzeit ist in der Sitzung ohne Klick sichtbar.
-- Mehr Zeit anfragen geht mit höchstens zwei Klicks, auch kurz nach der Sperre.
-- Eltern können die Zahl der Anfragen pro Person begrenzen, wenn sie wollen.
-- Die Rückmeldung kommt in wenigen Sekunden.
+**Goals**
 
-**Nicht-Ziele**
+- Remaining time is visible in the session without a click.
+- Asking for more time takes at most two clicks, even shortly after the lock.
+- Parents can limit the number of requests per person if they want to.
+- Feedback arrives within a few seconds.
 
-- Anfragen am Anmeldebildschirm oder Sperrbildschirm (technisch nicht möglich, siehe 2.3).
-- Eine eigene Kinder-App am Handy (später möglich, siehe Entscheidung E4).
-- Verhandeln im Dialog („20 statt 30?“). Eltern wählen aus festen Knöpfen.
+**Non-goals**
 
-## 4. User Stories
+- Requests on the login screen or lock screen (technically not possible, see 2.3).
+- A separate kids' app on the phone (possible later, see decision E4).
+- Negotiating in the dialog ("20 instead of 30?"). Parents pick from fixed buttons.
 
-### Kind
+## 4. User stories
 
-| # | Story | Akzeptanz |
+### Child
+
+| # | Story | Acceptance |
 |---|---|---|
-| K1 | Als Kind sehe ich jederzeit oben im Bildschirm, wie viel Zeit ich heute noch habe. | Anzeige „1:25“ bzw. „25 min“ in der oberen Leiste, aktualisiert jede Minute; bei „kein Limit“ keine Zahl, nur Symbol. |
-| K2 | Als Kind bekomme ich bei 10, 5 und 1 Minute eine Warnung, die ich nicht übersehen kann. | Warnung erscheint auch über Vollbild; eine neue Warnung ersetzt die vorige statt sich dahinter einzureihen. |
-| K3 | Als Kind kann ich direkt aus der Warnung oder aus der Anzeige oben mehr Zeit anfragen. | Klick → Auswahl 15/30/60 + optional Grund → Bestätigung „Anfrage ist unterwegs“. |
-| K4 | Als Kind erfahre ich innerhalb weniger Sekunden, ob meine Eltern Ja oder Nein gesagt haben. | Bei Entscheidung im UI oder per ntfy: Meldung in der Sitzung in ≤ 10 s. |
-| K5 | Als Kind sehe ich, wenn eine Anfrage gerade nicht geht, und warum. | Klare Sätze: „Ohne Netzwerk …“, „Es gibt schon eine offene Anfrage“, „Du hast heute schon 3 Anfragen gestellt“, „Bitte warte noch 8 Minuten“, „Von deinen Eltern gesperrt“. |
-| K6 | Als Kind kann ich in den ersten Minuten nach der Sperre noch mehr Zeit anfragen. | In der Sperr-Benachrichtigung „Zeit abgelaufen“ steht ebenfalls „Mehr Zeit anfragen“; wird die Anfrage genehmigt, bevor die Sitzung beendet ist, bleibt die Sitzung bestehen. |
-| K7 | Als Kind, dessen Sitzung beendet wurde, weiß ich, wie es weitergeht. | Am Anmeldebildschirm: „Keine Bildschirmzeit mehr für heute. Wieder ab 04:00.“ (vorhanden). |
+| K1 | As a child, I can always see at the top of the screen how much time I have left today. | Shows "1:25" or "25 min" in the top bar, updated every minute; with "no limit", no number, only an icon. |
+| K2 | As a child, I get a warning at 10, 5 and 1 minute that I cannot miss. | The warning also appears over fullscreen; a new warning replaces the previous one instead of queuing behind it. |
+| K3 | As a child, I can ask for more time straight from the warning or from the indicator at the top. | Click → choose 15/30/60 + optional reason → confirmation "Request sent". |
+| K4 | As a child, I find out within a few seconds whether my parents said yes or no. | On a decision in the UI or via ntfy: message in the session within ≤ 10 s. |
+| K5 | As a child, I can see when a request is not possible right now, and why. | Clear sentences: "Without a network …", "There is already an open request", "You have already made 3 requests today", "Please wait another 8 minutes", "Locked by your parents" (DE: „Ohne Netzwerk …“, „Es gibt schon eine offene Anfrage“, „Du hast heute schon 3 Anfragen gestellt“, „Bitte warte noch 8 Minuten“, „Von deinen Eltern gesperrt“). |
+| K6 | As a child, I can still ask for more time in the first minutes after the lock. | The "Time's up" lock notification (DE: „Zeit abgelaufen“) also has "Ask for more time"; if the request is approved before the session is ended, the session stays. |
+| K7 | As a child whose session was ended, I know what happens next. | On the login screen: "No screen time left today. Back at 04:00." (DE: „Keine Bildschirmzeit mehr für heute. Wieder ab 04:00.“) (exists). |
 
-### Eltern
+### Parents
 
-| # | Story | Akzeptanz |
+| # | Story | Acceptance |
 |---|---|---|
-| E1 | Als Elternteil bekomme ich eine Anfrage als Push und entscheide mit einem Tipp. | ntfy mit „+15 / +30 / Nein“ (vorhanden). |
-| E2 | Als Elternteil sehe ich in der Anfrage, wie viel das Kind heute schon hatte. | Push-Text: „Alex möchte 30 Minuten mehr. Heute 2 h 10 min genutzt, davon 40 min Minecraft.“ |
-| E3 | Als Elternteil kann ich pro Person festlegen, wie oft angefragt werden darf. | Optionale Einstellungen „Anfragen pro Tag“ und „Pause nach Ablehnung“, standardmäßig aus (unbegrenzt). |
-| E4 | Als Elternteil kann ich Anfragen für heute abschalten. | Knopf „Heute keine Anfragen mehr“ in Übersicht und im Push nach einer Ablehnung. |
-| E5 | Als Elternteil sehe ich, dass mein Kind die Restzeit sehen kann. | Rechner-Seite zeigt „Statusanzeige: aktiv / nicht installiert / ausgeschaltet“. |
+| E1 | As a parent, I get a request as a push and decide with one tap. | ntfy with "+15 / +30 / No" (DE: „Nein“) (exists). |
+| E2 | As a parent, I can see in the request how much time the child has had today. | Push text: "Alex wants 30 more minutes. Used 2 h 10 min today, 40 min of it Minecraft." (DE: „Alex möchte 30 Minuten mehr. Heute 2 h 10 min genutzt, davon 40 min Minecraft.“) |
+| E3 | As a parent, I can set per person how often they may ask. | Optional settings "Requests per day" and "Pause after denial", off by default (unlimited). |
+| E4 | As a parent, I can switch off requests for today. | Button "No more requests today" (DE: „Heute keine Anfragen mehr“) in the overview and in the push after a denial. |
+| E5 | As a parent, I can see that my child can see the remaining time. | The PC page shows "Status indicator: active / not installed / switched off". |
 
-## 5. Wo die Restzeit angezeigt wird
+## 5. Where the remaining time is shown
 
-| Variante | Wie | Für | Gegen |
+| Option | How | Pro | Con |
 |---|---|---|---|
-| **A. AppIndicator** | Agent installiert `gnome-shell-extension-appindicator` und schaltet sie systemweit ein; ein kleiner Prozess pro Sitzung (`zeitly-agent indicator`, Autostart über `/etc/xdg/autostart`) zeigt Symbol mit Restzeit und Menü „Mehr Zeit anfragen“. | Bewährte Erweiterung, auch KDE-tauglich (StatusNotifierItem); unser Code bleibt Go. | Text neben dem Symbol ist bei AppIndicator eingeschränkt (nur Label, je nach Version); Kind kann die Erweiterung in „Erweiterungen“ ausschalten, falls nicht gesperrt. |
-| **B. Eigene GNOME-Shell-Erweiterung** | `zeitly@zeitly` zeigt „1:25“ direkt in der Leiste, Menü mit Anfrage; spricht mit dem Agenten über den vorhandenen Socket. | Schönste Darstellung, Zeit direkt sichtbar, kann auch Warnungen selbst groß zeigen. | Bricht potenziell mit jeder GNOME-Version (alle 6 Monate); JavaScript statt Go; Pflegeaufwand. |
-| **C. Nur Benachrichtigungen** | Wie heute, plus Warnungen ersetzen sich, plus Bestätigungen. | Kein neuer Code im Shell-Prozess. | Restzeit nicht ständig sichtbar (K1 nicht erfüllt). |
+| **A. AppIndicator** | The agent installs `gnome-shell-extension-appindicator` and enables it system-wide; a small process per session (`zeitly-agent indicator`, autostarted via `/etc/xdg/autostart`) shows an icon with the remaining time and an "Ask for more time" menu. | Proven extension, also works on KDE (StatusNotifierItem); our code stays Go. | Text next to the icon is limited with AppIndicator (label only, depending on version); a child can switch the extension off in "Extensions" unless it is locked. |
+| **B. Own GNOME Shell extension** | `zeitly@zeitly` shows "1:25" directly in the bar, with a request menu; talks to the agent over the existing socket. | Nicest presentation, time directly visible, could also show warnings prominently itself. | May break with every GNOME release (every 6 months); JavaScript instead of Go; maintenance effort. |
+| **C. Notifications only** | As today, plus warnings replace each other, plus confirmations. | No new code in the shell process. | Remaining time not always visible (K1 not met). |
 
-**Empfehlung: A**, mit C als Grundlage (Benachrichtigungen bleiben der Hauptkanal). Die
-Erweiterung wird über dconf für verwaltete Konten **eingeschaltet und gesperrt**
-(`/etc/dconf/db/local.d/` plus `locks`), damit ein Kind sie nicht abschalten kann. Ist die
-Erweiterung trotzdem aus, funktioniert alles weiter, nur ohne Anzeige; der Agent meldet
-das (E5). B bleibt eine Option für später, falls das Label von A nicht reicht.
+**Recommendation: A**, with C as the foundation (notifications remain the main channel).
+The extension is **enabled and locked** for managed accounts via dconf
+(`/etc/dconf/db/local.d/` plus `locks`), so a child cannot switch it off. If the extension
+is off anyway, everything keeps working, just without the indicator; the agent reports
+this (E5). B remains an option for later in case A's label is not enough.
 
-Der Indicator-Prozess ist ein Teil des Sollzustands wie die anderen (Spec 6.6): Paket
-`gnome-shell-extension-appindicator`, dconf-Datei und Sperre, Autostart-Datei. „Entfernen“
-nimmt alles zurück.
+The indicator process is a part of the desired state like the others (spec 6.6): the
+`gnome-shell-extension-appindicator` package, the dconf file and lock, and the autostart
+file. "Remove" reverts all of it.
 
-## 6. Abläufe
+## 6. Flows
 
 ### 6.1 Normal
 
-1. Restzeit läuft, Anzeige oben zeigt sie.
-2. Bei 10 min: kritische Benachrichtigung „Noch 10 Minuten“ mit „Mehr Zeit anfragen“.
-   Bei 5 und 1 min **ersetzt** die neue Warnung die alte (gleiche Benachrichtigungs-ID über
-   `notify-send -r` bzw. `replaces_id`), damit nichts in der Warteschlange hängt (2.2).
-3. Klick → Dialog → Anfrage an den Server. Bestätigung „Anfrage über 30 Minuten ist
-   unterwegs“. Die Anzeige oben zeigt „Anfrage offen“.
-4. Eltern entscheiden. Der Server weckt den Agenten (siehe 6.6), der zeigt in ≤ 10 s
-   „+30 Minuten genehmigt“ bzw. „Anfrage abgelehnt“.
+1. Remaining time runs down; the indicator at the top shows it.
+2. At 10 min: critical notification "10 minutes left" (DE: „Noch 10 Minuten“) with "Ask
+   for more time". At 5 and 1 min the new warning **replaces** the old one (same
+   notification ID via `notify-send -r` or `replaces_id`), so nothing gets stuck in the
+   queue (2.2).
+3. Click → dialog → request to the server. Confirmation "Request for 30 minutes sent"
+   (DE: „Anfrage über 30 Minuten ist unterwegs“). The indicator shows "Request pending"
+   (DE: „Anfrage offen“).
+4. Parents decide. The server wakes the agent (see 6.6), which shows "+30 minutes approved"
+   (DE: „+30 Minuten genehmigt“) or "Request denied" (DE: „Anfrage abgelehnt“) within
+   ≤ 10 s.
 
-### 6.2 Nach der Sperre (Gnadenphase)
+### 6.2 After the lock (grace phase)
 
-- Bei 0 wird gesperrt; die Benachrichtigung „Zeit abgelaufen“ enthält ebenfalls
-  „Mehr Zeit anfragen“. Weil der Sperrbildschirm sie verdeckt, sieht das Kind sie nach dem
-  Entsperren (GNOME lässt ja zurück in die Sitzung, siehe 2.4).
-- Wird die Anfrage **vor** dem Beenden genehmigt (2 Minuten), bleibt die Sitzung bestehen.
-- Neu: Ist eine Anfrage offen, verlängert sich die Frist bis zum Beenden auf **5 Minuten**
-  (Entscheidung E2), damit Eltern Zeit zum Reagieren haben. Die Sitzung bleibt gesperrt.
+- At 0 the session is locked; the "Time's up" notification also contains "Ask for more
+  time". Because the lock screen covers it, the child sees it after unlocking (GNOME does
+  let them back into the session, see 2.4).
+- If the request is approved **before** the session is ended (2 minutes), the session stays.
+- New: while a request is open, the time until the session is ended is extended to
+  **5 minutes** (decision E2), so parents have time to respond. The session stays locked.
 
-### 6.3 Nach dem Beenden
+### 6.3 After the session is ended
 
-- Am Anmeldebildschirm steht der Grund (vorhanden). Eine Anfrage ist von dort nicht
-  möglich. Das Kind fragt persönlich oder auf anderem Weg (Entscheidung E4).
-- Eltern können jederzeit gutschreiben; die Anmeldung geht beim nächsten Abgleich wieder.
+- The login screen shows the reason (exists). A request is not possible from there. The
+  child asks in person or some other way (decision E4).
+- Parents can grant time at any point; login works again after the next sync.
 
 ### 6.4 Offline
 
-- **Server weg, Netz da:** Restzeit läuft weiter mit dem letzten Stand (vorhanden).
-  Anfragen sind nicht möglich: „zeitly ist gerade nicht erreichbar. Frag deine Eltern
-  direkt.“ Die Anzeige zeigt ein kleines Offline-Zeichen.
-- **Netz weg:** Countdown wie bisher; die Anzeige zeigt „Kein Netz – Sperre in 12 min“.
-  Anfragen gehen nicht. Ohne Netz gibt es grundsätzlich keine Gutschrift (Spec 6.4).
-- Es werden keine Anfragen offline gepuffert und später verschickt: Eine Anfrage von vor
-  einer Stunde ist für Eltern wertlos und für das Kind verwirrend.
+- **Server gone, network up:** remaining time keeps running with the last known state
+  (exists). Requests are not possible: "zeitly can't be reached right now. Ask your
+  parents directly." (DE: „zeitly ist gerade nicht erreichbar. Frag deine Eltern
+  direkt.“) The indicator shows a small offline sign.
+- **Network gone:** countdown as before; the indicator shows "No network – lock in 12 min"
+  (DE: „Kein Netz – Sperre in 12 min“). Requests are not possible. Without a network there
+  are never any grants (spec 6.4).
+- Requests are not buffered offline and sent later: a request from an hour ago is useless
+  to parents and confusing to the child.
 
-### 6.5 Manuelle Sperre
+### 6.5 Manual lock
 
-Während einer manuellen Sperre gibt es keine Anfragen (vorhanden). Die Anzeige zeigt
-„Gesperrt bis 20:00“ bzw. „Gesperrt“.
+There are no requests during a manual lock (exists). The indicator shows "Locked until
+20:00" or "Locked" (DE: „Gesperrt bis 20:00“ / „Gesperrt“).
 
-### 6.6 Schnellere Rückmeldung
+### 6.6 Faster feedback
 
-Heute holt der Agent Entscheidungen beim minütlichen Abgleich ab. Neu: **Solange eine
-Anfrage offen ist, gleicht der Agent alle 5 Sekunden ab** (nur der leichte Teil: Regeln
-und Entscheidungen, keine Minuten), höchstens 12 Stunden lang. Das ist einfacher und
-robuster als eine dauerhafte Verbindung vom Server zum Agenten und passt zum Pull-Modell
-(Spec 5).
+Today the agent picks up decisions on the per-minute sync. New: **while a request is open,
+the agent syncs every 5 seconds** (only the lightweight part: rules and decisions, no
+minutes), for at most 12 hours. This is simpler and more robust than a persistent
+connection from the server to the agent and fits the pull model (spec 5).
 
-## 7. Grenzen gegen Spam
+## 7. Limits against spam
 
-Kinder sollen anfragen können (Entscheidung E3): Standardmäßig gibt es außer „eine offene
-Anfrage gleichzeitig“ keine Grenze. Eltern können pro Person Grenzen einschalten.
-Serverseitig durchgesetzt, der Agent zeigt nur den Grund an:
+Children should be able to ask (decision E3): by default there is no limit apart from "one
+open request at a time". Parents can enable limits per person. Enforced on the server; the
+agent only displays the reason:
 
-| Regel | Standard | Einstellbar |
+| Rule | Default | Configurable |
 |---|---|---|
-| Offene Anfragen gleichzeitig | 1 | nein |
-| Anfragen pro Tag | unbegrenzt | ja, optional 1–20 |
-| Pause nach Ablehnung | keine | ja, optional in Minuten |
-| Pause nach Genehmigung | 0 | nein |
-| Minuten pro Anfrage | 15, 30 oder 60 | Auswahl einstellbar |
-| Grund | optional, max. 200 Zeichen | – |
-| „Heute keine Anfragen mehr“ | aus | Knopf für Eltern, gilt bis zum Tageswechsel |
-| Offene Anfrage verfällt | nach 12 h | – (Token-Laufzeit) |
+| Open requests at a time | 1 | no |
+| Requests per day | unlimited | yes, optionally 1–20 |
+| Pause after denial | none | yes, optionally in minutes |
+| Pause after approval | 0 | no |
+| Minutes per request | 15, 30 or 60 | choice configurable |
+| Reason | optional, max. 200 characters | – |
+| "No more requests today" | off | button for parents, applies until the day changes |
+| Open request expires | after 12 h | – (token lifetime) |
 
-Abgelaufene Anfragen zählen nicht gegen das Tageslimit; abgelehnte schon.
+Expired requests do not count against the daily limit; denied ones do.
 
-## 8. Texte (Auswahl)
+## 8. Texts (selection)
 
-- Warnung: „Noch 10 Minuten Bildschirmzeit“ / „Danach wird die Sitzung gesperrt.“
-- Gesperrt: „Bildschirmzeit für heute aufgebraucht“ / „Du kannst noch mehr Zeit anfragen.“
-- Bestätigt: „Anfrage über 30 Minuten ist unterwegs. Du bekommst gleich Bescheid.“
-- Ja: „+30 Minuten genehmigt“ · Nein: „Anfrage abgelehnt“
-- Limit: „Du hast heute schon 3 Anfragen gestellt.“
-- Pause: „Bitte warte noch 8 Minuten, bevor du wieder fragst.“
-- Abgeschaltet: „Heute sind keine Anfragen mehr möglich.“
+- Warning: "10 minutes of screen time left" / "After that the session will be locked."
+  (DE: „Noch 10 Minuten Bildschirmzeit“ / „Danach wird die Sitzung gesperrt.“)
+- Locked: "Today's screen time is used up" / "You can still ask for more time."
+  (DE: „Bildschirmzeit für heute aufgebraucht“ / „Du kannst noch mehr Zeit anfragen.“)
+- Confirmed: "Request for 30 minutes sent. You'll hear back shortly."
+  (DE: „Anfrage über 30 Minuten ist unterwegs. Du bekommst gleich Bescheid.“)
+- Yes: "+30 minutes approved" · No: "Request denied"
+- Limit: "You have already made 3 requests today."
+  (DE: „Du hast heute schon 3 Anfragen gestellt.“)
+- Pause: "Please wait another 8 minutes before asking again."
+  (DE: „Bitte warte noch 8 Minuten, bevor du wieder fragst.“)
+- Switched off: "No more requests are possible today."
+  (DE: „Heute sind keine Anfragen mehr möglich.“)
 
-Absendername aller Benachrichtigungen: „Bildschirmzeit (zeitly)“ (siehe 2.1).
+Sender name of all notifications: "Screen Time (zeitly)" (see 2.1). The exact wording in
+both languages lives in `internal/i18n`.
 
-## 9. Umsetzung in Schritten
+## 9. Implementation steps
 
-1. **Warnungen ersetzen sich** (`replaces_id`), Sperr-Meldung mit Anfrage-Knopf,
-   Frist 5 Minuten bei offener Anfrage. Klein, nur Agent.
-2. **Spam-Grenzen** im Server (Datenbank, API-Antworten mit Grund, Einstellungen in der
-   Personen-Seite, „Heute keine Anfragen mehr“). Push-Text mit Tagesnutzung (E2).
-3. **Schnelle Rückmeldung** (5-Sekunden-Abgleich bei offener Anfrage).
-4. **Statusanzeige** über AppIndicator als Sollzustand-Teil, inklusive dconf-Sperre,
-   Meldung an den Server (E5) und Abnahme auf testbox.
+1. **Warnings replace each other** (`replaces_id`), lock message with request button,
+   5-minute grace while a request is open. Small, agent only.
+2. **Spam limits** on the server (database, API responses with a reason, settings on the
+   person page, "No more requests today"). Push text with today's usage (E2).
+3. **Fast feedback** (5-second sync while a request is open).
+4. **Status indicator** via AppIndicator as a desired-state part, including the dconf lock,
+   reporting to the server (E5) and acceptance on testbox.
 
-Jeder Schritt ist für sich nutzbar und wird auf testbox geprüft.
+Each step is useful on its own and is verified on testbox.
 
-## 10. Entscheidungen (Maintainer, 2026-12-01)
+## 10. Decisions (the maintainer, 2026-12-01)
 
-| # | Frage | Entscheidung |
+| # | Question | Decision |
 |---|---|---|
-| E1 | Statusanzeige über AppIndicator (A) oder eigene Shell-Erweiterung (B)? | **AppIndicator** |
-| E2 | Frist bis zum Beenden bei offener Anfrage verlängern (2 → 5 min)? | **Ja** |
-| E3 | Standard-Grenzen gegen Spam? | **Nein.** Kinder sollen anfragen können; Grenzen nur als Option pro Person in der Verwaltung |
-| E4 | Anfragen ohne Rechner (Web-Seite am Handy)? | **Nein** |
-| E5 | Paket `gnome-shell-extension-appindicator` installieren und für verwaltete Konten fest einschalten? | **Ja** |
-| E6 | Anzeige auch für nicht verwaltete Konten? | **Nein** |
+| E1 | Status indicator via AppIndicator (A) or an own shell extension (B)? | **AppIndicator** |
+| E2 | Extend the time until the session is ended while a request is open (2 → 5 min)? | **Yes** |
+| E3 | Default limits against spam? | **No.** Children should be able to ask; limits only as an option per person in the admin UI |
+| E4 | Requests without a PC (web page on the phone)? | **No** |
+| E5 | Install the `gnome-shell-extension-appindicator` package and enable it permanently for managed accounts? | **Yes** |
+| E6 | Indicator for unmanaged accounts too? | **No** |
