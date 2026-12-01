@@ -41,6 +41,12 @@ func TestForUser(t *testing.T) {
 		{"no Language key falls back to system", "[User]\nXSession=gnome\n", "LANG=de_CH.UTF-8\n", i18n.DE},
 		{"Language outside [User] is ignored", "[Other]\nLanguage=de_DE.UTF-8\n", "", i18n.EN},
 		{"language list uses first entry", account("de_AT.UTF-8:en_US.UTF-8"), "", i18n.DE},
+		// Current AccountsService (as written by SetLanguage on CachyOS):
+		{"Languages key", "[User]\nLanguages=en_US.UTF-8;\nSession=\n", "LANG=de_DE.UTF-8\n", i18n.EN},
+		{"Languages list", "[User]\nLanguages=de_CH.UTF-8;en_US.UTF-8;\n", "", i18n.DE},
+		{"Languages wins over Language", "[User]\nLanguage=de_DE.UTF-8\nLanguages=en_US.UTF-8;\n", "", i18n.EN},
+		{"empty Languages falls back to Language", "[User]\nLanguages=\nLanguage=de_DE.UTF-8\n", "LANG=en_US.UTF-8\n", i18n.DE},
+		{"empty Languages falls back to system", "[User]\nLanguages=;\n", "LANG=de_AT.UTF-8\n", i18n.DE},
 		{"system German", "", "LANG=de_DE.UTF-8\n", i18n.DE},
 		{"system quoted", "", "LANG=\"de_AT.UTF-8\"\n", i18n.DE},
 		{"system French", "", "LANG=fr_FR.UTF-8\n", i18n.EN},

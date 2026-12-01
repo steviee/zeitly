@@ -4,7 +4,8 @@
 //
 // Order:
 //  1. the account's own language from AccountsService
-//     (<root>/var/lib/AccountsService/users/<name>, key Language= in [User]);
+//     (<root>/var/lib/AccountsService/users/<name>, key Languages= or the
+//     older Language= in [User]);
 //     GNOME writes it when the user picks a language in Settings;
 //  2. the system locale from <root>/etc/locale.conf (LC_MESSAGES wins over
 //     LANG);
@@ -60,7 +61,10 @@ func accountLanguage(root, name string) (string, bool) {
 		return "", false
 	}
 	defer f.Close()
-	section := ""
+	// Current AccountsService writes "Languages=de_DE.UTF-8;" (a ';'-separated
+	// list); older versions wrote "Language=de_DE.UTF-8". Both may be present;
+	// the newer key wins.
+	section, language, languages := "", "", ""
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -75,17 +79,31 @@ func accountLanguage(root, name string) (string, bool) {
 			continue
 		}
 		k, v, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(k) != "Language" {
+		if !ok {
 			continue
 		}
-		// The value may be a colon-separated list of preferences.
-		v, _, _ = strings.Cut(strings.TrimSpace(v), ":")
-		if v = strings.TrimSpace(v); v != "" {
-			return v, true
+		switch strings.TrimSpace(k) {
+		case "Language":
+			language = firstOfList(v)
+		case "Languages":
+			languages = firstOfList(v)
 		}
-		return "", false
 	}
-	return "", false
+	if languages != "" {
+		return languages, true
+	}
+	return language, language != ""
+}
+
+// firstOfList returns the first entry of a ';'- or ':'-separated list of
+// locale preferences, or "" if there is none.
+func firstOfList(v string) string {
+	for _, part := range strings.FieldsFunc(v, func(r rune) bool { return r == ';' || r == ':' }) {
+		if p := strings.TrimSpace(part); p != "" {
+			return p
+		}
+	}
+	return ""
 }
 
 // systemLocale reads LC_MESSAGES or LANG from locale.conf. LC_MESSAGES
