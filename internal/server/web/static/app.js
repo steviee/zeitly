@@ -1,11 +1,11 @@
-// zeitly: Übersicht regelmäßig auffrischen, Rückfragen vor dem Löschen.
+// zeitly: refresh the overview periodically and confirm before deleting.
 (function () {
   "use strict";
 
   function refresh(el) {
     var secs = parseInt(el.getAttribute("data-refresh"), 10) || 30;
     setInterval(function () {
-      // Nicht auffrischen, während jemand ein Feld bearbeitet.
+      // Do not refresh while someone is editing a field.
       if (document.activeElement && el.contains(document.activeElement) &&
           /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) {
         return;

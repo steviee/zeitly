@@ -1,5 +1,5 @@
-// Package tlsutil erzeugt das selbstsignierte Zertifikat der Agent-API.
-// Agenten pinnen seinen SHA-256-Fingerabdruck (Spec 5).
+// Package tlsutil creates the self-signed certificate of the agent API.
+// Agents pin its SHA-256 fingerprint (spec 5).
 package tlsutil
 
 import (
@@ -25,9 +25,9 @@ const (
 	keyFile  = "agent-api.key"
 )
 
-// EnsureCert lädt das Zertifikat aus dir oder erzeugt einmalig ein neues
-// (ECDSA P-256, 10 Jahre). Rückgabe: Zertifikat und SHA-256 des
-// Leaf-Zertifikats als Hex.
+// EnsureCert loads the certificate from dir or creates a new one once
+// (ECDSA P-256, 10 years). It returns the certificate and the SHA-256 of
+// the leaf certificate as hex.
 func EnsureCert(dir string) (tls.Certificate, string, error) {
 	cp, kp := filepath.Join(dir, certFile), filepath.Join(dir, keyFile)
 	if _, err := os.Stat(cp); errors.Is(err, fs.ErrNotExist) {
@@ -42,7 +42,7 @@ func EnsureCert(dir string) (tls.Certificate, string, error) {
 	return cert, Fingerprint(cert.Certificate[0]), nil
 }
 
-// Fingerprint liefert den SHA-256 eines DER-Zertifikats als Hex.
+// Fingerprint returns the SHA-256 of a DER certificate as hex.
 func Fingerprint(der []byte) string {
 	sum := sha256.Sum256(der)
 	return hex.EncodeToString(sum[:])
@@ -79,7 +79,7 @@ func generate(certPath, keyPath string) error {
 	if err != nil {
 		return err
 	}
-	// Schlüssel zuerst: fehlt das Zertifikat, wird beim nächsten Start neu erzeugt.
+	// Key first: if the certificate is missing, the next start creates a new pair.
 	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), 0o600); err != nil {
 		return err
 	}

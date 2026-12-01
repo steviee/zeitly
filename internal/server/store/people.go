@@ -5,22 +5,22 @@ import (
 	"time"
 )
 
-// Person ist jemand mit Regeln.
+// Person is someone with rules.
 type Person struct {
 	ID              int64
 	Name            string
 	ResetHHMM       string
-	NetLock         bool // Schalter „Netzwerk sperren“
-	NoAdmin         bool // Schalter „Kein Admin“
-	UpdatesAllowed  bool // Schalter „Updates erlaubt“
+	NetLock         bool // switch "Lock network"
+	NoAdmin         bool // switch "No admin"
+	UpdatesAllowed  bool // switch "Updates allowed"
 	NetGraceSec     int
 	NetCountdownSec int
-	BudgetMin       *int // Tagesbudget, nil = kein Limit
+	BudgetMin       *int // daily budget, nil = no limit
 
-	// Optionale Grenzen für Zeitanfragen (0 = keine Grenze).
+	// Optional limits for time requests (0 = no limit).
 	RequestDailyMax    int
 	RequestCooldownMin int
-	RequestsOffUntil   time.Time // Null-Zeit: Anfragen erlaubt
+	RequestsOffUntil   time.Time // zero time: requests allowed
 }
 
 const personCols = `p.id, p.name, p.reset_hhmm, p.net_lock, p.no_admin, p.updates_allowed,
@@ -46,7 +46,7 @@ func scanPerson(sc interface{ Scan(...any) error }) (Person, error) {
 	return p, err
 }
 
-// CreatePerson legt eine Person mit Standardwerten an (kein Limit, Reset 04:00).
+// CreatePerson creates a person with defaults (no limit, reset at 04:00).
 func (s *Store) CreatePerson(name string) (int64, error) {
 	var id int64
 	err := s.tx(func(tx *sql.Tx) error {
@@ -64,7 +64,7 @@ func (s *Store) CreatePerson(name string) (int64, error) {
 	return id, err
 }
 
-// UpdatePerson speichert alle Felder einer Person einschließlich Budget.
+// UpdatePerson stores all fields of a person, including the budget.
 func (s *Store) UpdatePerson(p Person) error {
 	return s.tx(func(tx *sql.Tx) error {
 		res, err := tx.Exec(`UPDATE person SET name = ?, reset_hhmm = ?, net_lock = ?, no_admin = ?,
@@ -88,18 +88,18 @@ func setBudget(tx *sql.Tx, personID int64, minutes *int) error {
 	return err
 }
 
-// SetBudget setzt das Tagesbudget (nil = kein Limit).
+// SetBudget sets the daily budget (nil = no limit).
 func (s *Store) SetBudget(personID int64, minutes *int) error {
 	return s.tx(func(tx *sql.Tx) error { return setBudget(tx, personID, minutes) })
 }
 
-// GetPerson liefert eine Person.
+// GetPerson returns a person.
 func (s *Store) GetPerson(id int64) (Person, error) {
 	p, err := scanPerson(s.db.QueryRow(`SELECT `+personCols+personFrom+` WHERE p.id = ?`, id))
 	return p, notFound(err)
 }
 
-// ListPersons liefert alle Personen nach Namen.
+// ListPersons returns all persons ordered by name.
 func (s *Store) ListPersons() ([]Person, error) {
 	rows, err := s.db.Query(`SELECT ` + personCols + personFrom + ` ORDER BY p.name COLLATE NOCASE, p.id`)
 	if err != nil {
@@ -117,32 +117,41 @@ func (s *Store) ListPersons() ([]Person, error) {
 	return out, rows.Err()
 }
 
-// DeletePerson löscht eine Person; ihre Konten werden „nicht verwaltet“.
+// DeletePerson deletes a person; their accounts become unmanaged.
 func (s *Store) DeletePerson(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM person WHERE id = ?`, id)
 	return err
 }
 
-// --- Gutschriften und Sperren --------------------------------------------------
+// --- Grants and locks --------------------------------------------------
 
-// AddGrant schreibt einer Person Minuten für den Tag ab dayStart gut.
+// Grant reasons are stored as language-neutral codes and are not shown in
+// the UI: GrantManual for a grant from the web UI, GrantRequestPrefix plus
+// the child's reason for an approved request. Rows written before these
+// codes existed hold German prose; nothing reads it back.
+const (
+	GrantManual        = "manual"
+	GrantRequestPrefix = "request: "
+)
+
+// AddGrant credits a person with minutes for the day starting at dayStart.
 func (s *Store) AddGrant(personID int64, dayStart time.Time, minutes int, reason, by string) error {
 	_, err := s.db.Exec(`INSERT INTO "grant"(person_id, day_start, minutes, reason, by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
 		personID, dayStart.Unix(), minutes, reason, by, time.Now().Unix())
 	return err
 }
 
-// Lock ist eine manuelle Sperre.
+// Lock is a manual lock.
 type Lock struct {
 	ID       int64
 	PersonID int64
 	From     time.Time
-	Until    *time.Time // nil = bis Freigabe
+	Until    *time.Time // nil = until unlocked
 	By       string
 }
 
-// SetLock sperrt eine Person ab now, bis until (nil = bis Freigabe). Eine
-// bestehende Sperre wird ersetzt.
+// SetLock locks a person from now until until (nil = until unlocked). An
+// existing lock is replaced.
 func (s *Store) SetLock(personID int64, now time.Time, until *time.Time, by string) error {
 	return s.tx(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`UPDATE lock SET cleared_at = ? WHERE person_id = ? AND cleared_at IS NULL`, now.Unix(), personID); err != nil {
@@ -154,13 +163,13 @@ func (s *Store) SetLock(personID int64, now time.Time, until *time.Time, by stri
 	})
 }
 
-// ClearLock hebt die manuelle Sperre auf.
+// ClearLock lifts the manual lock.
 func (s *Store) ClearLock(personID int64, now time.Time) error {
 	_, err := s.db.Exec(`UPDATE lock SET cleared_at = ? WHERE person_id = ? AND cleared_at IS NULL`, now.Unix(), personID)
 	return err
 }
 
-// ActiveLock liefert die zum Zeitpunkt now gültige Sperre oder nil.
+// ActiveLock returns the lock in effect at now, or nil.
 func (s *Store) ActiveLock(personID int64, now time.Time) (*Lock, error) {
 	var l Lock
 	var from int64
@@ -179,7 +188,7 @@ func (s *Store) ActiveLock(personID int64, now time.Time) (*Lock, error) {
 	return &l, nil
 }
 
-// SetRequestsOff schaltet Anfragen bis until ab (Null-Zeit: wieder erlauben).
+// SetRequestsOff turns requests off until until (zero time: allow again).
 func (s *Store) SetRequestsOff(personID int64, until time.Time) error {
 	var v int64
 	if !until.IsZero() {

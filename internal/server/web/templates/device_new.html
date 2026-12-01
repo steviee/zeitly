@@ -1,21 +1,21 @@
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
-<h1>Rechner hinzufügen</h1>
+<h1>{{t "web.wizard.title"}}</h1>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 
 {{if eq .Step "start"}}
 <section class="card">
-  <h2>1. Schlüssel eintragen</h2>
-  <p>zeitly verbindet sich per SSH. Trage diesen Schlüssel beim Zielnutzer in <code>~/.ssh/authorized_keys</code> ein (root oder ein Nutzer mit sudo):</p>
+  <h2>{{t "web.wizard.step1"}}</h2>
+  <p>{{th "web.wizard.step1_text"}}</p>
   <pre class="key">{{.SSHKey}}</pre>
 </section>
 <section class="card">
-  <h2>2. Verbinden</h2>
+  <h2>{{t "web.wizard.step2"}}</h2>
   <form method="post" action="/devices/new" class="settings">
     <input type="hidden" name="csrf" value="{{$csrf}}">
-    <label>Rechnername oder IP <input name="host" value="{{.Host}}" placeholder="kid-pc" required></label>
-    <label>Nutzer <input name="user" value="{{.User}}" required></label>
-    <label>sudo-Passwort (nur ohne root, wird nicht gespeichert) <input type="password" name="sudo_password" autocomplete="off"></label>
-    <button>Verbinden und prüfen</button>
+    <label>{{t "web.wizard.host"}} <input name="host" value="{{.Host}}" placeholder="kid-pc" required></label>
+    <label>{{t "web.wizard.user"}} <input name="user" value="{{.User}}" required></label>
+    <label>{{t "web.wizard.sudo"}} <input type="password" name="sudo_password" autocomplete="off"></label>
+    <button>{{t "web.wizard.connect"}}</button>
   </form>
 </section>
 {{end}}
@@ -23,36 +23,36 @@
 {{if eq .Step "accounts"}}{{$persons := .Persons}}
 <section class="card">
   <h2>{{.State.Facts.Hostname}}</h2>
-  <p class="muted">{{.State.Facts.OS}} · {{.State.Facts.Arch}} · per {{.State.User}}@{{.State.Host}}</p>
-  {{with .Missing}}<p class="warning">Es fehlt: {{join . ", "}}. zeitly funktioniert dann nur eingeschränkt.</p>{{end}}
+  <p class="muted">{{.State.Facts.OS}} · {{.State.Facts.Arch}} · {{t "web.wizard.via" .State.User .State.Host}}</p>
+  {{with .Missing}}<p class="warning">{{t "web.wizard.missing" (join . ", ")}}</p>{{end}}
 </section>
 <form method="post" action="/wizard/{{.State.ID}}">
 <input type="hidden" name="csrf" value="{{$csrf}}">
 <section class="card">
-  <h2>3. Konten zuordnen</h2>
+  <h2>{{t "web.wizard.step3"}}</h2>
   {{range .State.Accounts}}
   <fieldset>
-    <legend>{{.Username}} <span class="muted">(UID {{.UID}})</span></legend>
-    <select name="acc_{{.UID}}" aria-label="Zuordnung für {{.Username}}">
-      <option value="none">nicht verwaltet</option>
+    <legend>{{.Username}} <span class="muted">{{t "web.uid" .UID}}</span></legend>
+    <select name="acc_{{.UID}}" aria-label="{{t "web.wizard.assign_aria" .Username}}">
+      <option value="none">{{t "web.unmanaged"}}</option>
       {{range $persons}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
-      <option value="new">neue Person …</option>
+      <option value="new">{{t "web.wizard.new_person"}}</option>
     </select>
-    <label>Name der neuen Person <input name="new_{{.UID}}" placeholder="{{personName .Username}}"></label>
+    <label>{{t "web.wizard.new_person_name"}} <input name="new_{{.UID}}" placeholder="{{personName .Username}}"></label>
   </fieldset>
-  {{else}}<p class="muted">Keine Konten mit UID ab 1000 gefunden.</p>{{end}}
+  {{else}}<p class="muted">{{t "web.wizard.no_accounts"}}</p>{{end}}
 </section>
-<button>Agent installieren</button>
+<button>{{t "web.wizard.install"}}</button>
 </form>
 {{end}}
 
 {{if eq .Step "wait"}}
 <section class="card">
   {{if .TimedOut}}
-  <p class="warning">Der Agent hat sich nach 2 Minuten noch nicht gemeldet. Prüfe auf dem Rechner <code>systemctl status zeitly-agent</code> und ob er den Server unter der Agent-Adresse erreicht.</p>
-  <p><a href="/devices/{{.Device}}">Zum Rechner</a></p>
+  <p class="warning">{{th "web.wizard.timeout"}}</p>
+  <p><a href="/devices/{{.Device}}">{{t "web.wizard.to_device"}}</a></p>
   {{else}}
-  <p>Agent installiert. Warte auf den ersten Abgleich …</p>
+  <p>{{t "web.wizard.waiting"}}</p>
   <meta http-equiv="refresh" content="3">
   {{end}}
 </section>

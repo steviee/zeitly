@@ -57,19 +57,19 @@ func TestWizard(t *testing.T) {
 
 	_, body := c.get("/devices/new")
 	if !strings.Contains(body, "ssh-ed25519 AAAA zeitly-server") {
-		t.Fatal("Schlüssel fehlt")
+		t.Fatal("key missing")
 	}
 	resp, body := c.post("/devices/new", url.Values{"csrf": {c.csrf("/devices/new")}, "host": {"testbox.site"}, "user": {"parent"}, "sudo_password": {"pw"}})
 	if resp.StatusCode != 200 || !strings.Contains(body, "alex") || strings.Contains(body, ">root<") {
-		t.Fatalf("Schritt 2: %d %s", resp.StatusCode, body)
+		t.Fatalf("step 2: %d %s", resp.StatusCode, body)
 	}
 	if host.pw != "pw" {
-		t.Fatal("sudo-Passwort nicht an Dial übergeben")
+		t.Fatal("sudo password not passed to Dial")
 	}
 	action := regexpFind(t, body, `action="(/wizard/[0-9a-f]+)"`)
 	resp, _ = c.post(action, url.Values{"csrf": {c.csrf("/devices")}, "acc_1000": {"new"}, "new_1000": {"Alex"}, "acc_1001": {"none"}})
 	if resp.StatusCode != http.StatusSeeOther || !strings.HasSuffix(resp.Header.Get("Location"), "/wait") {
-		t.Fatalf("Installation: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+		t.Fatalf("install: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	var cfg syncclient.Config
 	if err := json.Unmarshal(host.config, &cfg); err != nil || cfg.ServerURL != "https://zeitly.lan:8443" || cfg.CertSHA256 != "ff" {
@@ -86,16 +86,16 @@ func TestWizard(t *testing.T) {
 	}
 	for _, cmd := range host.cmds {
 		if strings.Contains(cmd, "pw") && !strings.Contains(cmd, "pwd") {
-			t.Fatalf("Passwort in Befehl: %s", cmd)
+			t.Fatalf("password in command: %s", cmd)
 		}
 	}
 	_, body = c.get(resp.Header.Get("Location"))
-	if !strings.Contains(body, "Warte auf den ersten Abgleich") {
-		t.Fatal("Warteseite")
+	if !strings.Contains(body, "Waiting for the first sync") {
+		t.Fatal("waiting page")
 	}
 	st.DeviceSeen(d.ID, "testbox", "v1", nil, testNow)
 	resp, _ = c.get(strings.TrimPrefix(resp.Header.Get("Location"), srv.URL))
 	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/devices/") {
-		t.Fatalf("nach Abgleich: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+		t.Fatalf("after sync: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }

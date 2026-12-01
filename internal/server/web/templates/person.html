@@ -1,41 +1,41 @@
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
-<h1>{{.Name}} <span class="badge">{{.StatusText}}</span></h1>
-{{if .AdminWarning}}<p class="warning">Dieses Konto hat Admin-Rechte und kann zeitly umgehen. Schalte „Kein Admin“ ein.</p>{{end}}
+<h1>{{.Name}} <span class="badge">{{statusText .Status .LockUntil}}</span></h1>
+{{if .AdminWarning}}<p class="warning">{{t "web.person.admin_warning"}}</p>{{end}}
 
 <section class="card">
-  <h2>Heute</h2>
-  {{if .Unlimited}}<p>{{dur .Used}} genutzt · kein Limit</p>
-  {{else}}<p><strong>{{dur .Left}} übrig</strong> · {{dur .Used}} genutzt{{if .Granted}}, +{{.Granted}} min gutgeschrieben{{end}}</p>{{end}}
+  <h2>{{t "web.today"}}</h2>
+  {{if .Unlimited}}<p>{{t "web.used_nolimit" (dur .Used)}}</p>
+  {{else}}<p><strong>{{t "web.left" (dur .Left)}}</strong> · {{t "web.used" (dur .Used)}}{{if .Granted}}{{t "web.person.granted" .Granted}}{{end}}</p>{{end}}
   <div class="actions">
     <form method="post" action="/persons/{{.ID}}/grant" class="buttons">
       <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}">
       <button name="minutes" value="15">+15</button><button name="minutes" value="30">+30</button><button name="minutes" value="60">+60</button>
     </form>
     {{if .Locked}}
-    <form method="post" action="/persons/{{.ID}}/unlock"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}"><button class="secondary">Entsperren</button></form>
+    <form method="post" action="/persons/{{.ID}}/unlock"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}"><button class="secondary">{{t "web.unlock"}}</button></form>
     {{else}}
     <form method="post" action="/persons/{{.ID}}/lock" class="lock"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}">
-      <label class="inline">bis <input type="time" name="until"></label><button class="danger">Sperren</button></form>
+      <label class="inline">{{t "web.lock.until"}} <input type="time" name="until" aria-label="{{t "web.lock.until_aria"}}"></label><button class="danger">{{t "web.lock"}}</button></form>
     {{end}}
-      <form method="post" action="/persons/{{.ID}}/requests-off">
-        <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}">
-        {{if .RequestsOff}}<button name="on" value="0" class="secondary">Anfragen wieder erlauben</button>{{else}}<button name="on" value="1" class="secondary">Heute keine Anfragen mehr</button>{{end}}
-      </form>
+    <form method="post" action="/persons/{{.ID}}/requests-off">
+      <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}">
+      {{if .RequestsOff}}<button name="on" value="0" class="secondary">{{t "web.requests_on"}}</button>{{else}}<button name="on" value="1" class="secondary">{{t "web.requests_off"}}</button>{{end}}
+    </form>
   </div>
 </section>
 
 <section class="card">
-  <h2>Letzte 7 Tage</h2>
+  <h2>{{t "web.person.last7"}}</h2>
   <div class="chart">
   {{$max := .WeekMax}}{{range .Week}}
     <div class="col" title="{{date .DayStart}}: {{dur .Minutes}}"><span class="v">{{if .Minutes}}{{dur .Minutes}}{{end}}</span><span class="b" style="height: {{pct .Minutes $max}}%"></span><span class="l">{{weekday .DayStart}}</span></div>
   {{end}}
   </div>
-  {{with .Apps7}}<h3>Apps</h3><ul class="apps">{{range .}}<li><span>{{.Name}}</span><span>{{dur .Minutes}}</span></li>{{end}}</ul>{{end}}
+  {{with .Apps7}}<h3>{{t "web.apps"}}</h3><ul class="apps">{{range .}}<li><span>{{.Name}}</span><span>{{dur .Minutes}}</span></li>{{end}}</ul>{{end}}
 </section>
 
 <section class="card">
-  <h2>Letzte 30 Tage</h2>
+  <h2>{{t "web.person.last30"}}</h2>
   <div class="chart small">
   {{$max := .MonthMax}}{{range .Month}}
     <div class="col" title="{{date .DayStart}}: {{dur .Minutes}}"><span class="b" style="height: {{pct .Minutes $max}}%"></span></div>
@@ -45,43 +45,43 @@
 </section>
 
 <section class="card">
-  <h2>Regeln</h2>
+  <h2>{{t "web.person.rules"}}</h2>
   <form method="post" action="/persons/{{.ID}}" class="settings">
     <input type="hidden" name="csrf" value="{{$csrf}}">
-    <label>Name <input name="name" value="{{.Name}}" required></label>
-    <label>Tagesbudget in Minuten <input type="number" name="budget" min="0" max="1440" value="{{if .BudgetMin}}{{deref .BudgetMin}}{{else}}120{{end}}"></label>
-    <label class="check"><input type="checkbox" name="unlimited" {{if .BudgetUnset}}checked{{end}}> kein Limit (nur messen)</label>
-    <label>Neuer Tag ab <input type="time" name="reset" value="{{.ResetHHMM}}"></label>
-    <fieldset><legend>Schalter</legend>
-      <label class="check"><input type="checkbox" name="net_lock" {{if .NetLock}}checked{{end}}> Netzwerk sperren <span class="muted">(WLAN und Verbindungen nicht änderbar)</span></label>
-      <label class="check"><input type="checkbox" name="no_admin" {{if .NoAdmin}}checked{{end}}> Kein Admin <span class="muted">(nicht in der Gruppe wheel)</span></label>
-      <label class="check"><input type="checkbox" name="updates_allowed" {{if .UpdatesAllowed}}checked{{end}}> Updates erlaubt <span class="muted">(pacman -Syu ohne Admin)</span></label>
+    <label>{{t "web.name"}} <input name="name" value="{{.Name}}" required></label>
+    <label>{{t "web.person.budget"}} <input type="number" name="budget" min="0" max="1440" value="{{if .BudgetMin}}{{deref .BudgetMin}}{{else}}120{{end}}"></label>
+    <label class="check"><input type="checkbox" name="unlimited" {{if .BudgetUnset}}checked{{end}}> {{t "web.person.unlimited"}}</label>
+    <label>{{t "web.person.reset"}} <input type="time" name="reset" value="{{.ResetHHMM}}"></label>
+    <fieldset><legend>{{t "web.person.switches"}}</legend>
+      <label class="check"><input type="checkbox" name="net_lock" {{if .NetLock}}checked{{end}}> {{t "web.switch.net_lock"}} <span class="muted">{{t "web.switch.net_lock_hint"}}</span></label>
+      <label class="check"><input type="checkbox" name="no_admin" {{if .NoAdmin}}checked{{end}}> {{t "web.switch.no_admin"}} <span class="muted">{{t "web.switch.no_admin_hint"}}</span></label>
+      <label class="check"><input type="checkbox" name="updates_allowed" {{if .UpdatesAllowed}}checked{{end}}> {{t "web.switch.updates"}} <span class="muted">{{t "web.switch.updates_hint"}}</span></label>
     </fieldset>
-    <fieldset><legend>Anfragen nach mehr Zeit</legend>
-      <label>Höchstens Anfragen pro Tag (0 = unbegrenzt) <input type="number" name="request_daily_max" min="0" max="20" value="{{.RequestDailyMax}}"></label>
-      <label>Pause nach „Nein“ in Minuten (0 = keine) <input type="number" name="request_cooldown_min" min="0" max="240" value="{{.RequestCooldownMin}}"></label>
+    <fieldset><legend>{{t "web.person.requests"}}</legend>
+      <label>{{t "web.person.request_daily_max"}} <input type="number" name="request_daily_max" min="0" max="20" value="{{.RequestDailyMax}}"></label>
+      <label>{{t "web.person.request_cooldown"}} <input type="number" name="request_cooldown_min" min="0" max="240" value="{{.RequestCooldownMin}}"></label>
     </fieldset>
-    <fieldset><legend>Ohne Netzwerk</legend>
-      <label>Gnadenfrist in Minuten <input type="number" name="net_grace" min="0" max="120" value="{{div .NetGraceSec 60}}"></label>
-      <label>Countdown bis zur Sperre in Minuten <input type="number" name="net_countdown" min="1" max="240" value="{{div .NetCountdownSec 60}}"></label>
+    <fieldset><legend>{{t "web.person.offline"}}</legend>
+      <label>{{t "web.person.net_grace"}} <input type="number" name="net_grace" min="0" max="120" value="{{div .NetGraceSec 60}}"></label>
+      <label>{{t "web.person.net_countdown"}} <input type="number" name="net_countdown" min="1" max="240" value="{{div .NetCountdownSec 60}}"></label>
     </fieldset>
-    <button>Speichern</button>
+    <button>{{t "web.save"}}</button>
   </form>
 </section>
 
 <section class="card">
-  <h2>Konten</h2>
-  {{with .AccountList}}<ul>{{range .}}<li>{{.Username}} auf <a href="/devices/{{.DeviceID}}">{{.Device}}</a></li>{{end}}</ul>
-  {{else}}<p class="muted">Keine Konten. Ordne auf der Seite eines Rechners ein Konto zu.</p>{{end}}
+  <h2>{{t "web.accounts"}}</h2>
+  {{with .AccountList}}<ul>{{range .}}<li>{{.Username}} {{t "web.person.on"}} <a href="/devices/{{.DeviceID}}">{{.Device}}</a></li>{{end}}</ul>
+  {{else}}<p class="muted">{{t "web.person.no_accounts"}}</p>{{end}}
 </section>
 
 <section class="card">
-  <h2>Ereignisse</h2>
+  <h2>{{t "web.events"}}</h2>
   {{with .Events}}<ul class="events">{{range .}}<li><span class="muted">{{datetime .At}} · {{.Device}}</span> {{eventText .Event}}</li>{{end}}</ul>
-  {{else}}<p class="muted">Keine.</p>{{end}}
+  {{else}}<p class="muted">{{t "web.none"}}</p>{{end}}
 </section>
 
-<form method="post" action="/persons/{{.ID}}/delete" class="danger-zone" data-confirm="{{.Name}} wirklich löschen? Die Konten werden dann nicht mehr verwaltet.">
-  <input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">Person löschen</button>
+<form method="post" action="/persons/{{.ID}}/delete" class="danger-zone" data-confirm="{{t "web.person.delete_confirm" .Name}}">
+  <input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">{{t "web.person.delete"}}</button>
 </form>
 {{end}}{{end}}

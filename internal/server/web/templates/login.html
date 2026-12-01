@@ -1,12 +1,13 @@
 {{define "content"}}{{with .Data}}
 <section class="narrow">
-<h1>Anmelden</h1>
+<p class="logo-large">{{template "logo"}}</p>
+<h1>{{t "web.login.title"}}</h1>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 <form method="post" action="/login">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label>Name <input name="name" value="{{.Name}}" autocomplete="username" required></label>
-  <label>Passwort <input type="password" name="password" autocomplete="current-password" required></label>
-  <button>Anmelden</button>
+  <label>{{t "web.name"}} <input name="name" value="{{.Name}}" autocomplete="username" required></label>
+  <label>{{t "web.password"}} <input type="password" name="password" autocomplete="current-password" required></label>
+  <button>{{t "web.login.button"}}</button>
 </form>
 </section>
 {{end}}{{end}}
