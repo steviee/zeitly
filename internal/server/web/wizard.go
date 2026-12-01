@@ -18,21 +18,21 @@ import (
 	"github.com/steviee/zeitly/internal/server/store"
 )
 
-// Wizard ist der Assistent „Rechner hinzufügen“ (Spec 7.3).
+// Wizard is the "Add computer" wizard (spec 7.3).
 type Wizard struct {
 	Signer     ssh.Signer
 	HostKeys   *provision.HostKeys
-	AgentURL   string // landet in der Agent-Konfiguration
+	AgentURL   string // written to the agent configuration
 	CertSHA256 string
 	BinDir     string
-	// Dial ist in Tests ersetzbar.
+	// Dial can be replaced in tests.
 	Dial func(host, user string, sudoPassword []byte) (provision.Runner, error)
 
 	mu    sync.Mutex
 	state map[string]*wizardState
 }
 
-// Der Assistent vergisst einen Lauf (und ein sudo-Passwort) nach dieser Zeit.
+// The wizard forgets a run (and any sudo password) after this time.
 const wizardTTL = 15 * time.Minute
 
 type wizardState struct {
@@ -108,12 +108,13 @@ func (z *Wizard) get(id string) *wizardState {
 
 func (s *Server) wizardConnect(w http.ResponseWriter, r *http.Request) {
 	z := s.Wizard
+	l := requestLang(r)
 	page := wizardPage{Host: strings.TrimSpace(r.FormValue("host")), User: strings.TrimSpace(r.FormValue("user"))}
 	if page.User == "" {
 		page.User = "root"
 	}
 	if page.Host == "" || strings.ContainsAny(page.Host, " /") || strings.ContainsAny(page.User, " :/'\"") {
-		page.Error = "Bitte Rechnername oder IP und Nutzer angeben."
+		page.Error = l.T("web.wizard.err_input")
 		w.WriteHeader(http.StatusBadRequest)
 		s.wizardStart(w, r, page)
 		return
@@ -121,7 +122,7 @@ func (s *Server) wizardConnect(w http.ResponseWriter, r *http.Request) {
 	pw := []byte(r.FormValue("sudo_password"))
 	runner, err := z.dial(page.Host, page.User, pw)
 	if err != nil {
-		page.Error = "Verbindung fehlgeschlagen: " + err.Error()
+		page.Error = l.T("web.wizard.err_connect", err.Error())
 		w.WriteHeader(http.StatusBadGateway)
 		s.wizardStart(w, r, page)
 		return
@@ -133,7 +134,7 @@ func (s *Server) wizardConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		provision.Close(runner)
-		page.Error = "Prüfung fehlgeschlagen: " + err.Error()
+		page.Error = l.T("web.wizard.err_check", err.Error())
 		w.WriteHeader(http.StatusBadRequest)
 		s.wizardStart(w, r, page)
 		return
@@ -142,7 +143,7 @@ func (s *Server) wizardConnect(w http.ResponseWriter, r *http.Request) {
 	z.put(st)
 	page.Step, page.State, page.Missing = "accounts", st, facts.Missing()
 	if page.Persons, err = s.Store.ListPersons(); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	s.render(w, r, "device_new", page)
@@ -150,22 +151,23 @@ func (s *Server) wizardConnect(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) wizardInstall(w http.ResponseWriter, r *http.Request) {
 	z := s.Wizard
+	l := requestLang(r)
 	st := z.get(r.PathValue("wid"))
 	if st == nil || st.DeviceID != 0 {
-		redirect(w, r, "/devices/new", "Der Assistent ist abgelaufen. Bitte neu verbinden.")
+		redirect(w, r, "/devices/new", l.T("web.wizard.expired"))
 		return
 	}
 	binPath, _, ok := api.LatestAgent(z.BinDir)
 	if !ok {
-		s.fail(w, fmt.Errorf("keine agent-binary in %s", z.BinDir))
+		s.fail(w, r, fmt.Errorf("no agent binary in %s", z.BinDir))
 		return
 	}
 	bin, err := os.ReadFile(binPath)
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	// Zuordnungen lesen und neue Personen anlegen.
+	// Read the assignments and create new persons.
 	assign := map[int]*int64{}
 	for _, a := range st.Accounts {
 		v := r.FormValue("acc_" + strconv.Itoa(a.UID))
@@ -179,14 +181,14 @@ func (s *Server) wizardInstall(w http.ResponseWriter, r *http.Request) {
 			}
 			id, err := s.Store.CreatePerson(name)
 			if err != nil {
-				s.fail(w, err)
+				s.fail(w, r, err)
 				return
 			}
 			assign[a.UID] = &id
 		default:
 			id, err := strconv.ParseInt(v, 10, 64)
 			if err != nil {
-				http.Error(w, "ungültige Person", http.StatusBadRequest)
+				http.Error(w, l.T("web.err.person"), http.StatusBadRequest)
 				return
 			}
 			assign[a.UID] = &id
@@ -207,18 +209,18 @@ func (s *Server) wizardInstall(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	err = provision.Install(st.Runner, provision.InstallParams{
 		AgentBinary: bin,
 		Config:      syncclient.Config{ServerURL: z.AgentURL, Token: token, CertSHA256: z.CertSHA256},
 	})
-	provision.Close(st.Runner) // Verbindung und sudo-Passwort verwerfen
+	provision.Close(st.Runner) // drop the connection and the sudo password
 	st.Runner = nil
 	if err != nil {
 		_ = s.Store.DeleteDevice(devID)
-		page := wizardPage{Host: st.Host, User: st.User, Error: "Installation fehlgeschlagen: " + err.Error()}
+		page := wizardPage{Host: st.Host, User: st.User, Error: l.T("web.wizard.err_install", err.Error())}
 		w.WriteHeader(http.StatusBadGateway)
 		s.wizardStart(w, r, page)
 		return
@@ -239,7 +241,7 @@ func (s *Server) wizardWait(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !d.LastSeen.IsZero() {
-		redirect(w, r, fmt.Sprintf("/devices/%d", d.ID), "Der Agent auf "+d.Hostname+" hat sich gemeldet.")
+		redirect(w, r, fmt.Sprintf("/devices/%d", d.ID), requestLang(r).T("web.wizard.reported", d.Hostname))
 		return
 	}
 	s.render(w, r, "device_new", wizardPage{Step: "wait", State: st, Device: d.ID, TimedOut: time.Since(st.Started) > 2*time.Minute})

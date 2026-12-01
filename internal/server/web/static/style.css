@@ -29,12 +29,12 @@ h3 { margin: 0; font-size: 1.1rem; }
 .hint { font-size: .9rem; }
 .badge { font-size: .8rem; font-weight: 500; padding: .15rem .55rem; border-radius: 99px;
   background: var(--line); color: var(--fg); white-space: nowrap; vertical-align: middle; }
-.badge.ok, .status-aktiv .badge { background: var(--ok); color: #fff; }
-.status-gesperrt .badge, .status-aufgebraucht .badge { background: var(--bad); color: #fff; }
+.badge.ok, .status-active .badge { background: var(--ok); color: #fff; }
+.status-locked .badge, .status-used_up .badge { background: var(--bad); color: #fff; }
 .badge.off, .status-offline .badge { background: var(--muted); color: #fff; }
 .bar { height: .55rem; background: var(--line); border-radius: 99px; overflow: hidden; margin: .6rem 0 .3rem; }
 .bar span { display: block; height: 100%; background: var(--accent); }
-.status-aufgebraucht .bar span { background: var(--bad); }
+.status-used_up .bar span { background: var(--bad); }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-top: .6rem; }
 .buttons { display: flex; flex-wrap: wrap; gap: .4rem; }
 button, .button { font: inherit; border: 0; border-radius: 8px; padding: .45rem .9rem;
@@ -80,3 +80,6 @@ code, pre.key { font-family: ui-monospace, monospace; font-size: .85rem; }
 pre.key { white-space: pre-wrap; word-break: break-all; background: var(--bg); padding: .6rem; border-radius: 6px; }
 .danger-zone { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.5rem 0; }
 .account select { max-width: 22rem; }
+footer { max-width: 52rem; margin: 0 auto; padding: 0 1rem 1.5rem; font-size: .85rem; color: var(--muted); }
+footer .lang a { color: var(--muted); text-decoration: none; }
+footer .lang a.on { color: var(--fg); font-weight: 600; }

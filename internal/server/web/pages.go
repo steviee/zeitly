@@ -12,19 +12,20 @@ import (
 	"unicode"
 
 	"github.com/steviee/zeitly/internal/budget"
+	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/protocol"
 	"github.com/steviee/zeitly/internal/server/api"
 	"github.com/steviee/zeitly/internal/server/notify"
 	"github.com/steviee/zeitly/internal/server/store"
 )
 
-// Ein Rechner gilt als online, wenn er sich in dieser Zeit gemeldet hat.
+// A device counts as online if it has reported in within this time.
 const onlineWithin = 3 * time.Minute
 
 func urlQueryEscape(s string) string { return url.QueryEscape(s) }
 
-// personName macht aus einem Benutzernamen einen Personennamen: erster
-// Buchstabe groß, Trenner werden Leerzeichen („max.mustermann“ → „Max Mustermann“).
+// personName turns a user name into a person's name: first letter upper
+// case, separators become spaces ("max.mustermann" → "Max Mustermann").
 func personName(username string) string {
 	f := strings.FieldsFunc(username, func(r rune) bool { return r == '.' || r == '_' || r == '-' })
 	for i, w := range f {
@@ -80,23 +81,40 @@ func (s *Server) notFoundOr(w http.ResponseWriter, r *http.Request, err error) {
 		http.NotFound(w, r)
 		return
 	}
-	s.fail(w, err)
+	s.fail(w, r, err)
 }
 
-// --- Übersicht -----------------------------------------------------------------
+// --- Overview ---------------------------------------------------------------------
+
+// Person states. They double as CSS hooks (status-<state>); statusText
+// renders them per language.
+const (
+	statusActive  = "active"
+	statusLocked  = "locked"
+	statusUsedUp  = "used_up"
+	statusIdle    = "idle"
+	statusOffline = "offline"
+)
 
 type personStatus struct {
 	store.Person
 	Used, Granted, Left int
 	Unlimited           bool
-	Status              string // aktiv | gesperrt | aufgebraucht | inaktiv | offline
-	StatusText          string
+	Status              string // one of the status* constants
 	Device              string
 	Apps                []string
 	LockUntil           *time.Time
 	Locked              bool
 	Accounts            int
-	RequestsOff         bool // „Heute keine Anfragen mehr“ aktiv
+	RequestsOff         bool // "No more requests today" is on
+}
+
+// statusText is the badge text of a person's state.
+func statusText(l i18n.Lang, status string, lockUntil *time.Time) string {
+	if status == statusLocked && lockUntil != nil {
+		return l.T("web.status.locked_until", lockUntil.Format("15:04"))
+	}
+	return l.T("web.status." + status)
 }
 
 type requestView struct {
@@ -144,19 +162,15 @@ func (s *Server) personStatus(p store.Person, now time.Time) (personStatus, erro
 	}
 	switch {
 	case lock != nil:
-		ps.Status, ps.Locked, ps.LockUntil = "gesperrt", true, lock.Until
-		ps.StatusText = "gesperrt bis zur Freigabe"
-		if lock.Until != nil {
-			ps.StatusText = "gesperrt bis " + lock.Until.Format("15:04")
-		}
+		ps.Status, ps.Locked, ps.LockUntil = statusLocked, true, lock.Until
 	case !unlimited && rem == 0:
-		ps.Status, ps.StatusText = "aufgebraucht", "Zeit aufgebraucht"
+		ps.Status = statusUsedUp
 	case active:
-		ps.Status, ps.StatusText = "aktiv", "aktiv"
+		ps.Status = statusActive
 	case ps.Accounts > 0 && !online:
-		ps.Status, ps.StatusText = "offline", "Rechner offline"
+		ps.Status = statusOffline
 	default:
-		ps.Status, ps.StatusText = "inaktiv", "nicht am Rechner"
+		ps.Status = statusIdle
 	}
 	return ps, nil
 }
@@ -185,20 +199,20 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	persons, err := s.Store.ListPersons()
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	var data overviewData
 	for _, p := range persons {
 		ps, err := s.personStatus(p, now)
 		if err != nil {
-			s.fail(w, err)
+			s.fail(w, r, err)
 			return
 		}
 		data.Persons = append(data.Persons, ps)
 	}
 	if data.Requests, err = s.requestViews(true, 50); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	s.render(w, r, "overview", data)
@@ -212,10 +226,10 @@ func (s *Server) createPerson(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.Store.CreatePerson(name)
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, fmt.Sprintf("/persons/%d", id), name+" angelegt")
+	redirect(w, r, fmt.Sprintf("/persons/%d", id), requestLang(r).T("web.flash.created", name))
 }
 
 func (s *Server) back(w http.ResponseWriter, r *http.Request, ok string) {
@@ -227,10 +241,11 @@ func (s *Server) back(w http.ResponseWriter, r *http.Request, ok string) {
 }
 
 func (s *Server) grant(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
 	id, ok := pathID(r)
 	m, err := strconv.Atoi(r.FormValue("minutes"))
 	if !ok || err != nil || m < 1 || m > 600 {
-		http.Error(w, "ungültige Minuten", http.StatusBadRequest)
+		http.Error(w, l.T("web.err.minutes"), http.StatusBadRequest)
 		return
 	}
 	p, err := s.Store.GetPerson(id)
@@ -240,13 +255,13 @@ func (s *Server) grant(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	if err := s.Store.AddGrant(id, budget.DayStart(now, p.ResetHHMM), m, store.GrantManual, by(r)); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	s.back(w, r, fmt.Sprintf("+%d min für %s", m, p.Name))
+	s.back(w, r, l.T("web.flash.granted", m, p.Name))
 }
 
-// parseUntil liest eine Uhrzeit „HH:MM“ als nächsten Zeitpunkt nach now.
+// parseUntil reads a time "HH:MM" as the next such moment after now.
 func parseUntil(v string, now time.Time) (*time.Time, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -264,6 +279,7 @@ func parseUntil(v string, now time.Time) (*time.Time, error) {
 }
 
 func (s *Server) lock(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
 	id, ok := pathID(r)
 	if !ok {
 		http.NotFound(w, r)
@@ -277,23 +293,24 @@ func (s *Server) lock(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	until, err := parseUntil(r.FormValue("until"), now)
 	if err != nil {
-		http.Error(w, "Uhrzeit bitte als HH:MM", http.StatusBadRequest)
+		http.Error(w, l.T("web.err.time"), http.StatusBadRequest)
 		return
 	}
 	if err := s.Store.SetLock(id, now, until, by(r)); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	msg := p.Name + " gesperrt"
+	msg := l.T("web.flash.locked", p.Name)
 	if until != nil {
-		msg += " bis " + until.Format("15:04")
+		msg = l.T("web.flash.locked_until", p.Name, until.Format("15:04"))
 	}
 	s.back(w, r, msg)
 }
 
-// requestsOff schaltet Anfragen bis zum nächsten Tageswechsel ab (on=1)
-// oder erlaubt sie wieder (on=0).
+// requestsOff turns requests off until the next day boundary (on=1) or
+// allows them again (on=0).
 func (s *Server) requestsOff(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
 	id, ok := pathID(r)
 	if !ok {
 		http.NotFound(w, r)
@@ -305,13 +322,13 @@ func (s *Server) requestsOff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var until time.Time
-	msg := "Anfragen von " + p.Name + " wieder erlaubt"
+	msg := l.T("web.flash.requests_on", p.Name)
 	if r.FormValue("on") == "1" {
 		until = budget.NextDayStart(s.now(), p.ResetHHMM)
-		msg = "Heute keine Anfragen mehr von " + p.Name
+		msg = l.T("web.flash.requests_off", p.Name)
 	}
 	if err := s.Store.SetRequestsOff(id, until); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	s.back(w, r, msg)
@@ -324,13 +341,13 @@ func (s *Server) unlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.ClearLock(id, s.now()); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	s.back(w, r, "Sperre aufgehoben")
+	s.back(w, r, requestLang(r).T("web.flash.unlocked"))
 }
 
-// --- Person ---------------------------------------------------------------------
+// --- Person -----------------------------------------------------------------------
 
 type accountView struct {
 	store.Account
@@ -385,29 +402,29 @@ func (s *Server) personPage(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	var d personData
 	if d.personStatus, err = s.personStatus(p, now); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	d.BudgetUnset = p.BudgetMin == nil
 	if d.Month, err = s.Store.DailyTotals(id, p.ResetHHMM, now, 30); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	d.Week = d.Month[len(d.Month)-7:]
 	d.WeekMax, d.MonthMax = maxMinutes(d.Week), maxMinutes(d.Month)
 	end := budget.NextDayStart(now, p.ResetHHMM)
 	if d.Apps7, err = s.Store.AppUsage(id, end.AddDate(0, 0, -7), end); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	if d.Apps30, err = s.Store.AppUsage(id, end.AddDate(0, 0, -30), end); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	d.Apps7, d.Apps30 = top(d.Apps7, 10), top(d.Apps30, 10)
 	accounts, err := s.Store.PersonAccounts(id)
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	devices := map[int64]string{}
@@ -423,7 +440,7 @@ func (s *Server) personPage(w http.ResponseWriter, r *http.Request) {
 	for devID, host := range devices {
 		evs, err := s.Store.Events(devID, 20)
 		if err != nil {
-			s.fail(w, err)
+			s.fail(w, r, err)
 			return
 		}
 		for _, e := range evs {
@@ -446,6 +463,7 @@ func formMinutes(r *http.Request, key string, def int) int {
 }
 
 func (s *Server) savePerson(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
 	id, ok := pathID(r)
 	if !ok {
 		http.NotFound(w, r)
@@ -467,7 +485,7 @@ func (s *Server) savePerson(w http.ResponseWriter, r *http.Request) {
 	}
 	if reset := r.FormValue("reset"); reset != "" {
 		if _, err := time.Parse("15:04", reset); err != nil {
-			http.Error(w, "Reset-Uhrzeit bitte als HH:MM", http.StatusBadRequest)
+			http.Error(w, l.T("web.err.reset"), http.StatusBadRequest)
 			return
 		}
 		p.ResetHHMM = reset
@@ -483,10 +501,10 @@ func (s *Server) savePerson(w http.ResponseWriter, r *http.Request) {
 		p.NetCountdownSec = 60
 	}
 	if err := s.Store.UpdatePerson(p); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, fmt.Sprintf("/persons/%d", id), "Gespeichert")
+	redirect(w, r, fmt.Sprintf("/persons/%d", id), l.T("web.flash.saved"))
 }
 
 func (s *Server) deletePerson(w http.ResponseWriter, r *http.Request) {
@@ -496,32 +514,32 @@ func (s *Server) deletePerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.DeletePerson(id); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, "/", "Person gelöscht")
+	redirect(w, r, "/", requestLang(r).T("web.flash.person_deleted"))
 }
 
-// --- Rechner -----------------------------------------------------------------------
+// --- Computers --------------------------------------------------------------------
 
 type deviceView struct {
 	store.Device
 	Online    bool
-	PartState string // ok | repariert | Fehler | unbekannt
+	PartState string // summary of all parts: ok | repaired | error | unknown
 	Uninstall bool
 }
 
 func (s *Server) deviceView(d store.Device, now time.Time) deviceView {
-	v := deviceView{Device: d, Online: !d.LastSeen.IsZero() && now.Sub(d.LastSeen) <= onlineWithin, PartState: "unbekannt"}
+	v := deviceView{Device: d, Online: !d.LastSeen.IsZero() && now.Sub(d.LastSeen) <= onlineWithin, PartState: "unknown"}
 	if len(d.Parts) > 0 {
-		v.PartState = "ok"
+		v.PartState = protocol.PartOK
 		for _, p := range d.Parts {
 			switch p.State {
 			case protocol.PartError:
-				v.PartState = "Fehler"
+				v.PartState = protocol.PartError
 			case protocol.PartRepaired:
-				if v.PartState == "ok" {
-					v.PartState = "repariert"
+				if v.PartState == protocol.PartOK {
+					v.PartState = protocol.PartRepaired
 				}
 			}
 		}
@@ -535,7 +553,7 @@ func (s *Server) deviceView(d store.Device, now time.Time) deviceView {
 func (s *Server) devicesPage(w http.ResponseWriter, r *http.Request) {
 	list, err := s.Store.ListDevices()
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	now := s.now()
@@ -575,13 +593,14 @@ func (s *Server) devicePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	s.render(w, r, "device", data)
 }
 
 func (s *Server) saveDevice(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
 	id, ok := pathID(r)
 	if !ok {
 		http.NotFound(w, r)
@@ -592,47 +611,47 @@ func (s *Server) saveDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.SetAutoUpdates(id, r.FormValue("auto_updates") == "on"); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	accounts, err := s.Store.Accounts(id)
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	for _, a := range accounts {
 		v, present := r.Form["account_"+strconv.Itoa(a.UID)]
 		if !present || len(v) == 0 || v[0] == "" {
-			continue // keine Entscheidung
+			continue // no decision
 		}
 		var pid *int64
 		if v[0] == "new" {
-			// Person aus dem Konto anlegen: Name aus dem Benutzernamen,
-			// später auf der Personen-Seite änderbar.
+			// Create a person from the account: the name comes from the user
+			// name and can be changed on the person page later.
 			id, err := s.Store.CreatePerson(personName(a.Username))
 			if err != nil {
-				s.fail(w, err)
+				s.fail(w, r, err)
 				return
 			}
 			pid = &id
 		} else if v[0] != "none" {
 			n, err := strconv.ParseInt(v[0], 10, 64)
 			if err != nil {
-				http.Error(w, "ungültige Person", http.StatusBadRequest)
+				http.Error(w, l.T("web.err.person"), http.StatusBadRequest)
 				return
 			}
 			pid = &n
 		}
 		if err := s.Store.AssignAccount(id, a.UID, pid); err != nil {
-			s.fail(w, err)
+			s.fail(w, r, err)
 			return
 		}
 	}
-	redirect(w, r, fmt.Sprintf("/devices/%d", id), "Gespeichert")
+	redirect(w, r, fmt.Sprintf("/devices/%d", id), l.T("web.flash.saved"))
 }
 
-// uninstallDevice schickt dem Agenten beim nächsten Abgleich den Befehl
-// „uninstall“. Er nimmt alle Änderungen zurück und entfernt sich selbst.
+// uninstallDevice sends the agent the "uninstall" command on its next
+// sync. It reverts all of its changes and removes itself.
 func (s *Server) uninstallDevice(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
@@ -640,10 +659,10 @@ func (s *Server) uninstallDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.SetSetting(api.UninstallSetting(id), "1"); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, fmt.Sprintf("/devices/%d", id), "Der Agent entfernt sich beim nächsten Abgleich (innerhalb einer Minute).")
+	redirect(w, r, fmt.Sprintf("/devices/%d", id), requestLang(r).T("web.flash.uninstall"))
 }
 
 func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
@@ -653,29 +672,30 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.DeleteDevice(id); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, "/devices", "Rechner gelöscht")
+	redirect(w, r, "/devices", requestLang(r).T("web.flash.device_deleted"))
 }
 
-// --- Anfragen -----------------------------------------------------------------------
+// --- Requests ---------------------------------------------------------------------
 
 func (s *Server) requestsPage(w http.ResponseWriter, r *http.Request) {
 	open, err := s.requestViews(true, 50)
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	done, err := s.requestViews(false, 100)
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	s.render(w, r, "requests", struct{ Open, Done []requestView }{open, done})
 }
 
 func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
 	id, ok := pathID(r)
 	if !ok {
 		http.NotFound(w, r)
@@ -688,37 +708,39 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := s.Store.GetPerson(q.PersonID)
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	d := r.FormValue("d")
 	minutes, err := strconv.Atoi(d)
 	approve := err == nil && minutes > 0 && minutes <= 600
 	if !approve && d != "no" {
-		http.Error(w, "ungültige Auswahl", http.StatusBadRequest)
+		http.Error(w, l.T("web.err.choice"), http.StatusBadRequest)
 		return
 	}
 	now := s.now()
 	if _, err := s.Store.DecideRequest(id, approve, minutes, by(r), budget.DayStart(now, p.ResetHHMM), now); errors.Is(err, store.ErrNotFound) {
-		s.back(w, r, "Die Anfrage war schon entschieden.")
+		s.back(w, r, l.T("web.flash.already_decided"))
 		return
 	} else if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	msg := "Anfrage von " + p.Name + " abgelehnt"
+	msg := l.T("web.flash.denied", p.Name)
 	if approve {
-		msg = fmt.Sprintf("+%d min für %s genehmigt", minutes, p.Name)
+		msg = l.T("web.flash.approved", minutes, p.Name)
 	}
 	s.back(w, r, msg)
 }
 
-// --- Einstellungen ---------------------------------------------------------------------
+// --- Settings ---------------------------------------------------------------------
 
 type settingsData struct {
 	Admins                        []store.Admin
 	NtfyURL, NtfyTopic, NtfyToken string
 	PublicURL                     string
+	Language                      i18n.Lang // server language for push notifications
+	Languages                     []i18n.Lang
 	Rules                         []store.AppRule
 	DefaultRules                  []protocol.AppRule
 	SSHKey                        string
@@ -729,13 +751,14 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	var d settingsData
 	var err error
 	if d.Admins, err = s.Store.ListAdmins(); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	get := func(k string) string { v, _ := s.Store.Setting(k); return v }
 	d.NtfyURL, d.NtfyTopic, d.NtfyToken, d.PublicURL = get(notify.SettingNtfyURL), get(notify.SettingNtfyTopic), get(notify.SettingNtfyToken), get(notify.SettingPublicURL)
+	d.Language, d.Languages = s.Store.Language(), i18n.All
 	if d.Rules, err = s.Store.ListAppRules(); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	all, _ := api.AppRules(s.Store)
@@ -750,45 +773,54 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	for _, k := range []string{notify.SettingNtfyURL, notify.SettingNtfyTopic, notify.SettingNtfyToken, notify.SettingPublicURL} {
 		if err := s.Store.SetSetting(k, strings.TrimSpace(r.FormValue(k))); err != nil {
-			s.fail(w, err)
+			s.fail(w, r, err)
 			return
 		}
 	}
-	redirect(w, r, "/settings", "Gespeichert")
+	if l := i18n.Lang(r.FormValue(store.SettingLanguage)); i18n.Valid(l) {
+		if err := s.Store.SetSetting(store.SettingLanguage, string(l)); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	redirect(w, r, "/settings", requestLang(r).T("web.flash.saved"))
 }
 
 func (s *Server) addAdmin(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
 	name, pw := strings.TrimSpace(r.FormValue("name")), r.FormValue("password")
 	if name == "" || len(pw) < 8 {
-		redirect(w, r, "/settings", "Name und ein Passwort mit mindestens 8 Zeichen angeben.")
+		redirect(w, r, "/settings", l.T("web.flash.admin_invalid"))
 		return
 	}
 	hash, err := HashPassword(pw)
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	if _, err := s.Store.CreateAdmin(name, hash); err != nil {
-		redirect(w, r, "/settings", "Diesen Namen gibt es schon.")
+		redirect(w, r, "/settings", l.T("web.flash.admin_exists"))
 		return
 	}
-	redirect(w, r, "/settings", name+" angelegt")
+	redirect(w, r, "/settings", l.T("web.flash.created", name))
 }
 
 func (s *Server) deleteAdmin(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
 	id, ok := pathID(r)
 	if se, _ := SessionFrom(r); !ok || se.AdminID == id {
-		redirect(w, r, "/settings", "Das eigene Login lässt sich nicht löschen.")
+		redirect(w, r, "/settings", l.T("web.flash.self_delete"))
 		return
 	}
 	if err := s.Store.DeleteAdmin(id); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, "/settings", "Login gelöscht")
+	redirect(w, r, "/settings", l.T("web.flash.login_deleted"))
 }
 
 func (s *Server) addRule(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
 	rule := protocol.AppRule{
 		Key:          strings.TrimSpace(r.FormValue("key")),
 		Name:         strings.TrimSpace(r.FormValue("name")),
@@ -796,18 +828,18 @@ func (s *Server) addRule(w http.ResponseWriter, r *http.Request) {
 		CmdlineRegex: strings.TrimSpace(r.FormValue("cmdline_regex")),
 	}
 	if rule.Key == "" || rule.Name == "" || rule.CmdlineRegex == "" {
-		redirect(w, r, "/settings", "Schlüssel, Name und Muster sind nötig.")
+		redirect(w, r, "/settings", l.T("web.flash.rule_missing"))
 		return
 	}
 	if err := validRegex(rule.CmdlineRegex); err != nil {
-		redirect(w, r, "/settings", "Muster ungültig: "+err.Error())
+		redirect(w, r, "/settings", l.T("web.flash.rule_invalid", err.Error()))
 		return
 	}
 	if _, err := s.Store.AddAppRule(rule); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, "/settings", "Regel angelegt")
+	redirect(w, r, "/settings", l.T("web.flash.rule_created"))
 }
 
 func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {
@@ -817,58 +849,60 @@ func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.DeleteAppRule(id); err != nil {
-		s.fail(w, err)
+		s.fail(w, r, err)
 		return
 	}
-	redirect(w, r, "/settings", "Regel gelöscht")
+	redirect(w, r, "/settings", requestLang(r).T("web.flash.rule_deleted"))
 }
 
-// --- Ereignisse ------------------------------------------------------------------------
+// --- Events -----------------------------------------------------------------------
 
-func eventText(e store.Event) string {
+// eventText renders an agent event in language l. Events arrive as a kind
+// plus data (protocol.Event), so they can be shown in any language; free
+// text such as "detail" comes from the agent and is shown as is.
+func eventText(l i18n.Lang, e store.Event) string {
 	d := e.Data
 	switch e.Kind {
 	case protocol.EventNetDown:
-		return "Netzwerk weg"
+		return l.T("web.event.net_down")
 	case protocol.EventNetUp:
 		if s, err := strconv.Atoi(d["duration_s"]); err == nil {
-			return "Netzwerk wieder da nach " + fmtMin((s+59)/60)
+			return l.T("web.event.net_up_after", fmtMin(l, (s+59)/60))
 		}
-		return "Netzwerk wieder da"
+		return l.T("web.event.net_up")
 	case protocol.EventLocked:
-		return "Sitzung gesperrt (" + lockReason(d["reason"]) + ")"
+		return l.T("web.event.locked", lockReason(l, d["reason"]))
 	case protocol.EventTerminated:
-		return "Sitzung beendet"
+		return l.T("web.event.terminated")
 	case protocol.EventRepaired:
-		return "repariert: " + partName(d["part"])
+		return l.T("web.event.repaired", partName(l, d["part"]))
 	case protocol.EventReconcileError:
-		return "Fehler bei " + partName(d["part"]) + ": " + d["detail"]
+		return l.T("web.event.reconcile_error", partName(l, d["part"]), d["detail"])
 	case protocol.EventClockSkew:
 		if s, err := strconv.Atoi(d["skew_s"]); err == nil {
-			return fmt.Sprintf("Uhr weicht um %s ab", fmtMin(s/60))
+			return l.T("web.event.clock_skew_by", fmtMin(l, s/60))
 		}
-		return "Uhr weicht ab"
+		return l.T("web.event.clock_skew")
 	case protocol.EventAgentError:
-		return "Agent-Fehler: " + d["detail"]
+		return l.T("web.event.agent_error", d["detail"])
 	}
 	return e.Kind
 }
 
-func partName(p string) string {
-	if l, ok := partLabels[p]; ok {
-		return l
+// partName is the display name of a desired-state part; unknown parts
+// (from a newer agent) show their code.
+func partName(l i18n.Lang, p string) string {
+	key := "web.part." + p
+	if t := l.T(key); t != key {
+		return t
 	}
 	return p
 }
 
-func lockReason(r string) string {
-	switch r {
-	case "locked_manual":
-		return "von Hand"
-	case "locked_network":
-		return "kein Netzwerk"
-	case "locked_budget":
-		return "Zeit aufgebraucht"
+func lockReason(l i18n.Lang, r string) string {
+	key := "web.lockreason." + r
+	if t := l.T(key); t != key {
+		return t
 	}
 	return r
 }

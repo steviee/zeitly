@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,17 +12,20 @@
 <header>
   <a class="brand" href="/">zeitly</a>
   <nav>
-    <a href="/" {{if eq .Nav "overview"}}class="on"{{end}}>Übersicht</a>
-    <a href="/requests" {{if eq .Nav "requests"}}class="on"{{end}}>Anfragen</a>
-    <a href="/devices" {{if or (eq .Nav "devices") (eq .Nav "device")}}class="on"{{end}}>Rechner</a>
-    <a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>Einstellungen</a>
+    <a href="/" {{if eq .Nav "overview"}}class="on"{{end}}>{{t "web.nav.overview"}}</a>
+    <a href="/requests" {{if eq .Nav "requests"}}class="on"{{end}}>{{t "web.nav.requests"}}</a>
+    <a href="/devices" {{if or (eq .Nav "devices") (eq .Nav "device")}}class="on"{{end}}>{{t "web.nav.devices"}}</a>
+    <a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>{{t "web.nav.settings"}}</a>
   </nav>
-  <form method="post" action="/logout" class="logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Abmelden</button></form>
+  <form method="post" action="/logout" class="logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">{{t "web.logout"}}</button></form>
 </header>
 {{end}}
 <main id="content">
 {{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
 {{template "content" .}}
 </main>
+<footer>
+  <nav class="lang" aria-label="{{t "web.lang.label"}}">{{range $i, $l := .Langs}}{{if $i}} | {{end}}<a href="/lang/{{$l}}?back={{$.Path}}" lang="{{$l}}" hreflang="{{$l}}"{{if eq $l $.Lang}} class="on" aria-current="true"{{end}}>{{$l.Name}}</a>{{end}}</nav>
+</footer>
 </body>
 </html>

@@ -59,13 +59,13 @@ func (c *client) get(path string) (*http.Response, string) {
 
 var csrfRe = regexp.MustCompile(`name="csrf" value="([0-9a-f]+)"`)
 
-// csrf holt das Token aus einer Seite.
+// csrf fetches the token from a page.
 func (c *client) csrf(path string) string {
 	c.t.Helper()
 	_, body := c.get(path)
 	m := csrfRe.FindStringSubmatch(body)
 	if m == nil {
-		c.t.Fatalf("kein csrf auf %s", path)
+		c.t.Fatalf("no csrf on %s", path)
 	}
 	return m[1]
 }
@@ -89,7 +89,7 @@ func (c *client) post(path string, form url.Values) (*http.Response, string) {
 	return resp, b.String()
 }
 
-// loggedIn richtet einen Admin ein und meldet ihn an.
+// loggedIn sets up an admin and logs them in.
 func loggedIn(t *testing.T) *client {
 	c := newClient(t)
 	resp, _ := c.post("/setup", url.Values{"csrf": {c.csrf("/setup")}, "name": {"mama"}, "password": {"geheim123"}, "password2": {"geheim123"}})
@@ -113,24 +113,24 @@ func TestSetupFlow(t *testing.T) {
 	c := newClient(t)
 	resp, _ := c.get("/")
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup" {
-		t.Fatalf("ohne Admin: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+		t.Fatalf("without admin: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if resp, _ := c.post("/setup", url.Values{"name": {"mama"}, "password": {"geheim123"}, "password2": {"geheim123"}}); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("setup ohne csrf: %d", resp.StatusCode)
+		t.Fatalf("setup without csrf: %d", resp.StatusCode)
 	}
 	resp, body := c.post("/setup", url.Values{"csrf": {c.csrf("/setup")}, "name": {"mama"}, "password": {"kurz"}, "password2": {"kurz"}})
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "mindestens 8 Zeichen") {
-		t.Fatalf("kurzes Passwort: %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "at least 8 characters") {
+		t.Fatalf("short password: %d", resp.StatusCode)
 	}
 	resp, _ = c.post("/setup", url.Values{"csrf": {c.csrf("/setup")}, "name": {"mama"}, "password": {"geheim123"}, "password2": {"geheim123"}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("setup: %d", resp.StatusCode)
 	}
 	if resp, _ := c.get("/setup"); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("setup nach Einrichtung: %d", resp.StatusCode)
+		t.Fatalf("setup after setup: %d", resp.StatusCode)
 	}
 	if resp, _ := c.get("/"); resp.StatusCode != http.StatusOK {
-		t.Fatalf("nach Setup angemeldet: %d", resp.StatusCode)
+		t.Fatalf("logged in after setup: %d", resp.StatusCode)
 	}
 }
 
@@ -142,15 +142,15 @@ func TestLogin(t *testing.T) {
 
 	resp, _ := other.get("/devices")
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login" {
-		t.Fatalf("ohne Cookie: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+		t.Fatalf("without cookie: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	resp, body := other.post("/login", url.Values{"csrf": {other.csrf("/login")}, "name": {"mama"}, "password": {"falsch"}})
-	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "Anmeldung fehlgeschlagen") {
-		t.Fatalf("falsches Passwort: %d", resp.StatusCode)
+	resp, body := other.post("/login", url.Values{"csrf": {other.csrf("/login")}, "name": {"mama"}, "password": {"wrong"}})
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "Login failed") {
+		t.Fatalf("wrong password: %d", resp.StatusCode)
 	}
-	resp, _ = other.post("/login", url.Values{"csrf": {other.csrf("/login")}, "name": {"niemand"}, "password": {"geheim123"}})
+	resp, _ = other.post("/login", url.Values{"csrf": {other.csrf("/login")}, "name": {"nobody"}, "password": {"geheim123"}})
 	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("unbekannter Name: %d", resp.StatusCode)
+		t.Fatalf("unknown name: %d", resp.StatusCode)
 	}
 	resp, _ = other.post("/login", url.Values{"csrf": {other.csrf("/login")}, "name": {"mama"}, "password": {"geheim123"}})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -166,25 +166,25 @@ func TestLogin(t *testing.T) {
 		t.Fatalf("cookie: %s", cookie)
 	}
 	if resp, _ := other.get("/devices"); resp.StatusCode != http.StatusOK {
-		t.Fatalf("nach Login: %d", resp.StatusCode)
+		t.Fatalf("after login: %d", resp.StatusCode)
 	}
-	// Abmelden beendet die Sitzung.
+	// Logging out ends the session.
 	other.post("/logout", url.Values{"csrf": {other.csrf("/devices")}})
 	if resp, _ := other.get("/devices"); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("nach Logout: %d", resp.StatusCode)
+		t.Fatalf("after logout: %d", resp.StatusCode)
 	}
 }
 
 func TestPostWithoutCSRF(t *testing.T) {
 	c := loggedIn(t)
 	if resp, _ := c.post("/persons", url.Values{"name": {"Ben"}}); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("ohne csrf: %d", resp.StatusCode)
+		t.Fatalf("without csrf: %d", resp.StatusCode)
 	}
 	if resp, _ := c.post("/persons", url.Values{"name": {"Ben"}, "csrf": {"0123"}}); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("falsches csrf: %d", resp.StatusCode)
+		t.Fatalf("wrong csrf: %d", resp.StatusCode)
 	}
 	if list, _ := c.st.ListPersons(); len(list) != 0 {
-		t.Fatal("Person trotz fehlendem csrf angelegt")
+		t.Fatal("person created despite missing csrf")
 	}
 }
 
@@ -192,7 +192,7 @@ func regexpFind(t *testing.T, s, re string) string {
 	t.Helper()
 	m := regexp.MustCompile(re).FindStringSubmatch(s)
 	if m == nil {
-		t.Fatalf("%s nicht gefunden", re)
+		t.Fatalf("%s not found", re)
 	}
 	return m[1]
 }

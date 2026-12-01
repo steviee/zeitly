@@ -1,14 +1,14 @@
 {{define "content"}}{{with .Data}}
-<h1>Rechner</h1>
-{{if .CanAdd}}<p><a class="button" href="/devices/new">Rechner hinzufügen</a></p>{{end}}
+<h1>{{t "web.devices.title"}}</h1>
+{{if .CanAdd}}<p><a class="button" href="/devices/new">{{t "web.devices.add"}}</a></p>{{end}}
 {{range .Devices}}
 <div class="card">
   <div class="row"><h3><a href="/devices/{{.ID}}">{{.Hostname}}</a></h3>
-  <span class="badge {{if .Online}}ok{{else}}off{{end}}">{{if .Online}}online{{else}}offline{{end}}</span></div>
-  <p class="muted">Agent {{if .AgentVersion}}{{.AgentVersion}}{{else}}–{{end}} · zuletzt gesehen {{datetime .LastSeen}} · Sollzustand: {{.PartState}}{{if .Uninstall}} · wird entfernt{{end}}</p>
+  <span class="badge {{if .Online}}ok{{else}}off{{end}}">{{if .Online}}{{t "web.online"}}{{else}}{{t "web.offline"}}{{end}}</span></div>
+  <p class="muted">{{t "web.agent" (or .AgentVersion "–")}} · {{t "web.last_seen" (datetime .LastSeen)}} · {{t "web.devices.desired_state" (partState .PartState)}}{{if .Uninstall}} · {{t "web.devices.removing"}}{{end}}</p>
 </div>
 {{else}}
-<p>Noch keine Rechner.</p>
+<p>{{t "web.devices.none"}}</p>
 {{end}}
-<p class="hint">Ohne BIOS-Passwort und gesperrte Bootreihenfolge lässt sich zeitly per USB-Stick umgehen.</p>
+<p class="hint">{{t "web.usb_hint"}}</p>
 {{end}}{{end}}
