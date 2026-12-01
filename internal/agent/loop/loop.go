@@ -1,7 +1,7 @@
-// Package loop ist die Hauptschleife des Agenten. Einmal pro Minute misst
-// sie, wertet Netz und Budget aus, setzt durch, gleicht mit dem Server ab
-// und speichert den Zustand. Alle Systemzugriffe laufen über Interfaces,
-// damit sich die Schleife mit Fakes und injizierter Zeit testen lässt.
+// Package loop is the agent's main loop. Once a minute it measures,
+// evaluates network and budget, enforces, syncs with the server and saves
+// the state. All system access goes through interfaces so the loop can be
+// tested with fakes and injected time.
 package loop
 
 import (
@@ -15,18 +15,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/steviee/zeitly/internal/agent/locale"
 	"github.com/steviee/zeitly/internal/agent/reconcile"
 	"github.com/steviee/zeitly/internal/agent/state"
 	"github.com/steviee/zeitly/internal/agent/statusdialog"
 	"github.com/steviee/zeitly/internal/agent/sys"
 	"github.com/steviee/zeitly/internal/budget"
 	"github.com/steviee/zeitly/internal/enforce"
+	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/netwatch"
 	"github.com/steviee/zeitly/internal/protocol"
 	"github.com/steviee/zeitly/internal/usage"
 )
 
-// Zeiten der Schleife (Spec, Global Constraints).
+// Loop timings (spec, global constraints).
 const (
 	ReconcileEvery = 5 * time.Minute
 	ClockSkewLimit = 5 * time.Minute
@@ -35,50 +37,54 @@ const (
 	UpdateRetry    = 10 * time.Minute
 )
 
-// Client ist die Verbindung zum Server.
+// Client is the connection to the server.
 type Client interface {
 	Sync(ctx context.Context, r protocol.SyncRequest) (protocol.SyncResponse, error)
 	Request(ctx context.Context, r protocol.TimeRequest) error
 	FetchBinary(ctx context.Context, version, sha256, dst string) error
 }
 
-// Fehlertexte für Anfragen (siehe statusdialog.RequestErrorText).
+// Error codes for requests. They travel over the local socket and are
+// turned into sentences for children by statusdialog.RequestErrorText.
 var (
 	ErrOffline     = errors.New("offline")
-	ErrLocked      = errors.New("gesperrt")
-	ErrAlreadyOpen = errors.New("bereits offen")
-	ErrNotManaged  = errors.New("nicht verwaltet")
-	ErrBadMinutes  = errors.New("ungültige minuten")
+	ErrLocked      = errors.New("locked")
+	ErrAlreadyOpen = errors.New("already open")
+	ErrNotManaged  = errors.New("not managed")
+	ErrBadMinutes  = errors.New("invalid minutes")
 )
 
-// Loop verdrahtet alle Teile des Agenten.
+// Loop wires all parts of the agent together.
 type Loop struct {
 	Sessions   sys.Sessions
 	Link       sys.Link
 	Runner     sys.UserRunner
-	Client     Client // nil: kein Server konfiguriert
+	Client     Client // nil: no server configured
 	Env        reconcile.Env
 	State      *state.State
-	Dir        string // Zustandsverzeichnis; leer: nicht speichern
+	Dir        string // state directory; empty: do not save
 	CgroupRoot string // /sys/fs/cgroup
-	NameRoot   string // Wurzel für .desktop-, Steam- und /proc-Dateien, "/"
+	NameRoot   string // root for .desktop, Steam and /proc files, "/"
+	// LocaleRoot is the root for AccountsService and locale.conf, which pick
+	// each account's language ("/" in production). Empty: always English.
+	LocaleRoot string
 	Passwd     func() ([]PasswdEntry, error)
 	Version    string
 	Hostname   string
-	BinaryPath string       // Ziel des Selbst-Updates
-	Exit       func()       // nach dem Selbst-Update: Prozess beenden
-	Uninstall  func()       // nach dem Entfernen aller Teile: Dateien löschen, Dienst stoppen
+	BinaryPath string       // target of the self-update
+	Exit       func()       // after the self-update: end the process
+	Uninstall  func()       // after removing all parts: delete files, stop the service
 	Async      func(func()) // nil: go f()
 
 	mu            sync.Mutex
 	syncMu        sync.Mutex
-	indicatorSeen map[string]bool // Sitzungen, für die die Anzeige gestartet wurde
-	indicatorErr  map[int]string  // letzter Fehler je Konto ("" = ok)
+	indicatorSeen map[string]bool // sessions the indicator was started for
+	indicatorErr  map[int]string  // last error per account ("" = ok)
 	enf           *enforce.Enforcer
 	namer         *usage.Namer
 	started       bool
-	seen          map[string]bool // Sitzungen, die schon die Login-Info bekommen haben
-	online        bool            // letzter Abgleich erfolgreich
+	seen          map[string]bool // sessions that already got the login info
+	online        bool            // last sync succeeded
 	linkUp        bool
 	lastReconcile time.Time
 	parts         []protocol.PartStatus
@@ -125,7 +131,7 @@ func (l *Loop) async(f func()) {
 	go f()
 }
 
-// Tick führt einen Durchlauf aus. Er wird einmal pro Minute aufgerufen.
+// Tick runs one pass. It is called once a minute.
 func (l *Loop) Tick(now time.Time) {
 	l.mu.Lock()
 	l.init()
@@ -157,9 +163,9 @@ func (l *Loop) Tick(now time.Time) {
 	}
 }
 
-// sync schickt req, übernimmt die Antwort und führt Folgen aus
-// (Benachrichtigungen, Deinstallation, Selbst-Update). Abgleiche laufen
-// nacheinander, damit keine ältere Antwort eine neuere überschreibt.
+// sync sends req, applies the answer and carries out its consequences
+// (notifications, uninstall, self-update). Syncs run one after another so
+// that no older answer overwrites a newer one.
 func (l *Loop) sync(now time.Time, req protocol.SyncRequest, nEvents int, upTo int64) {
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
@@ -193,13 +199,13 @@ func (l *Loop) sync(now time.Time, req protocol.SyncRequest, nEvents int, upTo i
 	}
 }
 
-// QuickEvery ist der Abstand der schnellen Abgleiche, solange eine Anfrage
-// offen ist (Spec mehr-zeit 6.6).
+// QuickEvery is the interval of the quick syncs while a request is open
+// (more-time spec 6.6).
 const QuickEvery = 5 * time.Second
 
-// QuickSync gleicht ab, wenn für ein Konto eine Anfrage offen ist. Er
-// schickt keine Minuten und Ereignisse, holt aber Regeln und Entscheidungen.
-// Der Aufrufer ruft ihn alle QuickEvery auf.
+// QuickSync syncs when a request is open for some account. It sends no
+// minutes and events but fetches rules and decisions. The caller calls it
+// every QuickEvery.
 func (l *Loop) QuickSync(now time.Time) {
 	l.mu.Lock()
 	l.init()
@@ -218,7 +224,7 @@ func (l *Loop) QuickSync(now time.Time) {
 	l.sync(now, req, 0, math.MinInt64)
 }
 
-// --- Messung ----------------------------------------------------------------
+// --- Measuring ----------------------------------------------------------------
 
 func (l *Loop) managed(uid int, now time.Time) (protocol.AccountRules, bool) {
 	r, ok := l.State.EffectiveRules(uid, now)
@@ -253,8 +259,8 @@ func (l *Loop) listSessions(now time.Time) []enforce.Session {
 	return sessions
 }
 
-// measure zählt die Minute für jedes verwaltete Konto mit aktiver, nicht
-// untätiger Sitzung.
+// measure counts the minute for every managed account with an active,
+// non-idle session.
 func (l *Loop) measure(now time.Time, sessions []enforce.Session) {
 	counted := map[int]bool{}
 	var homes map[int]string
@@ -281,14 +287,14 @@ func (l *Loop) measure(now time.Time, sessions []enforce.Session) {
 	}
 }
 
-// --- Netz -------------------------------------------------------------------
+// --- Network -------------------------------------------------------------------
 
-// updateNet führt den gemeinsamen Beginn des Verbindungsverlusts. Gnadenfrist
-// und Countdown gelten pro Person und werden in tracker abgeleitet.
+// updateNet tracks the shared start of the connection loss. Grace period
+// and countdown are per person and derived in tracker.
 func (l *Loop) updateNet(now time.Time) {
 	up, err := l.Link.Up()
 	if err != nil {
-		up = true // im Zweifel nicht sperren
+		up = true // when in doubt, do not lock
 	}
 	l.linkUp = up
 	n := &l.State.Net
@@ -307,8 +313,8 @@ func (l *Loop) updateNet(now time.Time) {
 		l.State.AddEvent(protocol.EventNetDown, now, nil)
 	}
 	if !up {
-		// Abgelaufen für alle begrenzten Konten: dann gilt die Sperre
-		// auch für den PAM-Check ohne laufenden Agenten sicher.
+		// Expired for all limited accounts: then the lock reliably applies
+		// to the PAM check even without a running agent.
 		all, any := true, false
 		for uid := range l.State.Rules {
 			r, ok := l.managed(uid, now)
@@ -326,14 +332,14 @@ func (l *Loop) updateNet(now time.Time) {
 	}
 }
 
-// tracker liefert die Netz-Zustandsmaschine für eine Person: gemeinsamer
-// Ausfallbeginn, eigene Gnadenfrist und eigener Countdown.
+// tracker returns the network state machine for one person: shared start
+// of the outage, own grace period and own countdown.
 func (l *Loop) tracker(r protocol.AccountRules) *netwatch.Tracker {
 	grace, countdown := state.NetDurations(r)
 	return netwatch.New(grace, countdown, l.State.Net)
 }
 
-// --- Durchsetzung -------------------------------------------------------------
+// --- Enforcement -------------------------------------------------------------
 
 type evaluation struct {
 	rules     protocol.AccountRules
@@ -381,6 +387,7 @@ func (l *Loop) enforce(now time.Time, sessions []enforce.Session) []func() {
 			RequestOpen:    ev.rules.RequestOpen,
 			DayStart:       budget.DayStart(now, ev.rules.ResetHHMM),
 			NextReset:      budget.NextDayStart(now, ev.rules.ResetHHMM),
+			Lang:           l.langOf(uid),
 		}
 		for _, a := range l.enf.Step(in) {
 			later = append(later, l.act(now, a, ev.verdict)...)
@@ -414,29 +421,53 @@ func (l *Loop) act(now time.Time, a enforce.Action, v budget.Verdict) []func() {
 		return []func(){func() {
 			clicked, err := l.Runner.Notify(a.UID, a)
 			if err == nil && clicked {
-				l.requestFlow(a.UID)
+				l.requestFlow(a.UID, a.Lang)
 			}
 		}}
 	}
 	return nil
 }
 
-// requestFlow zeigt den Anfrage-Dialog und schickt die Anfrage.
-func (l *Loop) requestFlow(uid int) {
-	min, reason, ok, err := l.Runner.RequestDialog(uid)
+// requestFlow shows the request dialog and sends the request.
+func (l *Loop) requestFlow(uid int, lang i18n.Lang) {
+	min, reason, ok, err := l.Runner.RequestDialog(uid, lang)
 	if err != nil || !ok {
 		return
 	}
 	if err := l.Request(uid, min, reason); err != nil {
-		_ = l.Runner.Info(uid, "Anfrage nicht gesendet", statusdialog.RequestErrorText(err.Error()))
+		_ = l.Runner.Info(uid, lang, lang.T("agent.request.failed.title"), statusdialog.RequestErrorText(lang, err.Error()))
 		return
 	}
-	_ = l.Runner.Info(uid, "Anfrage gesendet", fmt.Sprintf("Anfrage über %d Minuten ist unterwegs. Du bekommst Bescheid.", min))
+	_ = l.Runner.Info(uid, lang, lang.T("agent.request.sent.title"), lang.T("agent.request.sent.body", min))
 }
 
-// loginInfo zeigt jeder neuen Sitzung eines begrenzten Kontos einmal die
-// Restzeit. Sitzungen, die beim Start des Agenten schon laufen, bekommen
-// keine (sonst nach jedem Update erneut).
+// langOf returns the language of an account, read fresh from
+// AccountsService and locale.conf (see package locale). It needs the user
+// name, which comes from passwd.
+func (l *Loop) langOf(uid int) i18n.Lang {
+	if l.LocaleRoot == "" || l.Passwd == nil {
+		return i18n.Default
+	}
+	entries, err := l.Passwd()
+	if err != nil {
+		return i18n.Default
+	}
+	for _, e := range entries {
+		if e.UID == uid {
+			return locale.ForUser(l.LocaleRoot, e.Username)
+		}
+	}
+	return i18n.Default
+}
+
+// AccountLang returns the language of an account for the status dialog and
+// the indicator (sock.LangProvider).
+func (l *Loop) AccountLang(uid int) i18n.Lang { return l.langOf(uid) }
+
+// loginInfo shows every new session of a limited account the remaining
+// time once. Sessions already running when the agent starts get none
+// (otherwise again after every update). The language is read fresh here, so
+// a change takes effect with the next login.
 func (l *Loop) loginInfo(now time.Time, sessions []enforce.Session) []func() {
 	var later []func()
 	present := map[string]bool{}
@@ -453,8 +484,9 @@ func (l *Loop) loginInfo(now time.Time, sessions []enforce.Session) []func() {
 		if !ok || ev.unlimited || ev.verdict.Locked() {
 			continue
 		}
-		uid, text := s.UID, fmt.Sprintf("Heute noch %s Bildschirmzeit", minutes(ev.remaining))
-		later = append(later, func() { _ = l.Runner.Info(uid, text, "") })
+		uid, lang := s.UID, l.langOf(s.UID)
+		text := lang.T("agent.login.remaining", lang.N("agent.minutes", ev.remaining))
+		later = append(later, func() { _ = l.Runner.Info(uid, lang, text, "") })
 	}
 	for id := range l.seen {
 		if !present[id] {
@@ -464,15 +496,8 @@ func (l *Loop) loginInfo(now time.Time, sessions []enforce.Session) []func() {
 	return later
 }
 
-func minutes(n int) string {
-	if n == 1 {
-		return "1 Minute"
-	}
-	return fmt.Sprintf("%d Minuten", n)
-}
-
-// indicators hält die Statusanzeige in den Sitzungen verwalteter Konten am
-// Laufen: sofort bei einer neuen Sitzung und sonst alle ReconcileEvery.
+// indicators keeps the status indicator running in the sessions of managed
+// accounts: right away for a new session and otherwise every ReconcileEvery.
 func (l *Loop) indicators(now time.Time, sessions []enforce.Session, due bool) []func() {
 	if l.BinaryPath == "" {
 		return nil
@@ -509,7 +534,7 @@ func (l *Loop) indicators(now time.Time, sessions []enforce.Session, due bool) [
 				msg = err.Error()
 			}
 			if msg != "" && l.indicatorErr[uid] != msg {
-				l.State.AddEvent(protocol.EventAgentError, time.Now(), map[string]string{"detail": fmt.Sprintf("statusanzeige uid %d: %s", uid, msg)})
+				l.State.AddEvent(protocol.EventAgentError, time.Now(), map[string]string{"detail": fmt.Sprintf("status indicator uid %d: %s", uid, msg)})
 			}
 			l.indicatorErr[uid] = msg
 		})
@@ -517,7 +542,7 @@ func (l *Loop) indicators(now time.Time, sessions []enforce.Session, due bool) [
 	return later
 }
 
-// indicatorStatus fasst den Zustand der Statusanzeige als Teil zusammen.
+// indicatorStatus sums up the state of the status indicator as a part.
 func (l *Loop) indicatorStatus() []protocol.PartStatus {
 	if len(l.indicatorErr) == 0 {
 		return nil
@@ -531,7 +556,7 @@ func (l *Loop) indicatorStatus() []protocol.PartStatus {
 	return []protocol.PartStatus{st}
 }
 
-// --- Sollzustand ---------------------------------------------------------------
+// --- Desired state ---------------------------------------------------------------
 
 func (l *Loop) desired() protocol.DesiredState {
 	if l.State.Desired != nil {
@@ -565,7 +590,7 @@ func (l *Loop) reconcile(now time.Time) {
 	}
 }
 
-// --- Abgleich -------------------------------------------------------------------
+// --- Sync -------------------------------------------------------------------
 
 func (l *Loop) syncRequest(now time.Time) (protocol.SyncRequest, int, int64, bool) {
 	if l.Client == nil {
@@ -631,17 +656,17 @@ func (l *Loop) applySync(now time.Time, resp protocol.SyncResponse, nEvents int,
 
 	var later []func()
 	for _, u := range resp.RequestUpdates {
-		uid := u.UID
+		uid, lang := u.UID, l.langOf(u.UID)
 		var text string
 		switch u.Status {
 		case protocol.RequestApproved:
-			text = fmt.Sprintf("+%d Minuten genehmigt", u.Minutes)
+			text = lang.N("agent.request.approved", u.Minutes)
 		case protocol.RequestDenied:
-			text = "Anfrage abgelehnt"
+			text = lang.T("agent.request.denied")
 		default:
 			continue
 		}
-		later = append(later, func() { _ = l.Runner.Info(uid, text, "") })
+		later = append(later, func() { _ = l.Runner.Info(uid, lang, text, "") })
 	}
 
 	for _, c := range resp.Commands {
@@ -656,7 +681,7 @@ func sameDesired(a, b protocol.DesiredState) bool {
 	return fmt.Sprintf("%+v", a) == fmt.Sprintf("%+v", b)
 }
 
-// removeAll nimmt alle Teile des Sollzustands zurück (Deinstallation).
+// removeAll takes back all parts of the desired state (uninstall).
 func (l *Loop) removeAll() {
 	if l.Env.Exec != nil {
 		names := append([]string(nil), l.State.AppliedParts...)
@@ -689,10 +714,10 @@ func (l *Loop) pendingUpdate(now time.Time) *update {
 		if now.Sub(time.Unix(t, 0)) < UpdateRetry {
 			return nil
 		}
-		// Schon einmal installiert und trotzdem noch die alte Version:
-		// die Binary meldet eine andere Version als ihr Dateiname.
+		// Installed once already and still the old version: the binary
+		// reports a different version than its file name.
 		l.State.AddEvent(protocol.EventAgentError, now, map[string]string{
-			"detail": fmt.Sprintf("update auf %s: laufende version ist %s", d.AgentVersion, l.Version),
+			"detail": fmt.Sprintf("update to %s: running version is %s", d.AgentVersion, l.Version),
 		})
 	}
 	for v := range l.State.UpdateTried {
@@ -713,7 +738,7 @@ func (l *Loop) selfUpdate(u update) {
 		l.mu.Unlock()
 		return
 	}
-	log.Printf("zeitly: auf Version %s aktualisiert, starte neu", u.version)
+	log.Printf("zeitly: updated to version %s, restarting", u.version)
 	if l.Exit != nil {
 		l.Exit()
 	}
@@ -724,11 +749,11 @@ func (l *Loop) save() {
 		return
 	}
 	if err := l.State.Save(l.Dir); err != nil {
-		log.Printf("zeitly: zustand speichern: %v", err)
+		log.Printf("zeitly: saving state: %v", err)
 	}
 }
 
-// Uninstalled meldet, ob ein Uninstall-Befehl ausgeführt wurde.
+// Uninstalled reports whether an uninstall command was carried out.
 func (l *Loop) Uninstalled() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()

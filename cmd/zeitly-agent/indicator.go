@@ -4,38 +4,51 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/steviee/zeitly/internal/agent/indicator"
 	"github.com/steviee/zeitly/internal/agent/sock"
 	"github.com/steviee/zeitly/internal/agent/statusdialog"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
-// Wie oft die Anzeige den Agenten fragt, und wann sie aufgibt, wenn er
-// nicht antwortet (z. B. nach der Deinstallation).
+// How often the indicator asks the agent, and when it gives up if the agent
+// does not answer (for example after an uninstall).
 const (
 	indicatorEvery   = 20 * time.Second
 	indicatorGiveUp  = 10 * time.Minute
 	indicatorRefresh = 30 * time.Second
 )
 
-// runIndicator ist die Statusanzeige in der Sitzung eines Kontos. Der
-// Agent startet sie als systemd-Nutzerdienst; für nicht verwaltete Konten
-// beendet sie sich sofort (Spec mehr-zeit E6).
+// runIndicator is the status indicator in an account's session. The agent
+// starts it as a systemd user service; for unmanaged accounts it exits
+// right away (more-time spec E6). Its language follows the agent's status
+// answer, so a language change shows up within one poll.
 func runIndicator() {
 	status := func() (sock.Response, error) {
 		var r sock.Response
 		err := sock.CallTimeoutPath(sock.DefaultPath, 5*time.Second, sock.Request{Op: "status"}, &r)
 		return r, err
 	}
+	var (
+		mu   sync.Mutex
+		lang = i18n.FromEnv()
+	)
 	r, err := status()
 	if err == nil && !r.Managed {
 		return
 	}
+	if err == nil {
+		lang = statusdialog.LangOf(r, lang)
+	}
 	poke := make(chan struct{}, 1)
-	ind, err := indicator.New(func() {
-		statusdialog.Ask(dialogDeps())
+	ind, err := indicator.New(lang, func() {
+		mu.Lock()
+		l := lang
+		mu.Unlock()
+		statusdialog.Ask(dialogDeps(), l)
 		select {
 		case poke <- struct{}{}:
 		default:
@@ -55,15 +68,21 @@ func runIndicator() {
 	var lastReg time.Time
 	for {
 		r, err := status()
+		mu.Lock()
 		if err == nil {
 			lastOK = time.Now()
 			if !r.Managed {
+				mu.Unlock()
 				return
 			}
+			lang = statusdialog.LangOf(r, lang)
 		} else if time.Since(lastOK) > indicatorGiveUp {
+			mu.Unlock()
 			return
 		}
-		ind.Show(indicator.ViewFor(r, err))
+		l := lang
+		mu.Unlock()
+		ind.Show(indicator.ViewFor(l, r, err))
 		if time.Since(lastReg) > indicatorRefresh {
 			if ind.Register() == nil {
 				lastReg = time.Now()

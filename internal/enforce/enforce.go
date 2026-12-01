@@ -1,31 +1,31 @@
-// Package enforce ist die Zustandsmaschine für Warnungen, Sperre und
-// Beenden von Sitzungen (Spec 6.3, 6.4). Rein: sie liefert Aktionen, führt
-// sie aber nicht aus. Ihr Gedächtnis wird persistiert, damit ein Neustart
-// des Agenten keine Warnung doppelt zeigt und keine Sperre aufhebt.
+// Package enforce is the state machine for warnings, locking and
+// terminating sessions (spec 6.3, 6.4). It is pure: it returns actions but
+// does not carry them out. Its memory is persisted so that an agent restart
+// neither repeats a warning nor lifts a lock.
 package enforce
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/steviee/zeitly/internal/budget"
+	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/netwatch"
 )
 
-// TerminateAfter ist die Zeit zwischen Sperren und Beenden einer Sitzung.
+// TerminateAfter is the time between locking and terminating a session.
 const TerminateAfter = 2 * time.Minute
 
-// TerminateAfterRequest gilt statt TerminateAfter, solange eine Anfrage
-// nach mehr Zeit offen ist: Eltern haben so Zeit zu reagieren, bevor die
-// Sitzung (und das laufende Spiel) beendet wird.
+// TerminateAfterRequest replaces TerminateAfter while a request for more
+// time is open, so parents have time to react before the session (and the
+// running game) ends.
 const TerminateAfterRequest = 5 * time.Minute
 
 var (
-	budgetThresholds = []int{1, 5, 10} // aufsteigend
-	netThresholds    = []int{1, 5, 15} // aufsteigend
+	budgetThresholds = []int{1, 5, 10} // ascending
+	netThresholds    = []int{1, 5, 15} // ascending
 )
 
-// Session ist eine logind-Sitzung.
+// Session is a logind session.
 type Session struct {
 	ID     string
 	UID    int
@@ -33,7 +33,7 @@ type Session struct {
 	Idle   bool
 }
 
-// ActionKind ist die Art einer Aktion.
+// ActionKind is the kind of an action.
 type ActionKind int
 
 const (
@@ -54,17 +54,20 @@ func (k ActionKind) String() string {
 	return "unknown"
 }
 
-// Action ist eine auszuführende Aktion. Notify richtet sich an das Konto
-// (SessionID leer), Lock und Terminate an eine Sitzung.
+// Action is an action to carry out. Notify targets the account (empty
+// SessionID), Lock and Terminate target a session. Title and Body are
+// already in Lang, the account's language; the runner uses Lang for its own
+// labels (sender name, request button).
 type Action struct {
 	Kind          ActionKind
 	UID           int
 	SessionID     string
 	Title, Body   string
 	RequestButton bool
+	Lang          i18n.Lang
 }
 
-// Input ist der Stand eines Kontos zu einem Zeitpunkt.
+// Input is the state of an account at one point in time.
 type Input struct {
 	Now            time.Time
 	UID            int
@@ -73,19 +76,20 @@ type Input struct {
 	Unlimited      bool
 	Net            netwatch.Phase
 	NetLeft        time.Duration
-	Sessions       []Session // alle Sitzungen des Rechners; gefiltert wird nach UID
+	Sessions       []Session // all sessions of the machine; filtered by UID here
 	RequestAllowed bool
-	RequestOpen    bool      // eine Anfrage wartet auf die Eltern
-	DayStart       time.Time // Beginn des laufenden zeitly-Tages
-	NextReset      time.Time // Beginn des nächsten Tages, für „Wieder ab …“
+	RequestOpen    bool      // a request is waiting for the parents
+	DayStart       time.Time // start of the current zeitly day
+	NextReset      time.Time // start of the next day, for "Back at …"
+	Lang           i18n.Lang // language of the account's texts
 }
 
-// Memory ist das persistierte Gedächtnis pro Konto.
+// Memory is the persisted memory per account.
 type Memory struct {
 	WarnedAt       map[int]bool     `json:"warned_at"`       // 10, 5, 1
 	NetWarned      map[int]bool     `json:"net_warned"`      // 15, 5, 1
-	LockedAt       int64            `json:"locked_at"`       // 0 = nicht gesperrt
-	LockedSessions map[string]int64 `json:"locked_sessions"` // Sitzung → Zeitpunkt der Sperre
+	LockedAt       int64            `json:"locked_at"`       // 0 = not locked
+	LockedSessions map[string]int64 `json:"locked_sessions"` // session → time of lock
 	DayStart       int64            `json:"day_start"`
 }
 
@@ -101,12 +105,12 @@ func (m *Memory) init() {
 	}
 }
 
-// Enforcer hält das Gedächtnis aller Konten.
+// Enforcer holds the memory of all accounts.
 type Enforcer struct {
 	m map[int]*Memory
 }
 
-// New erzeugt einen Enforcer aus gespeichertem Gedächtnis (darf nil sein).
+// New creates an Enforcer from saved memory (may be nil).
 func New(m map[int]*Memory) *Enforcer {
 	if m == nil {
 		m = map[int]*Memory{}
@@ -117,10 +121,10 @@ func New(m map[int]*Memory) *Enforcer {
 	return &Enforcer{m: m}
 }
 
-// Memory liefert das zu persistierende Gedächtnis.
+// Memory returns the memory to persist.
 func (e *Enforcer) Memory() map[int]*Memory { return e.m }
 
-// Step wertet ein Konto aus und liefert die nötigen Aktionen.
+// Step evaluates one account and returns the actions needed.
 func (e *Enforcer) Step(in Input) []Action {
 	mem := e.m[in.UID]
 	if mem == nil {
@@ -159,12 +163,13 @@ func (e *Enforcer) Step(in Input) []Action {
 	}
 
 	if in.Net == netwatch.Countdown {
-		left := int((in.NetLeft + time.Minute - 1) / time.Minute) // aufrunden
+		left := int((in.NetLeft + time.Minute - 1) / time.Minute) // round up
 		if crossed(netThresholds, left, mem.NetWarned) {
 			acts = append(acts, Action{
 				Kind: Notify, UID: in.UID,
-				Title: "Keine Netzwerkverbindung",
-				Body:  fmt.Sprintf("Sperre in %s.", minutes(left)),
+				Title: in.Lang.T("agent.net.title"),
+				Body:  in.Lang.T("agent.net.countdown", minutes(in.Lang, left)),
+				Lang:  in.Lang,
 			})
 		}
 	}
@@ -173,9 +178,10 @@ func (e *Enforcer) Step(in Input) []Action {
 	if crossed(budgetThresholds, in.RemainingMin, mem.WarnedAt) {
 		acts = append(acts, Action{
 			Kind: Notify, UID: in.UID,
-			Title:         fmt.Sprintf("Noch %s Bildschirmzeit", minutes(in.RemainingMin)),
-			Body:          "Danach wird die Sitzung gesperrt.",
+			Title:         in.Lang.T("agent.warn.title", minutes(in.Lang, in.RemainingMin)),
+			Body:          in.Lang.T("agent.warn.body"),
 			RequestButton: in.RequestAllowed,
+			Lang:          in.Lang,
 		})
 	}
 	return acts
@@ -208,13 +214,13 @@ func (e *Enforcer) locked(in Input, mem *Memory, sessions []Session) []Action {
 	}
 	if newLock {
 		title, body := lockText(in)
-		// Nach Ablauf des Budgets kann noch angefragt werden (nicht bei
-		// manueller oder Netzwerk-Sperre).
+		// After the budget runs out the child can still ask for more time
+		// (not during a manual or network lock).
 		req := in.Verdict == budget.LockedBudget && in.RequestAllowed
 		if req {
-			body = "Du kannst noch mehr Zeit anfragen."
+			body = in.Lang.T("agent.lock.can_request")
 		}
-		acts = append(acts, Action{Kind: Notify, UID: in.UID, Title: title, Body: body, RequestButton: req})
+		acts = append(acts, Action{Kind: Notify, UID: in.UID, Title: title, Body: body, RequestButton: req, Lang: in.Lang})
 	}
 	return acts
 }
@@ -227,17 +233,18 @@ func terminateAfter(in Input) time.Duration {
 }
 
 func lockText(in Input) (title, body string) {
+	l := in.Lang
 	switch in.Verdict {
 	case budget.LockedManual:
-		return "Gesperrt", "Von deinen Eltern gesperrt."
+		return l.T("agent.lock.manual.title"), l.T("agent.lock.manual.body")
 	case budget.LockedNetwork:
-		return "Keine Netzwerkverbindung", "Die Sitzung wurde gesperrt."
+		return l.T("agent.net.title"), l.T("agent.lock.network.body")
 	}
-	return "Bildschirmzeit für heute aufgebraucht", fmt.Sprintf("Wieder ab %s.", in.NextReset.Format("15:04"))
+	return l.T("agent.lock.budget.title"), l.T("agent.lock.budget.body", in.NextReset.Format("15:04"))
 }
 
-// crossed prüft, ob value die kleinste passende Schwelle erreicht hat, die
-// noch nicht gemeldet wurde. Dann werden sie und alle größeren markiert.
+// crossed reports whether value has reached the smallest matching threshold
+// that was not reported yet. That one and all larger ones are then marked.
 func crossed(thresholds []int, value int, warned map[int]bool) bool {
 	for i, th := range thresholds {
 		if value > th {
@@ -254,8 +261,8 @@ func crossed(thresholds []int, value int, warned map[int]bool) bool {
 	return false
 }
 
-// rearm gibt Schwellen wieder frei, über denen die Restzeit wieder liegt
-// (z. B. nach einer Gutschrift).
+// rearm releases thresholds that the remaining time is above again (for
+// example after a grant).
 func rearm(thresholds []int, value int, warned map[int]bool) {
 	for _, th := range thresholds {
 		if value > th {
@@ -264,9 +271,4 @@ func rearm(thresholds []int, value int, warned map[int]bool) {
 	}
 }
 
-func minutes(n int) string {
-	if n == 1 {
-		return "1 Minute"
-	}
-	return fmt.Sprintf("%d Minuten", n)
-}
+func minutes(l i18n.Lang, n int) string { return l.N("agent.minutes", n) }

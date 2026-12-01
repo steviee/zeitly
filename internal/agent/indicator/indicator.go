@@ -1,7 +1,7 @@
-// Package indicator ist die Statusanzeige in der oberen Leiste (Spec
-// mehr-zeit 5): ein StatusNotifierItem mit Restzeit als Label und einem
-// Menü über com.canonical.dbusmenu. GNOME zeigt es mit der Erweiterung
-// „AppIndicator and KStatusNotifierItem Support“ an.
+// Package indicator is the status indicator in the top bar (more-time
+// spec 5): a StatusNotifierItem with the remaining time as its label and a
+// menu via com.canonical.dbusmenu. GNOME shows it with the extension
+// "AppIndicator and KStatusNotifierItem Support".
 package indicator
 
 import (
@@ -12,6 +12,8 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/godbus/dbus/v5/introspect"
 	"github.com/godbus/dbus/v5/prop"
+
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
 const (
@@ -26,14 +28,17 @@ const (
 	menuReqID  = 2
 )
 
-// View ist, was die Anzeige gerade zeigt.
+// View is what the indicator currently shows. All texts are already in the
+// account's language.
 type View struct {
-	Label      string // neben dem Symbol, z. B. "25 min"; leer: nur Symbol
-	Info       string // erste Menüzeile, z. B. "Heute noch 25 Minuten Bildschirmzeit"
-	CanRequest bool   // Menüpunkt „Mehr Zeit anfragen …“ aktiv
+	Label        string // next to the icon, e.g. "25 min"; empty: icon only
+	Info         string // first menu line, e.g. "25 minutes of screen time left today"
+	CanRequest   bool   // menu item "Ask for more time …" enabled
+	Title        string // item title and tooltip heading, e.g. "Screen time"
+	RequestLabel string // label of the request menu item
 }
 
-// Indicator ist ein StatusNotifierItem auf dem Session-Bus.
+// Indicator is a StatusNotifierItem on the session bus.
 type Indicator struct {
 	conn      *dbus.Conn
 	name      string
@@ -45,15 +50,17 @@ type Indicator struct {
 	revision uint32
 }
 
-// New verbindet sich mit dem Session-Bus und exportiert Item und Menü.
-// onRequest wird bei „Mehr Zeit anfragen …“ aufgerufen (in einer Goroutine).
-func New(onRequest func()) (*Indicator, error) {
+// New connects to the session bus and exports item and menu. onRequest is
+// called for "Ask for more time …" (in a goroutine). lang sets the texts
+// until the first Show.
+func New(lang i18n.Lang, onRequest func()) (*Indicator, error) {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return nil, err
 	}
 	in := &Indicator{conn: conn, onRequest: onRequest, revision: 1,
-		name: fmt.Sprintf("org.kde.StatusNotifierItem-%d-1", os.Getpid())}
+		name: fmt.Sprintf("org.kde.StatusNotifierItem-%d-1", os.Getpid()),
+		view: View{Title: lang.T("agent.indicator.title"), RequestLabel: lang.T("agent.indicator.request")}}
 	if err := in.export(); err != nil {
 		conn.Close()
 		return nil, err
@@ -61,26 +68,26 @@ func New(onRequest func()) (*Indicator, error) {
 	reply, err := conn.RequestName(in.name, dbus.NameFlagDoNotQueue)
 	if err != nil || reply != dbus.RequestNameReplyPrimaryOwner {
 		conn.Close()
-		return nil, fmt.Errorf("busname %s: %v", in.name, err)
+		return nil, fmt.Errorf("bus name %s: %v", in.name, err)
 	}
 	return in, nil
 }
 
-// Close trennt die Verbindung (die Anzeige verschwindet).
+// Close drops the connection (the indicator disappears).
 func (in *Indicator) Close() { in.conn.Close() }
 
 func (in *Indicator) export() error {
 	in.props = prop.New(in.conn, itemPath, prop.Map{itemIface: {
 		"Category":           {Value: "ApplicationStatus", Emit: prop.EmitFalse},
 		"Id":                 {Value: "zeitly", Emit: prop.EmitFalse},
-		"Title":              {Value: "Bildschirmzeit", Emit: prop.EmitFalse},
+		"Title":              {Value: in.view.Title, Emit: prop.EmitFalse},
 		"Status":             {Value: "Active", Emit: prop.EmitFalse},
 		"WindowId":           {Value: int32(0), Emit: prop.EmitFalse},
 		"IconName":           {Value: iconName, Emit: prop.EmitFalse},
 		"IconThemePath":      {Value: "", Emit: prop.EmitFalse},
 		"ItemIsMenu":         {Value: true, Emit: prop.EmitFalse},
 		"Menu":               {Value: menuPath, Emit: prop.EmitFalse},
-		"ToolTip":            {Value: tooltip("Bildschirmzeit", ""), Emit: prop.EmitFalse},
+		"ToolTip":            {Value: tooltip(in.view.Title, ""), Emit: prop.EmitFalse},
 		"XAyatanaLabel":      {Value: "", Emit: prop.EmitFalse},
 		"XAyatanaLabelGuide": {Value: "00:00", Emit: prop.EmitFalse},
 	}})
@@ -123,9 +130,9 @@ func (in *Indicator) export() error {
 	}), menuPath, "org.freedesktop.DBus.Introspectable")
 }
 
-// Register meldet das Item beim Watcher (der AppIndicator-Erweiterung an).
-// Es ist idempotent und wird regelmäßig aufgerufen, weil der Watcher nach
-// einem Neustart der Shell alles vergisst.
+// Register registers the item with the watcher (the AppIndicator
+// extension). It is idempotent and called regularly, because the watcher
+// forgets everything after a shell restart.
 func (in *Indicator) Register() error {
 	w := in.conn.Object(watchName, watchPath)
 	if v, err := w.GetProperty(watchName + ".RegisteredStatusNotifierItems"); err == nil {
@@ -140,7 +147,7 @@ func (in *Indicator) Register() error {
 	return w.Call(watchName+".RegisterStatusNotifierItem", 0, in.name).Err
 }
 
-// Show aktualisiert Label, Tooltip und Menü.
+// Show updates label, tooltip and menu.
 func (in *Indicator) Show(v View) {
 	in.mu.Lock()
 	changed := v != in.view
@@ -154,7 +161,8 @@ func (in *Indicator) Show(v View) {
 		return
 	}
 	in.props.SetMust(itemIface, "XAyatanaLabel", v.Label)
-	in.props.SetMust(itemIface, "ToolTip", tooltip("Bildschirmzeit", v.Info))
+	in.props.SetMust(itemIface, "Title", v.Title)
+	in.props.SetMust(itemIface, "ToolTip", tooltip(v.Title, v.Info))
 	_ = in.conn.Emit(itemPath, itemIface+".XAyatanaNewLabel", v.Label, "00:00")
 	_ = in.conn.Emit(itemPath, itemIface+".NewToolTip")
 	_ = in.conn.Emit(menuPath, menuIface+".LayoutUpdated", rev, int32(0))
@@ -208,13 +216,13 @@ func (in *Indicator) items() (uint32, []menuItem) {
 	in.mu.Unlock()
 	info := v.Info
 	if info == "" {
-		info = "Bildschirmzeit"
+		info = v.Title
 	}
 	return rev, []menuItem{
 		{ID: menuInfoID, Props: map[string]dbus.Variant{
 			"label": dbus.MakeVariant(info), "enabled": dbus.MakeVariant(false)}, Children: []dbus.Variant{}},
 		{ID: menuReqID, Props: map[string]dbus.Variant{
-			"label": dbus.MakeVariant("Mehr Zeit anfragen …"), "enabled": dbus.MakeVariant(v.CanRequest)}, Children: []dbus.Variant{}},
+			"label": dbus.MakeVariant(v.RequestLabel), "enabled": dbus.MakeVariant(v.CanRequest)}, Children: []dbus.Variant{}},
 	}
 }
 

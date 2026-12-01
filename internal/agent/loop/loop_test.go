@@ -15,6 +15,7 @@ import (
 	"github.com/steviee/zeitly/internal/agent/sys"
 	"github.com/steviee/zeitly/internal/budget"
 	"github.com/steviee/zeitly/internal/enforce"
+	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/netwatch"
 	"github.com/steviee/zeitly/internal/protocol"
 )
@@ -44,7 +45,7 @@ func (f *fakeClient) Request(_ context.Context, r protocol.TimeRequest) error {
 	defer f.mu.Unlock()
 	f.requests = append(f.requests, r)
 	if f.reqErr == nil {
-		for i := range f.resp.Rules { // wie der Server: Anfrage ist offen
+		for i := range f.resp.Rules { // like the server: the request is open
 			if f.resp.Rules[i].UID == r.UID {
 				f.resp.Rules[i].RequestOpen = true
 			}
@@ -71,7 +72,7 @@ type harness struct {
 	dir      string
 }
 
-// t0 liegt mitten am Tag, weit weg vom Reset um 04:00.
+// t0 is in the middle of the day, far from the reset at 04:00.
 var t0 = time.Date(2026, 12, 1, 15, 0, 30, 0, time.Local)
 
 func newHarness(t *testing.T, rules ...protocol.AccountRules) *harness {
@@ -80,7 +81,7 @@ func newHarness(t *testing.T, rules ...protocol.AccountRules) *harness {
 		sessions: &sys.FakeSessions{},
 		link:     &sys.FakeLink{},
 		runner:   &sys.FakeRunner{},
-		client:   &fakeClient{err: errors.New("server weg")},
+		client:   &fakeClient{err: errors.New("server gone")},
 		dir:      t.TempDir(),
 	}
 	st := state.New()
@@ -91,9 +92,39 @@ func newHarness(t *testing.T, rules ...protocol.AccountRules) *harness {
 	h.l = &Loop{
 		Sessions: h.sessions, Link: h.link, Runner: h.runner, Client: h.client,
 		State: st, Dir: h.dir, Version: "v1", Hostname: "pc-test",
-		Async: func(f func()) { f() },
+		Async:      func(f func()) { f() },
+		LocaleRoot: germanRoot(t),
+		Passwd:     testPasswd,
 	}
 	return h
+}
+
+// germanRoot is a file system root whose system locale is German; most
+// tests below therefore see German texts. TestLoopLanguagePerAccount covers
+// English and the per-account choice.
+func germanRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "etc/locale.conf"), "LANG=de_DE.UTF-8\n")
+	return root
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testPasswd() ([]PasswdEntry, error) {
+	var out []PasswdEntry
+	for uid, name := range map[int]string{1000: "ben", 1001: "anna", 1002: "carl"} {
+		out = append(out, PasswdEntry{Account: protocol.Account{UID: uid, Username: name, Shell: "/bin/bash"}, Home: "/home/" + name})
+	}
+	return out, nil
 }
 
 func limited(uid, budgetMin, used int) protocol.AccountRules {
@@ -113,33 +144,33 @@ func (h *harness) notes() []string {
 }
 
 func TestLoopServerDown(t *testing.T) {
-	h := newHarness(t, limited(1000, 60, 40)) // Restzeit 20
+	h := newHarness(t, limited(1000, 60, 40)) // 20 minutes left
 	h.active(1000, "3")
 	for i := 0; i < 19; i++ {
 		h.l.Tick(t0.Add(time.Duration(i) * time.Minute))
 		if len(h.sessions.Locked) > 0 {
-			t.Fatalf("Sperre nach %d Ticks", i+1)
+			t.Fatalf("locked after %d ticks", i+1)
 		}
 	}
 	want := []string{"Noch 10 Minuten Bildschirmzeit", "Noch 5 Minuten Bildschirmzeit", "Noch 1 Minute Bildschirmzeit"}
 	got := h.notes()
 	if len(got) != 3 {
-		t.Fatalf("Warnungen: %v", got)
+		t.Fatalf("warnings: %v", got)
 	}
 	for i, w := range want {
 		if !strings.HasPrefix(got[i], w+"|") {
-			t.Errorf("Warnung %d: %q, erwartet %q", i, got[i], w)
+			t.Errorf("warning %d: %q, want %q", i, got[i], w)
 		}
 		if h.runner.Notified[i].RequestButton {
-			t.Errorf("Anfrage-Knopf ohne Server angeboten")
+			t.Errorf("request button offered without a server")
 		}
 	}
 	h.l.Tick(t0.Add(19 * time.Minute))
 	if len(h.sessions.Locked) != 1 || h.sessions.Locked[0] != "3" {
-		t.Fatalf("keine Sperre nach 20 Minuten: %v", h.sessions.Locked)
+		t.Fatalf("no lock after 20 minutes: %v", h.sessions.Locked)
 	}
 	if len(h.l.State.Pending) != 20 {
-		t.Fatalf("gepufferte Minuten: %d", len(h.l.State.Pending))
+		t.Fatalf("buffered minutes: %d", len(h.l.State.Pending))
 	}
 }
 
@@ -160,40 +191,40 @@ func TestLoopLinkDown(t *testing.T) {
 		if m == 2 {
 			n := h.notes()
 			if len(n) != 1 || n[0] != "Keine Netzwerkverbindung|Sperre in 15 Minuten." {
-				t.Fatalf("bei +2m: %v", n)
+				t.Fatalf("at +2m: %v", n)
 			}
 		}
 	}
 	if lockedAt != 17*time.Minute || termAt != 19*time.Minute {
-		t.Fatalf("Sperre bei %v, Beenden bei %v", lockedAt, termAt)
+		t.Fatalf("locked at %v, terminated at %v", lockedAt, termAt)
 	}
 	if len(h.client.reqs) != 0 {
-		t.Fatal("Abgleich ohne Netz versucht")
+		t.Fatal("sync attempted without network")
 	}
 	st, err := state.Load(h.dir)
 	if err != nil || !st.Net.ExpiredLatched {
-		t.Fatalf("ExpiredLatched nicht gespeichert: %+v %v", st.Net, err)
+		t.Fatalf("ExpiredLatched not saved: %+v %v", st.Net, err)
 	}
-	if ok, msg := state.PamDecision(t0.Add(21*time.Minute), "ben", 1000, st); ok || msg != state.MsgNetwork {
-		t.Fatalf("PAM nach Ablauf: %v %q", ok, msg)
+	if ok, msg := state.PamDecision(t0.Add(21*time.Minute), "ben", 1000, st, i18n.DE); ok || msg != "Keine Netzwerkverbindung. Anmeldung erst wieder mit Netzwerk." {
+		t.Fatalf("PAM after expiry: %v %q", ok, msg)
 	}
 
-	// Netz zurück: Sperre aufgehoben, Ereignis mit Dauer.
+	// Network back: lock lifted, event with duration.
 	h.link.Set(true)
 	h.l.Tick(t0.Add(22 * time.Minute))
 	if h.l.State.Net != (netwatch.Snapshot{}) {
-		t.Fatalf("Netz-Zustand nicht zurückgesetzt: %+v", h.l.State.Net)
+		t.Fatalf("network state not reset: %+v", h.l.State.Net)
 	}
 	var kinds []string
 	for _, e := range h.l.State.Events {
 		kinds = append(kinds, e.Kind)
 	}
 	if !strings.Contains(strings.Join(kinds, ","), "net_down") || !strings.Contains(strings.Join(kinds, ","), "net_up") {
-		t.Fatalf("Ereignisse: %v", kinds)
+		t.Fatalf("events: %v", kinds)
 	}
 }
 
-// Gnadenfrist und Countdown gelten pro Person, der Ausfall für den ganzen Rechner.
+// Grace period and countdown are per person, the outage is for the whole machine.
 func TestLoopLinkDownPerPerson(t *testing.T) {
 	short := limited(1000, 1000, 0)
 	short.NetGraceSec, short.NetCountdownSec = 60, 120
@@ -206,17 +237,17 @@ func TestLoopLinkDownPerPerson(t *testing.T) {
 		h.l.Tick(t0.Add(time.Duration(m) * time.Minute))
 	}
 	if strings.Join(h.sessions.Locked, ",") != "a" {
-		t.Fatalf("gesperrt: %v", h.sessions.Locked)
+		t.Fatalf("locked: %v", h.sessions.Locked)
 	}
 	if h.l.State.Net.ExpiredLatched {
-		t.Fatal("Ablauf für alle gemerkt, obwohl 1001 noch Zeit hat")
+		t.Fatal("expiry latched for everyone although 1001 still has time")
 	}
 	st, _ := state.Load(h.dir)
-	if ok, _ := state.PamDecision(t0.Add(4*time.Minute), "a", 1000, st); ok {
-		t.Fatal("PAM lässt 1000 trotz abgelaufenem Countdown durch")
+	if ok, _ := state.PamDecision(t0.Add(4*time.Minute), "a", 1000, st, i18n.DE); ok {
+		t.Fatal("PAM lets 1000 in despite an expired countdown")
 	}
-	if ok, _ := state.PamDecision(t0.Add(4*time.Minute), "b", 1001, st); !ok {
-		t.Fatal("PAM sperrt 1001 zu früh")
+	if ok, _ := state.PamDecision(t0.Add(4*time.Minute), "b", 1001, st, i18n.DE); !ok {
+		t.Fatal("PAM locks 1001 too early")
 	}
 }
 
@@ -225,7 +256,7 @@ func TestLoopIdleNotCounted(t *testing.T) {
 	h.sessions.Sessions = []enforce.Session{{ID: "3", UID: 1000, Active: true, Idle: true}, {ID: "4", UID: 1000, Active: false}}
 	h.l.Tick(t0)
 	if len(h.l.State.Pending) != 0 {
-		t.Fatalf("untätige Sitzung gezählt: %+v", h.l.State.Pending)
+		t.Fatalf("idle session counted: %+v", h.l.State.Pending)
 	}
 }
 
@@ -235,7 +266,7 @@ func TestLoopUnmanagedNotCounted(t *testing.T) {
 	h.active(1002, "6")
 	h.l.Tick(t0)
 	if len(h.l.State.Pending) != 0 || len(h.runner.Infos) != 0 {
-		t.Fatalf("nicht verwaltetes Konto gemessen: %+v", h.l.State.Pending)
+		t.Fatalf("unmanaged account measured: %+v", h.l.State.Pending)
 	}
 }
 
@@ -245,7 +276,7 @@ func TestLoopTwoSessionsCountOnce(t *testing.T) {
 	h.active(1000, "7")
 	h.l.Tick(t0)
 	if len(h.l.State.Pending) != 1 {
-		t.Fatalf("Minuten: %d", len(h.l.State.Pending))
+		t.Fatalf("minutes: %d", len(h.l.State.Pending))
 	}
 }
 
@@ -259,9 +290,9 @@ func TestLoopDayRollover(t *testing.T) {
 		t.Fatalf("03:59: %v", v)
 	}
 	if len(h.sessions.Locked) != 1 {
-		t.Fatal("03:59 nicht gesperrt")
+		t.Fatal("03:59 not locked")
 	}
-	h.sessions.Sessions = nil // beendet
+	h.sessions.Sessions = nil // terminated
 	morning := night.Add(2 * time.Minute)
 	h.l.Tick(morning)
 	if v, _ := h.l.State.Verdict(morning, 1000); v != budget.Allowed {
@@ -276,7 +307,7 @@ func TestLoopDayRollover(t *testing.T) {
 
 func TestLoopLoginInfo(t *testing.T) {
 	h := newHarness(t, limited(1000, 60, 15))
-	h.l.Tick(t0) // Start ohne Sitzung
+	h.l.Tick(t0) // start without a session
 	h.active(1000, "3")
 	h.l.Tick(t0.Add(time.Minute))
 	h.l.Tick(t0.Add(2 * time.Minute))
@@ -298,7 +329,7 @@ func TestLoopNoLoginInfoForSessionsAtStart(t *testing.T) {
 func TestLoopSyncAckAndRules(t *testing.T) {
 	h := newHarness(t, limited(1000, 60, 0))
 	h.active(1000, "3")
-	h.l.Tick(t0) // Server weg: Minute gepuffert
+	h.l.Tick(t0) // server gone: minute buffered
 	h.client.err = nil
 	r := limited(1000, 60, 2)
 	h.client.resp = protocol.SyncResponse{
@@ -309,20 +340,20 @@ func TestLoopSyncAckAndRules(t *testing.T) {
 	h.l.Tick(t0.Add(time.Minute))
 	last := h.client.reqs[len(h.client.reqs)-1]
 	if len(last.Minutes) != 2 || last.Hostname != "pc-test" || last.AgentVersion != "v1" {
-		t.Fatalf("Sync-Anfrage: %+v", last)
+		t.Fatalf("sync request: %+v", last)
 	}
 	if len(h.l.State.Pending) != 0 || h.l.State.Rules[1000].UsedMin != 2 {
-		t.Fatalf("nach Ack: pending=%d rules=%+v", len(h.l.State.Pending), h.l.State.Rules[1000])
+		t.Fatalf("after ack: pending=%d rules=%+v", len(h.l.State.Pending), h.l.State.Rules[1000])
 	}
 	if len(h.runner.Infos) != 1 || h.runner.Infos[0] != "+30 Minuten genehmigt|" {
 		t.Fatalf("Infos: %v", h.runner.Infos)
 	}
-	// Neuer Tick ohne neue Daten: Ereignisse schon bestätigt, nichts doppelt.
+	// New tick without new data: events already acknowledged, nothing twice.
 	h.client.resp.RequestUpdates = nil
 	h.l.Tick(t0.Add(2 * time.Minute))
 	last = h.client.reqs[len(h.client.reqs)-1]
 	if len(last.Minutes) != 1 || len(last.Events) != 0 {
-		t.Fatalf("zweiter Abgleich: %+v", last)
+		t.Fatalf("second sync: %+v", last)
 	}
 }
 
@@ -343,24 +374,24 @@ func TestLoopClockSkewOnce(t *testing.T) {
 		}
 	}
 	if n != 1 || len(last.Events) != 0 {
-		t.Fatalf("clock_skew %d mal gemeldet", n)
+		t.Fatalf("clock_skew reported %d times", n)
 	}
 }
 
 func TestLoopRequestFlow(t *testing.T) {
-	h := newHarness(t, limited(1000, 60, 49)) // nach erster Minute: 10 übrig
+	h := newHarness(t, limited(1000, 60, 49)) // after the first minute: 10 left
 	h.client.err = nil
 	h.client.resp = protocol.SyncResponse{ServerTime: t0.Unix(), Rules: []protocol.AccountRules{limited(1000, 60, 49)}}
-	h.l.Tick(t0) // erster Abgleich: online
+	h.l.Tick(t0) // first sync: online
 	h.active(1000, "3")
 	h.runner.Click = true
-	h.runner.Dialog.Minutes, h.runner.Dialog.Reason, h.runner.Dialog.OK = 30, "Hausaufgaben fertig", true
+	h.runner.Dialog.Minutes, h.runner.Dialog.Reason, h.runner.Dialog.OK = 30, "homework done", true
 	h.l.Tick(t0.Add(time.Minute))
-	if len(h.client.requests) != 1 || h.client.requests[0] != (protocol.TimeRequest{UID: 1000, Minutes: 30, Reason: "Hausaufgaben fertig"}) {
-		t.Fatalf("Anfragen: %+v (Notes %v)", h.client.requests, h.notes())
+	if len(h.client.requests) != 1 || h.client.requests[0] != (protocol.TimeRequest{UID: 1000, Minutes: 30, Reason: "homework done"}) {
+		t.Fatalf("requests: %+v (notes %v)", h.client.requests, h.notes())
 	}
 	if err := h.l.Request(1000, 15, ""); !errors.Is(err, ErrAlreadyOpen) {
-		t.Fatalf("zweite Anfrage: %v", err)
+		t.Fatalf("second request: %v", err)
 	}
 }
 
@@ -372,10 +403,10 @@ func TestLoopRequestErrors(t *testing.T) {
 		t.Fatalf("offline: %v", err)
 	}
 	if err := h.l.Request(1001, 15, ""); !errors.Is(err, ErrLocked) {
-		t.Fatalf("gesperrt: %v", err)
+		t.Fatalf("locked: %v", err)
 	}
 	if err := h.l.Request(1002, 15, ""); !errors.Is(err, ErrNotManaged) {
-		t.Fatalf("nicht verwaltet: %v", err)
+		t.Fatalf("not managed: %v", err)
 	}
 }
 
@@ -391,22 +422,22 @@ func TestLoopUninstallCommand(t *testing.T) {
 	h.client.resp = protocol.SyncResponse{ServerTime: t0.Unix(), Desired: protocol.DesiredState{AutoUpdates: true}}
 	h.l.Tick(t0)
 	if files := listFiles(t, root); len(files) == 0 {
-		t.Fatal("Sollzustand nicht hergestellt")
+		t.Fatal("desired state not applied")
 	}
 	uninstalled := false
 	h.l.Uninstall = func() { uninstalled = true }
 	h.client.resp.Commands = []protocol.Command{{Kind: protocol.CommandUninstall}}
 	h.l.Tick(t0.Add(time.Minute))
 	if !uninstalled {
-		t.Fatal("Uninstall nicht aufgerufen")
+		t.Fatal("Uninstall not called")
 	}
 	if files := listFiles(t, root); len(files) != 0 {
-		t.Fatalf("Dateien übrig: %v", files)
+		t.Fatalf("files left: %v", files)
 	}
 	n := len(h.client.reqs)
 	h.l.Tick(t0.Add(2 * time.Minute))
 	if len(h.client.reqs) != n {
-		t.Fatal("nach Uninstall weiter abgeglichen")
+		t.Fatal("still syncing after uninstall")
 	}
 }
 
@@ -418,13 +449,13 @@ func TestLoopSelfUpdate(t *testing.T) {
 	h.client.err = nil
 	h.client.resp = protocol.SyncResponse{ServerTime: t0.Unix(), Desired: protocol.DesiredState{AgentVersion: "v2", AgentSHA256: "abc"}}
 	h.l.Tick(t0)
-	h.l.Tick(t0.Add(time.Minute)) // kein zweiter Versuch direkt danach
+	h.l.Tick(t0.Add(time.Minute)) // no second attempt right after
 	if strings.Join(h.client.fetched, ",") != "v2" || exited != 1 {
 		t.Fatalf("fetched=%v exited=%d", h.client.fetched, exited)
 	}
 
-	// Neustart mit einer Binary, die sich weiter als v1 meldet: kein
-	// Neustart-Kreislauf, erst nach UpdateRetry ein neuer Versuch mit Ereignis.
+	// Restart with a binary that still reports v1: no restart loop, only
+	// after UpdateRetry a new attempt with an event.
 	st, _ := state.Load(h.dir)
 	h2 := newHarness(t)
 	h2.l.State, h2.l.Dir, h2.l.BinaryPath, h2.l.Exit = st, h.dir, h.l.BinaryPath, func() { exited++ }
@@ -432,18 +463,18 @@ func TestLoopSelfUpdate(t *testing.T) {
 	h2.client.resp = h.client.resp
 	h2.l.Tick(t0.Add(2 * time.Minute))
 	if len(h2.client.fetched) != 0 || exited != 1 {
-		t.Fatalf("nach Neustart sofort erneut: fetched=%v exited=%d", h2.client.fetched, exited)
+		t.Fatalf("again right after restart: fetched=%v exited=%d", h2.client.fetched, exited)
 	}
 	h2.l.Tick(t0.Add(UpdateRetry + time.Minute))
 	if len(h2.client.fetched) != 1 || exited != 2 {
-		t.Fatalf("kein neuer Versuch: fetched=%v exited=%d", h2.client.fetched, exited)
+		t.Fatalf("no new attempt: fetched=%v exited=%d", h2.client.fetched, exited)
 	}
 	found := false
 	for _, e := range h2.l.State.Events {
-		found = found || (e.Kind == protocol.EventAgentError && strings.Contains(e.Data["detail"], "laufende version ist v1"))
+		found = found || (e.Kind == protocol.EventAgentError && strings.Contains(e.Data["detail"], "running version is v1"))
 	}
 	if !found {
-		t.Fatal("kein Ereignis zur falschen Version")
+		t.Fatal("no event about the wrong version")
 	}
 }
 
@@ -481,7 +512,7 @@ func TestQuickSyncOnlyWithOpenRequest(t *testing.T) {
 	n := len(h.client.reqs)
 	h.l.QuickSync(t0.Add(5 * time.Second))
 	if len(h.client.reqs) != n {
-		t.Fatal("schneller Abgleich ohne offene Anfrage")
+		t.Fatal("quick sync without an open request")
 	}
 	if err := h.l.Request(1000, 15, ""); err != nil {
 		t.Fatal(err)
@@ -491,28 +522,28 @@ func TestQuickSyncOnlyWithOpenRequest(t *testing.T) {
 	h.client.resp.Rules[0].GrantedMin = 15
 	h.l.QuickSync(t0.Add(10 * time.Second))
 	if len(h.client.reqs) != n+1 {
-		t.Fatal("kein schneller Abgleich bei offener Anfrage")
+		t.Fatal("no quick sync with an open request")
 	}
 	last := h.client.reqs[len(h.client.reqs)-1]
 	if len(last.Minutes) != 0 || len(last.Events) != 0 || last.Accounts != nil {
-		t.Fatalf("schneller Abgleich schickt Daten: %+v", last)
+		t.Fatalf("quick sync sends data: %+v", last)
 	}
 	if len(h.runner.Infos) != 1 || h.runner.Infos[0] != "+15 Minuten genehmigt|" {
 		t.Fatalf("Infos: %v", h.runner.Infos)
 	}
 	if h.l.State.Rules[1000].GrantedMin != 15 {
-		t.Fatal("Regeln nicht übernommen")
+		t.Fatal("rules not applied")
 	}
 	h.l.QuickSync(t0.Add(15 * time.Second))
 	if len(h.client.reqs) != n+1 {
-		t.Fatal("weiter schnell abgeglichen, obwohl entschieden")
+		t.Fatal("still quick-syncing although decided")
 	}
 }
 
 func TestIndicatorStarted(t *testing.T) {
 	h := newHarness(t, limited(1000, 60, 0), protocol.AccountRules{UID: 1001})
 	h.l.BinaryPath = "/usr/lib/zeitly/zeitly-agent"
-	h.l.Tick(t0) // Start: noch keine Sitzung
+	h.l.Tick(t0) // start: no session yet
 	h.active(1000, "3")
 	h.active(1001, "4")
 	h.l.Tick(t0.Add(time.Minute))
@@ -521,10 +552,79 @@ func TestIndicatorStarted(t *testing.T) {
 	}
 	h.l.Tick(t0.Add(2 * time.Minute))
 	if len(h.runner.Indicators) != 1 {
-		t.Fatalf("ohne Anlass erneut gestartet: %v", h.runner.Indicators)
+		t.Fatalf("restarted without reason: %v", h.runner.Indicators)
 	}
 	h.l.Tick(t0.Add(ReconcileEvery + time.Minute))
 	if len(h.runner.Indicators) != 2 {
-		t.Fatalf("nicht nach ReconcileEvery geprüft: %v", h.runner.Indicators)
+		t.Fatalf("not checked after ReconcileEvery: %v", h.runner.Indicators)
+	}
+}
+
+// TestLoopLanguagePerAccount: each account gets texts in its own language.
+// AccountsService wins over the (German) system locale; an account without
+// a choice follows the system locale; no locale root means English.
+func TestLoopLanguagePerAccount(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 15), limited(1001, 60, 15))
+	writeFile(t, filepath.Join(h.l.LocaleRoot, "var/lib/AccountsService/users/anna"), "[User]\nLanguage=en_US.UTF-8\n")
+	h.l.Tick(t0)
+	h.active(1000, "3")
+	h.active(1001, "4")
+	h.l.Tick(t0.Add(time.Minute))
+	got := map[string]bool{}
+	for _, s := range h.runner.Infos {
+		got[s] = true
+	}
+	if len(h.runner.Infos) != 2 || !got["Heute noch 45 Minuten Bildschirmzeit|"] || !got["45 minutes of screen time left today|"] {
+		t.Fatalf("Infos: %v", h.runner.Infos)
+	}
+	if lang := h.l.AccountLang(1001); lang != i18n.EN {
+		t.Errorf("AccountLang(1001) = %q", lang)
+	}
+	if lang := h.l.AccountLang(1000); lang != i18n.DE {
+		t.Errorf("AccountLang(1000) = %q", lang)
+	}
+	if lang := h.l.AccountLang(4242); lang != i18n.EN {
+		t.Errorf("unknown uid: %q", lang)
+	}
+
+	// A language change takes effect without restarting the agent.
+	writeFile(t, filepath.Join(h.l.LocaleRoot, "var/lib/AccountsService/users/ben"), "[User]\nLanguage=en_GB.UTF-8\n")
+	if lang := h.l.AccountLang(1000); lang != i18n.EN {
+		t.Errorf("after change: %q", lang)
+	}
+
+	h.l.LocaleRoot = ""
+	if lang := h.l.AccountLang(1000); lang != i18n.EN {
+		t.Errorf("no locale root: %q", lang)
+	}
+}
+
+// TestLoopWarningsCarryLanguage: notifications from the enforcer are in the
+// account's language and tell the runner which language to use.
+func TestLoopWarningsCarryLanguage(t *testing.T) {
+	h := newHarness(t, limited(1001, 60, 49)) // after the first minute: 10 left
+	writeFile(t, filepath.Join(h.l.LocaleRoot, "var/lib/AccountsService/users/anna"), "[User]\nLanguage=en_US.UTF-8\n")
+	h.active(1001, "4")
+	h.l.Tick(t0)
+	if len(h.runner.Notified) != 1 || h.runner.Notified[0].Title != "10 minutes of screen time left" || h.runner.Notified[0].Lang != i18n.EN {
+		t.Fatalf("notified: %+v", h.runner.Notified)
+	}
+}
+
+// TestLoopPamDecisionLanguage: the PAM denial from the running agent is in
+// the language passed for the account trying to log in.
+func TestLoopPamDecisionLanguage(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 60))
+	h.l.Tick(t0)
+	h.l.mu.Lock()
+	defer h.l.mu.Unlock()
+	if ok, msg := h.l.pamDecision(t0, 1000, i18n.EN); ok || msg != "No screen time left for today. Back at 04:00." {
+		t.Errorf("en: %v %q", ok, msg)
+	}
+	if ok, msg := h.l.pamDecision(t0, 1000, i18n.DE); ok || msg != "Keine Bildschirmzeit mehr für heute. Wieder ab 04:00." {
+		t.Errorf("de: %v %q", ok, msg)
+	}
+	if ok, _ := h.l.pamDecision(t0, 1001, i18n.DE); !ok {
+		t.Error("unmanaged account must be allowed")
 	}
 }

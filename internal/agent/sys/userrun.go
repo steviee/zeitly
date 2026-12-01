@@ -15,34 +15,35 @@ import (
 	"time"
 
 	"github.com/steviee/zeitly/internal/enforce"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
-// RequestAction ist der Name der Aktion „Mehr Zeit anfragen“ in notify-send.
+// RequestAction is the name of the "Ask for more time" action in notify-send.
 const RequestAction = "request"
 
-// Erlaubte Minuten für eine Anfrage (Spec 6.5).
+// Allowed minutes for a request (spec 6.5).
 var requestChoices = []int{15, 30, 60}
 
-// ExecRunner führt Hilfsprozesse per runuser als das Konto aus.
+// ExecRunner runs helper processes as the account via runuser.
 type ExecRunner struct {
-	// NotifyTimeout begrenzt, wie lange auf einen Klick gewartet wird.
+	// NotifyTimeout limits how long to wait for a click.
 	NotifyTimeout time.Duration
-	// DialogTimeout begrenzt die Anzeige des Anfrage-Dialogs.
+	// DialogTimeout limits how long the request dialog is shown.
 	DialogTimeout time.Duration
 
 	mu    sync.Mutex
-	shown map[int]*shownNote // pro Konto die zuletzt gezeigte Meldung
+	shown map[int]*shownNote // per account the last notification shown
 }
 
-// shownNote ist eine angezeigte Meldung. Eine neue Meldung für dasselbe
-// Konto ersetzt sie (gleiche ID), statt sich dahinter einzureihen:
-// kritische Meldungen bleiben in GNOME stehen, bis man sie wegklickt.
+// shownNote is a notification on screen. A new notification for the same
+// account replaces it (same ID) instead of queueing behind it: critical
+// notifications stay in GNOME until clicked away.
 type shownNote struct {
 	id     uint32
-	cancel context.CancelFunc // beendet das wartende notify-send
+	cancel context.CancelFunc // ends the waiting notify-send
 }
 
-// NewExecRunner liefert einen Runner mit Standard-Timeouts.
+// NewExecRunner returns a runner with default timeouts.
 func NewExecRunner() *ExecRunner {
 	return &ExecRunner{NotifyTimeout: 30 * time.Minute, DialogTimeout: 10 * time.Minute}
 }
@@ -63,7 +64,7 @@ func (r *ExecRunner) Notify(uid int, a enforce.Action) (bool, error) {
 	var replace uint32
 	if prev := r.shown[uid]; prev != nil {
 		replace = prev.id
-		prev.cancel() // altes notify-send wartet sonst weiter auf einen Klick
+		prev.cancel() // otherwise the old notify-send keeps waiting for a click
 	}
 	r.shown[uid] = note
 	r.mu.Unlock()
@@ -71,8 +72,8 @@ func (r *ExecRunner) Notify(uid int, a enforce.Action) (bool, error) {
 	cmd := exec.CommandContext(ctx, "runuser")
 	argv := buildNotify(name, env, a, replace)
 	cmd.Args = argv
-	// runuser startet notify-send als Kind. Beim Ersetzen muss die ganze
-	// Prozessgruppe enden, sonst bleibt die Ausgabe offen und Wait hängt.
+	// runuser starts notify-send as a child. On replace the whole process
+	// group must end, or the output stays open and Wait hangs.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 2 * time.Second
@@ -83,7 +84,7 @@ func (r *ExecRunner) Notify(uid int, a enforce.Action) (bool, error) {
 	if err := cmd.Start(); err != nil {
 		return false, err
 	}
-	// Erste Zeile: ID der Meldung (-p), danach ggf. die gewählte Aktion.
+	// First line: the notification ID (-p), then the chosen action, if any.
 	sc := bufio.NewScanner(stdout)
 	action := ""
 	for line := 0; sc.Scan(); line++ {
@@ -104,19 +105,19 @@ func (r *ExecRunner) Notify(uid int, a enforce.Action) (bool, error) {
 	return a.RequestButton && action == RequestAction, nil
 }
 
-func (r *ExecRunner) Info(uid int, title, body string) error {
-	_, err := r.Notify(uid, enforce.Action{Kind: enforce.Notify, UID: uid, Title: title, Body: body})
+func (r *ExecRunner) Info(uid int, lang i18n.Lang, title, body string) error {
+	_, err := r.Notify(uid, enforce.Action{Kind: enforce.Notify, UID: uid, Title: title, Body: body, Lang: lang})
 	return err
 }
 
-func (r *ExecRunner) RequestDialog(uid int) (int, string, bool, error) {
+func (r *ExecRunner) RequestDialog(uid int, lang i18n.Lang) (int, string, bool, error) {
 	name, env, err := sessionContext(uid)
 	if err != nil {
 		return 0, "", false, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), r.DialogTimeout)
 	defer cancel()
-	out, code, err := run(ctx, buildRequestDialog(name, env))
+	out, code, err := run(ctx, buildRequestDialog(name, env, lang))
 	if err != nil && code < 0 {
 		return 0, "", false, err
 	}
@@ -124,8 +125,8 @@ func (r *ExecRunner) RequestDialog(uid int) (int, string, bool, error) {
 	return m, reason, ok, nil
 }
 
-// run führt argv aus und liefert stdout und Exit-Code (-1, wenn der Prozess
-// nicht lief).
+// run runs argv and returns stdout and the exit code (-1 if the process did
+// not run).
 func run(ctx context.Context, argv []string) (string, int, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	var stdout bytes.Buffer
@@ -141,16 +142,16 @@ func run(ctx context.Context, argv []string) (string, int, error) {
 	return stdout.String(), 0, nil
 }
 
-// sessionContext liefert Benutzername und Umgebung für Prozesse in der
-// grafischen Sitzung des Kontos.
+// sessionContext returns the user name and environment for processes in the
+// account's graphical session.
 func sessionContext(uid int) (string, []string, error) {
 	u, err := user.LookupId(strconv.Itoa(uid))
 	if err != nil {
-		return "", nil, fmt.Errorf("konto %d: %w", uid, err)
+		return "", nil, fmt.Errorf("account %d: %w", uid, err)
 	}
 	env := baseEnv(uid)
-	// Die grafischen Variablen (WAYLAND_DISPLAY, DISPLAY, XAUTHORITY) importiert
-	// GNOME in den systemd-Nutzerdienst; zenity braucht sie.
+	// GNOME imports the graphical variables (WAYLAND_DISPLAY, DISPLAY,
+	// XAUTHORITY) into the systemd user manager; zenity needs them.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	argv := append([]string{"runuser", "-u", u.Username, "--", "env"}, env...)
@@ -168,7 +169,7 @@ func baseEnv(uid int) []string {
 	}
 }
 
-// Nur diese Variablen werden aus der Nutzerumgebung übernommen.
+// Only these variables are taken over from the user environment.
 var importedEnv = map[string]bool{
 	"WAYLAND_DISPLAY": true, "DISPLAY": true, "XAUTHORITY": true, "LANG": true,
 }
@@ -190,35 +191,40 @@ func asUser(name string, env []string, cmd ...string) []string {
 	return append(argv, cmd...)
 }
 
-// NotifyAppName ist der Absendername der Benachrichtigungen. Er darf zu
-// keiner .desktop-Datei passen: Mit „zeitly“ ordnet GNOME 51 die Meldung
-// dem Status-Starter zeitly.desktop zu und zeigt sie nicht an, weil der
-// Absender (ein Prozess des Agent-Dienstes) nicht zu dieser App gehört.
-// Auf testbox mit Bildschirmmitschnitt geprüft.
-const NotifyAppName = "Bildschirmzeit (zeitly)"
+// NotifyAppName is the sender name of the notifications (catalog key
+// agent.notify.app). In no language may it match a .desktop file name:
+// with "zeitly", GNOME 51 assigns the notification to the status launcher
+// zeitly.desktop and silently drops it, because the sender (a process of
+// the agent service) does not belong to that app. Verified on a test
+// machine with a screen recording.
+func NotifyAppName(lang i18n.Lang) string { return lang.T("agent.notify.app") }
 
 func buildNotify(name string, env []string, a enforce.Action, replaceID uint32) []string {
-	cmd := []string{"notify-send", "-u", "critical", "-a", NotifyAppName, "-p"}
+	cmd := []string{"notify-send", "-u", "critical", "-a", NotifyAppName(a.Lang), "-p"}
 	if replaceID != 0 {
 		cmd = append(cmd, "-r", strconv.FormatUint(uint64(replaceID), 10))
 	}
 	if a.RequestButton {
-		cmd = append(cmd, "-A", RequestAction+"=Mehr Zeit anfragen")
+		cmd = append(cmd, "-A", RequestAction+"="+a.Lang.T("agent.notify.request_button"))
 	}
 	cmd = append(cmd, a.Title, a.Body)
 	return asUser(name, env, cmd...)
 }
 
-func buildRequestDialog(name string, env []string) []string {
+func buildRequestDialog(name string, env []string, lang i18n.Lang) []string {
+	choices := make([]string, len(requestChoices))
+	for i, c := range requestChoices {
+		choices[i] = strconv.Itoa(c)
+	}
 	return asUser(name, env, "zenity", "--forms",
-		"--title=Mehr Zeit anfragen",
-		"--text=Wie viel Zeit möchtest du zusätzlich?",
-		"--add-combo=Minuten",
-		"--combo-values=15|30|60",
-		"--add-entry=Grund (optional)")
+		"--title="+lang.T("agent.dialog.title"),
+		"--text="+lang.T("agent.dialog.text"),
+		"--add-combo="+lang.T("agent.dialog.minutes"),
+		"--combo-values="+strings.Join(choices, "|"),
+		"--add-entry="+lang.T("agent.dialog.reason"))
 }
 
-// parseZenity wertet die Ausgabe von zenity --forms aus ("30|Grund").
+// parseZenity parses the output of zenity --forms ("30|reason").
 func parseZenity(out string, exitCode int) (minutes int, reason string, ok bool) {
 	if exitCode != 0 {
 		return 0, "", false
@@ -236,28 +242,27 @@ func parseZenity(out string, exitCode int) (minutes int, reason string, ok bool)
 	return 0, "", false
 }
 
-// RequestDialogArgs liefert den zenity-Aufruf des Anfrage-Dialogs für
-// Prozesse, die bereits in der Sitzung des Kontos laufen.
-func RequestDialogArgs() []string {
-	return buildRequestDialog("", nil)[5:]
+// RequestDialogArgs returns the zenity call of the request dialog for
+// processes that already run in the account's session.
+func RequestDialogArgs(lang i18n.Lang) []string {
+	return buildRequestDialog("", nil, lang)[5:]
 }
 
-// ParseZenity wertet die Ausgabe des Anfrage-Dialogs aus.
+// ParseZenity parses the output of the request dialog.
 func ParseZenity(out string, exitCode int) (minutes int, reason string, ok bool) {
 	return parseZenity(out, exitCode)
 }
 
-// IndicatorExtension ist die GNOME-Erweiterung, die StatusNotifierItems in
-// der oberen Leiste zeigt (Paket gnome-shell-extension-appindicator).
+// IndicatorExtension is the GNOME extension that shows StatusNotifierItems
+// in the top bar (package gnome-shell-extension-appindicator).
 const IndicatorExtension = "appindicatorsupport@rgcjonas.gmail.com"
 
-// IndicatorUnit ist der Nutzerdienst, in dem die Statusanzeige läuft.
+// IndicatorUnit is the user service the status indicator runs in.
 const IndicatorUnit = "zeitly-indicator.service"
 
-// EnsureIndicator sorgt in der Sitzung eines Kontos dafür, dass die
-// AppIndicator-Erweiterung eingeschaltet ist und die Statusanzeige läuft.
-// Schaltet ein Kind die Erweiterung ab, schaltet zeitly sie wieder ein
-// (Spec mehr-zeit E5).
+// EnsureIndicator makes sure that in an account's session the AppIndicator
+// extension is enabled and the status indicator runs. If a child turns the
+// extension off, zeitly turns it back on (more-time spec E5).
 func (r *ExecRunner) EnsureIndicator(uid int, binary string) error {
 	name, env, err := sessionContext(uid)
 	if err != nil {
@@ -275,7 +280,7 @@ func (r *ExecRunner) EnsureIndicator(uid int, binary string) error {
 	}
 	if exts, changed := addStrv(parseStrv(cur), IndicatorExtension); changed {
 		if _, err := gs("set", "org.gnome.shell", "enabled-extensions", formatStrv(exts)); err != nil {
-			return fmt.Errorf("erweiterung einschalten: %w", err)
+			return fmt.Errorf("enabling extension: %w", err)
 		}
 	}
 	if v, err := gs("get", "org.gnome.shell", "disable-user-extensions"); err == nil && v == "true" {
@@ -288,14 +293,14 @@ func (r *ExecRunner) EnsureIndicator(uid int, binary string) error {
 		return nil
 	}
 	_, _, err = run(ctx, []string{"systemd-run", "--user", machine, "--unit=" + IndicatorUnit, "--collect", "--quiet",
-		"--description=zeitly Statusanzeige", "-p", "Restart=on-failure", "-p", "RestartSec=10", binary, "indicator"})
+		"--description=zeitly status indicator", "-p", "Restart=on-failure", "-p", "RestartSec=10", binary, "indicator"})
 	if err != nil {
-		return fmt.Errorf("statusanzeige starten: %w", err)
+		return fmt.Errorf("starting status indicator: %w", err)
 	}
 	return nil
 }
 
-// parseStrv liest eine GVariant-Stringliste wie "['a', 'b']" oder "@as []".
+// parseStrv reads a GVariant string list such as "['a', 'b']" or "@as []".
 func parseStrv(s string) []string {
 	s = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s), "@as"))
 	s = strings.TrimSuffix(strings.TrimPrefix(s, "["), "]")

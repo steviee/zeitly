@@ -1,6 +1,7 @@
-// Command zeitly-agent misst und begrenzt die Bildschirmzeit auf einem Rechner.
+// Command zeitly-agent measures and limits screen time on one machine.
 //
-// Subcommands: run | pam-check | status-dialog | reconcile | uninstall | --version
+// Subcommands: run | pam-check | status-dialog | indicator | reconcile |
+// uninstall | --version
 package main
 
 import (
@@ -11,8 +12,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/steviee/zeitly/internal/agent/locale"
 	"github.com/steviee/zeitly/internal/agent/reconcile"
 	"github.com/steviee/zeitly/internal/agent/state"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
 var version = "dev"
@@ -42,25 +45,41 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: zeitly-agent run | pam-check | status-dialog | indicator | reconcile | uninstall | --version")
+	fmt.Fprintln(os.Stderr, "usage: zeitly-agent run | pam-check | status-dialog | indicator | reconcile | uninstall | --version")
 	os.Exit(2)
 }
 
-// pamCheck wird von pam_exec aufgerufen (account-Phase). Bei einer
-// Ablehnung schreibt es den Text nach reconcile.PamMessageFile; pam_nologin
-// zeigt ihn dann als Fehlermeldung an und lehnt ab. Jeder Fehler lässt die
-// Anmeldung zu.
+// pamCheck is called by pam_exec (account phase) with PAM_USER set. On a
+// denial it writes the text, in the language of PAM_USER, to
+// reconcile.PamMessageFile; the next module in the same PAM stack run,
+// pam_nologin, sends it as an error message and denies. Every error allows
+// the login.
+//
+// The message file is shared by all logins because pam_nologin only takes
+// a fixed path. Two things keep one login from seeing or undoing another's
+// decision:
+//   - the file is replaced atomically right before pam_nologin reads it, in
+//     the same PAM stack run, so the reader always sees one whole message;
+//   - an allowed login never deletes a fresh message (see
+//     removeStalePamMessage): otherwise a denied login on another seat
+//     could find the file gone between pam-check and pam_nologin and be let
+//     in. Allowed logins skip pam_nologin, so a leftover file is harmless.
+//
+// What remains: two denied logins of different accounts in the same few
+// milliseconds may show each other's text. Both are still denied.
 func pamCheck() (code int) {
 	defer func() {
 		if recover() != nil {
 			code = 0
 		}
 		if code == 0 {
-			_ = os.Remove(reconcile.PamMessageFile)
+			removeStalePamMessage(reconcile.PamMessageFile, time.Now())
 		}
 	}()
+	name := os.Getenv("PAM_USER")
+	lang := func(u string) i18n.Lang { return locale.ForUser("/", u) }
 	code, msg := state.PamCheck(state.PamCheckDeps{
-		User: os.Getenv("PAM_USER"),
+		User: name,
 		LookupUID: func(name string) (int, error) {
 			u, err := user.Lookup(name)
 			if err != nil {
@@ -68,25 +87,42 @@ func pamCheck() (code int) {
 			}
 			return strconv.Atoi(u.Uid)
 		},
-		Ask: askAgent,
-		Dir: state.DefaultDir,
-		Now: time.Now(),
+		Ask:  askAgent,
+		Lang: lang,
+		Dir:  state.DefaultDir,
+		Now:  time.Now(),
 	})
 	if code != 0 {
 		if msg == "" {
-			msg = "Anmeldung von zeitly gesperrt."
+			msg = lang(name).T("agent.pam.generic")
 		}
-		if err := writePamMessage(msg); err != nil {
+		if err := writePamMessage(reconcile.PamMessageFile, msg); err != nil {
 			fmt.Fprintln(os.Stderr, "zeitly:", err)
-			return 0 // ohne Meldungsdatei würde pam_nologin durchlassen; konsistent bleiben
+			return 0 // without a message file pam_nologin would let it through; stay consistent
 		}
 	}
 	return code
 }
 
-// writePamMessage legt den Ablehnungstext atomar ab (lesbar für pam_nologin).
-func writePamMessage(msg string) error {
-	dir := filepath.Dir(reconcile.PamMessageFile)
+// pamMessageMaxAge is how old the message file must be before an allowed
+// login removes it. A denied login reads it within milliseconds.
+const pamMessageMaxAge = 30 * time.Second
+
+// removeStalePamMessage deletes the message file if it is older than
+// pamMessageMaxAge, so no stale denial lingers if PAM ever reaches
+// pam_nologin without pam-check (for example a missing binary).
+func removeStalePamMessage(path string, now time.Time) {
+	fi, err := os.Stat(path)
+	if err != nil || now.Sub(fi.ModTime()) < pamMessageMaxAge {
+		return
+	}
+	_ = os.Remove(path)
+}
+
+// writePamMessage stores the denial text atomically (readable for
+// pam_nologin).
+func writePamMessage(path, msg string) error {
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -106,12 +142,12 @@ func writePamMessage(msg string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), reconcile.PamMessageFile)
+	return os.Rename(f.Name(), path)
 }
 
-// askAgent fragt den laufenden Agenten über den lokalen Socket. Antwortet
-// er nicht, entscheidet der gespeicherte Zustand.
+// askAgent asks the running agent via the local socket. If it does not
+// answer, the saved state decides.
 var askAgent func(user string) (bool, string, error)
 
-// pamSocketTimeout begrenzt die Wartezeit des PAM-Checks auf den Agenten.
+// pamSocketTimeout limits how long the PAM check waits for the agent.
 const pamSocketTimeout = time.Second

@@ -1,7 +1,7 @@
-// Package sock ist der lokale Unix-Socket des Agenten. Über ihn fragen der
-// Status-Dialog (als Konto), der PAM-Check (als root) und der pacman-Hook
-// (als root) den laufenden Agenten. Die UID des Aufrufers stammt immer aus
-// SO_PEERCRED, nie aus der Nachricht.
+// Package sock is the agent's local Unix socket. Through it the status
+// dialog and indicator (as the account), the PAM check (as root) and the
+// pacman hook (as root) ask the running agent. The caller's UID always
+// comes from SO_PEERCRED, never from the message.
 package sock
 
 import (
@@ -19,36 +19,45 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/steviee/zeitly/internal/budget"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
-// DefaultPath ist der Socket auf dem Client.
+// DefaultPath is the socket on the client.
 const DefaultPath = "/run/zeitly/agent.sock"
 
-// Handler beantwortet Anfragen am Socket.
+// Handler answers requests on the socket.
 type Handler interface {
 	Status(uid int) (remainingMin int, unlimited bool, verdict budget.Verdict, managed bool)
-	// Request liefert Fehler mit Texten wie "offline", "gesperrt",
-	// "bereits offen", "nicht verwaltet".
+	// Request returns errors with codes such as "offline", "locked",
+	// "already open", "not managed" (see statusdialog.RequestErrorText).
+	// PamCheck's message is already in the language of user.
 	Request(uid, minutes int, reason string) error
 	PamCheck(user string) (allow bool, msg string)
 	Reconcile() error
 }
 
-// StatusExtra kann ein Handler zusätzlich anbieten: Stand der Anfragen.
+// StatusExtra may additionally be offered by a Handler: state of requests.
 type StatusExtra interface {
 	StatusExtra(uid int) (requestOpen, requestBlocked, offline bool)
 }
 
-// Request ist eine Anfrage, eine JSON-Zeile.
+// LangProvider may additionally be offered by a Handler: the language of an
+// account. The agent (root) can read AccountsService, the status dialog and
+// indicator (running as the account) cannot, so they take it from "status".
+type LangProvider interface {
+	AccountLang(uid int) i18n.Lang
+}
+
+// Request is a request, one JSON line.
 type Request struct {
 	Op      string `json:"op"` // status | request | pamcheck | reconcile
 	Minutes int    `json:"minutes,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	User    string `json:"user,omitempty"`
-	UID     int    `json:"uid,omitempty"` // wird ignoriert
+	UID     int    `json:"uid,omitempty"` // ignored
 }
 
-// Response ist die Antwort, eine JSON-Zeile.
+// Response is the answer, one JSON line.
 type Response struct {
 	Error        string `json:"error,omitempty"`
 	RemainingMin int    `json:"remaining_min,omitempty"`
@@ -56,28 +65,29 @@ type Response struct {
 	Verdict      string `json:"verdict,omitempty"`
 	Managed      bool   `json:"managed,omitempty"`
 	Allow        bool   `json:"allow,omitempty"`
-	// Zusatzangaben zu „status“ für Statusanzeige und Dialog.
+	// Extra details of "status" for the indicator and the dialog.
 	RequestOpen    bool   `json:"request_open,omitempty"`
 	RequestBlocked bool   `json:"request_blocked,omitempty"`
-	Offline        bool   `json:"offline,omitempty"` // Anfragen gerade nicht möglich (kein Server oder Netz)
+	Offline        bool   `json:"offline,omitempty"` // requests not possible right now (no server or network)
 	Message        string `json:"message,omitempty"`
+	Lang           string `json:"lang,omitempty"` // the account's language ("en", "de"); empty from older agents
 }
 
-// Server lauscht auf dem Socket.
+// Server listens on the socket.
 type Server struct {
 	Path    string
 	Handler Handler
-	// PeerUID ermittelt die UID des Aufrufers; nil = SO_PEERCRED.
+	// PeerUID determines the caller's UID; nil = SO_PEERCRED.
 	PeerUID func(net.Conn) (int, error)
 }
 
-// Serve läuft, bis ctx endet. ready wird geschlossen, sobald der Socket
-// bereitsteht (darf nil sein).
+// Serve runs until ctx ends. ready is closed as soon as the socket is
+// ready (may be nil).
 func (s *Server) Serve(ctx context.Context, ready chan<- struct{}) error {
 	if err := os.MkdirAll(filepath.Dir(s.Path), 0o755); err != nil {
 		return err
 	}
-	_ = os.Remove(s.Path) // veralteter Socket nach Absturz
+	_ = os.Remove(s.Path) // stale socket after a crash
 	ln, err := net.Listen("unix", s.Path)
 	if err != nil {
 		return err
@@ -117,10 +127,10 @@ func (s *Server) Serve(ctx context.Context, ready chan<- struct{}) error {
 
 func (s *Server) handle(c net.Conn, peer func(net.Conn) (int, error)) {
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(time.Minute)) // Anfrage an den Server, Reconcile
+	_ = c.SetDeadline(time.Now().Add(time.Minute)) // request to the server, reconcile
 	uid, err := peer(c)
 	if err != nil {
-		writeResp(c, Response{Error: "unbekannter Aufrufer"})
+		writeResp(c, Response{Error: "unknown caller"})
 		return
 	}
 	line, err := bufio.NewReader(c).ReadBytes('\n')
@@ -129,7 +139,7 @@ func (s *Server) handle(c net.Conn, peer func(net.Conn) (int, error)) {
 	}
 	var req Request
 	if err := json.Unmarshal(line, &req); err != nil {
-		writeResp(c, Response{Error: "ungültige Anfrage"})
+		writeResp(c, Response{Error: "invalid request"})
 		return
 	}
 	writeResp(c, s.dispatch(uid, req))
@@ -144,6 +154,9 @@ func (s *Server) dispatch(uid int, req Request) Response {
 		if x, ok := h.(StatusExtra); ok {
 			resp.RequestOpen, resp.RequestBlocked, resp.Offline = x.StatusExtra(uid)
 		}
+		if x, ok := h.(LangProvider); ok {
+			resp.Lang = string(x.AccountLang(uid))
+		}
 		return resp
 	case "request":
 		if err := h.Request(uid, req.Minutes, req.Reason); err != nil {
@@ -152,20 +165,20 @@ func (s *Server) dispatch(uid int, req Request) Response {
 		return Response{}
 	case "pamcheck":
 		if uid != 0 {
-			return Response{Error: "verboten"}
+			return Response{Error: "forbidden"}
 		}
 		allow, msg := h.PamCheck(req.User)
 		return Response{Allow: allow, Message: msg}
 	case "reconcile":
 		if uid != 0 {
-			return Response{Error: "verboten"}
+			return Response{Error: "forbidden"}
 		}
 		if err := h.Reconcile(); err != nil {
 			return Response{Error: err.Error()}
 		}
 		return Response{}
 	}
-	return Response{Error: "unbekannte Operation"}
+	return Response{Error: "unknown operation"}
 }
 
 func writeResp(c net.Conn, r Response) {
@@ -173,11 +186,11 @@ func writeResp(c net.Conn, r Response) {
 	_, _ = c.Write(append(b, '\n'))
 }
 
-// PeerCred liest die UID des Aufrufers per SO_PEERCRED.
+// PeerCred reads the caller's UID via SO_PEERCRED.
 func PeerCred(c net.Conn) (int, error) {
 	uc, ok := c.(*net.UnixConn)
 	if !ok {
-		return 0, errors.New("keine Unix-Verbindung")
+		return 0, errors.New("not a Unix connection")
 	}
 	raw, err := uc.SyscallConn()
 	if err != nil {
@@ -196,16 +209,16 @@ func PeerCred(c net.Conn) (int, error) {
 	return int(cred.Uid), nil
 }
 
-// CallTimeout begrenzt einen Aufruf von Call.
+// CallTimeout limits one call of Call.
 var CallTimeout = 5 * time.Second
 
-// Call schickt eine Anfrage und liest die Antwort. Enthält die Antwort einen
-// Fehler, liefert Call ihn zusätzlich als error.
+// Call sends a request and reads the answer. If the answer contains an
+// error, Call also returns it as error.
 func Call(path string, req Request, resp *Response) error {
 	return CallTimeoutPath(path, CallTimeout, req, resp)
 }
 
-// CallTimeoutPath ist Call mit eigenem Timeout.
+// CallTimeoutPath is Call with its own timeout.
 func CallTimeoutPath(path string, timeout time.Duration, req Request, resp *Response) error {
 	c, err := net.DialTimeout("unix", path, timeout)
 	if err != nil {

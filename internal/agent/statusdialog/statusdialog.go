@@ -1,100 +1,114 @@
-// Package statusdialog ist der Status-Starter „zeitly“ in der Sitzung eines
-// Kontos: Restzeit anzeigen und auf Wunsch mehr Zeit anfragen (Spec 6.5).
+// Package statusdialog is the "zeitly" status launcher in an account's
+// session: show the remaining time and, if wanted, ask for more time
+// (spec 6.5).
 package statusdialog
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/steviee/zeitly/internal/agent/sock"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
-// Deps kapselt Socket und Dialoge für Tests.
+// Deps wraps the socket and the dialogs for tests.
 type Deps struct {
 	Call     func(req sock.Request, resp *sock.Response) error
-	Question func(text, ok, cancel string) bool           // zenity --question
-	Dialog   func() (minutes int, reason string, ok bool) // Anfrage-Dialog
-	Info     func(text string)                            // zenity --info
-	Error    func(text string)                            // zenity --error
+	Question func(text, ok, cancel string) bool                         // zenity --question
+	Dialog   func(lang i18n.Lang) (minutes int, reason string, ok bool) // request dialog
+	Info     func(text string)                                          // zenity --info
+	Error    func(text string)                                          // zenity --error
+	// Lang is the fallback language when the agent does not say which one
+	// the account uses (agent unreachable or older than this binary).
+	Lang i18n.Lang
 }
 
-// StatusText formuliert die Statuszeile.
-func StatusText(r sock.Response) (text string, canRequest bool) {
+// LangOf returns the account's language from a status answer, or fallback
+// if the answer has none.
+func LangOf(r sock.Response, fallback i18n.Lang) i18n.Lang {
+	if l := i18n.Lang(r.Lang); i18n.Valid(l) {
+		return l
+	}
+	return fallback
+}
+
+// StatusText phrases the status line.
+func StatusText(l i18n.Lang, r sock.Response) (text string, canRequest bool) {
 	switch {
 	case !r.Managed:
-		return "Dieses Konto wird von zeitly nicht verwaltet.", false
+		return l.T("agent.status.not_managed"), false
 	case r.Verdict == "locked_manual":
-		return "Von deinen Eltern gesperrt.", false
+		return l.T("agent.status.locked_manual"), false
 	case r.Verdict == "locked_network":
-		return "Keine Netzwerkverbindung.", false
+		return l.T("agent.status.offline"), false
 	case r.Unlimited:
-		return "Heute ohne Zeitlimit.", false
+		return l.T("agent.status.unlimited"), false
 	case r.RequestOpen:
-		return fmt.Sprintf("Heute noch %d Minuten Bildschirmzeit. Deine Anfrage ist unterwegs.", r.RemainingMin), false
-	case r.RemainingMin == 1:
-		return "Heute noch 1 Minute Bildschirmzeit.", true
+		return l.N("agent.status.remaining_open", r.RemainingMin), false
 	}
-	return fmt.Sprintf("Heute noch %d Minuten Bildschirmzeit.", r.RemainingMin), true
+	return l.N("agent.status.remaining", r.RemainingMin), true
 }
 
-// Run zeigt den Status und führt ggf. durch die Anfrage.
+// Run shows the status and, if wanted, walks through the request.
 func Run(d Deps) {
 	var st sock.Response
 	if err := d.Call(sock.Request{Op: "status"}, &st); err != nil {
-		d.Error("zeitly ist gerade nicht erreichbar.")
+		d.Error(d.Lang.T("agent.status.unreachable"))
 		return
 	}
-	text, canRequest := StatusText(st)
+	l := LangOf(st, d.Lang)
+	text, canRequest := StatusText(l, st)
 	if !canRequest {
 		d.Info(text)
 		return
 	}
-	if !d.Question(text, "Mehr Zeit anfragen", "Schließen") {
+	if !d.Question(text, l.T("agent.status.ask"), l.T("agent.status.close")) {
 		return
 	}
-	Ask(d)
+	Ask(d, l)
 }
 
-// Ask zeigt den Anfrage-Dialog und schickt die Anfrage (auch aus der
-// Statusanzeige in der oberen Leiste).
-func Ask(d Deps) {
-	min, reason, ok := d.Dialog()
+// Ask shows the request dialog and sends the request (also from the status
+// indicator in the top bar).
+func Ask(d Deps, l i18n.Lang) {
+	min, reason, ok := d.Dialog(l)
 	if !ok {
 		return
 	}
 	var resp sock.Response
 	if err := d.Call(sock.Request{Op: "request", Minutes: min, Reason: reason}, &resp); err != nil {
-		d.Error(RequestErrorText(err.Error()))
+		d.Error(RequestErrorText(l, err.Error()))
 		return
 	}
-	d.Info(fmt.Sprintf("Anfrage über %d Minuten ist unterwegs. Du bekommst Bescheid.", min))
+	d.Info(l.T("agent.request.sent.body", min))
 }
 
-// RequestErrorText übersetzt Fehler des Agenten in Sätze für Kinder.
-func RequestErrorText(code string) string {
+// RequestErrorText turns an error code from the agent or the server into a
+// sentence for children. Older servers send German codes ("abgeschaltet",
+// "gesperrt", …), so both spellings are understood.
+func RequestErrorText(l i18n.Lang, code string) string {
 	if n, ok := strings.CutPrefix(code, "limit:"); ok {
 		if n == "1" {
-			return "Du hast heute schon eine Anfrage gestellt."
+			return l.T("agent.reqerr.limit_one")
 		}
-		return "Du hast heute schon " + n + " Anfragen gestellt."
+		return l.T("agent.reqerr.limit", n)
 	}
 	if n, ok := strings.CutPrefix(code, "pause:"); ok {
 		if n == "1" {
-			return "Bitte warte noch eine Minute, bevor du wieder fragst."
+			return l.T("agent.reqerr.pause_one")
 		}
-		return "Bitte warte noch " + n + " Minuten, bevor du wieder fragst."
+		return l.T("agent.reqerr.pause", n)
 	}
 	switch code {
-	case "abgeschaltet":
-		return "Heute sind keine Anfragen mehr möglich."
+	case "disabled", "abgeschaltet":
+		return l.T("agent.reqerr.disabled")
 	case "offline":
-		return "Ohne Netzwerkverbindung kann keine Zeit angefragt werden."
-	case "gesperrt":
-		return "Während einer Sperre kann keine Zeit angefragt werden."
-	case "bereits offen":
-		return "Es gibt schon eine offene Anfrage."
-	case "nicht verwaltet":
-		return "Dieses Konto wird von zeitly nicht verwaltet."
+		return l.T("agent.reqerr.offline")
+	case "locked", "gesperrt":
+		return l.T("agent.reqerr.locked")
+	case "already open", "bereits offen":
+		return l.T("agent.reqerr.already_open")
+	case "not managed", "nicht verwaltet":
+		return l.T("agent.reqerr.not_managed")
 	}
-	return "Die Anfrage hat nicht geklappt: " + code
+	return l.T("agent.reqerr.other", code)
 }

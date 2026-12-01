@@ -4,33 +4,42 @@ import (
 	"fmt"
 
 	"github.com/steviee/zeitly/internal/agent/sock"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
-// ViewFor macht aus der Antwort des Agenten, was die Anzeige zeigt.
-func ViewFor(r sock.Response, err error) View {
+// ViewFor turns the agent's answer into what the indicator shows, in
+// language l.
+func ViewFor(l i18n.Lang, r sock.Response, err error) View {
+	v := View{Title: l.T("agent.indicator.title"), RequestLabel: l.T("agent.indicator.request")}
 	if err != nil {
-		return View{Label: "", Info: "zeitly ist gerade nicht erreichbar"}
+		v.Info = l.T("agent.indicator.unreachable")
+		return v
 	}
 	switch {
 	case r.Verdict == "locked_manual":
-		return View{Label: "gesperrt", Info: "Von deinen Eltern gesperrt"}
+		v.Label, v.Info = l.T("agent.indicator.locked"), l.T("agent.indicator.locked_info")
+		return v
 	case r.Verdict == "locked_network":
-		return View{Label: "kein Netz", Info: "Keine Netzwerkverbindung"}
+		v.Label, v.Info = l.T("agent.indicator.offline"), l.T("agent.indicator.offline_info")
+		return v
 	case r.Unlimited:
-		return View{Info: "Heute ohne Zeitlimit"}
+		v.Info = l.T("agent.indicator.unlimited")
+		return v
 	}
-	v := View{Label: Label(r.RemainingMin), CanRequest: !r.RequestOpen && !r.RequestBlocked && !r.Offline}
-	v.Info = fmt.Sprintf("Heute noch %s Bildschirmzeit", minutesText(r.RemainingMin))
+	v.Label = Label(r.RemainingMin)
+	v.CanRequest = !r.RequestOpen && !r.RequestBlocked && !r.Offline
+	v.Info = l.T("agent.indicator.remaining", duration(l, r.RemainingMin))
 	switch {
 	case r.RequestOpen:
-		v.Info += " · Anfrage ist unterwegs"
+		v.Info += " · " + l.T("agent.indicator.request_open")
 	case r.Offline:
-		v.Info += " · Anfragen gerade nicht möglich"
+		v.Info += " · " + l.T("agent.indicator.request_offline")
 	}
 	return v
 }
 
-// Label formatiert Restminuten kurz: „25 min“, „1:05 h“.
+// Label formats remaining minutes briefly: "25 min", "1:05 h". The format
+// reads the same in English and German.
 func Label(min int) string {
 	if min < 60 {
 		return fmt.Sprintf("%d min", min)
@@ -38,15 +47,14 @@ func Label(min int) string {
 	return fmt.Sprintf("%d:%02d h", min/60, min%60)
 }
 
-func minutesText(n int) string {
-	if n == 1 {
-		return "1 Minute"
+// duration spells out remaining minutes: "25 minutes", "2 hours",
+// "1 h 5 min".
+func duration(l i18n.Lang, n int) string {
+	switch {
+	case n < 60:
+		return l.N("agent.minutes", n)
+	case n%60 == 0:
+		return l.N("agent.hours", n/60)
 	}
-	if n < 60 {
-		return fmt.Sprintf("%d Minuten", n)
-	}
-	if n%60 == 0 {
-		return fmt.Sprintf("%d Stunden", n/60)
-	}
-	return fmt.Sprintf("%d h %d min", n/60, n%60)
+	return l.T("agent.hours_minutes", n/60, n%60)
 }

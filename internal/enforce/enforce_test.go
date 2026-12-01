@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/steviee/zeitly/internal/budget"
+	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/netwatch"
 )
 
@@ -22,7 +23,7 @@ func in(now time.Time, v budget.Verdict, rem int) Input {
 	return Input{
 		Now: now, UID: 1000, Verdict: v, RemainingMin: rem,
 		Net: netwatch.Online, Sessions: oneSess, RequestAllowed: true,
-		DayStart: day, NextReset: nextDay,
+		DayStart: day, NextReset: nextDay, Lang: i18n.DE,
 	}
 }
 
@@ -52,7 +53,7 @@ func TestWarningsOncePerThreshold(t *testing.T) {
 			t.Errorf("warning %d: %+v", i, a)
 		}
 	}
-	// Neustart: gespeicherter Zustand verhindert doppelte Warnung.
+	// Restart: the saved state prevents a duplicate warning.
 	e2 := New(e.Memory())
 	if acts := e2.Step(in(t0.Add(10*time.Minute), budget.Allowed, 1)); len(acts) != 0 {
 		t.Errorf("after restart: %+v", acts)
@@ -89,7 +90,7 @@ func TestNoWarningWithoutSession(t *testing.T) {
 	if acts := e.Step(i); len(acts) != 0 {
 		t.Errorf("got %+v", acts)
 	}
-	// Meldet sich das Konto an, kommt die Warnung.
+	// Once the account logs in, the warning comes.
 	if acts := e.Step(in(t0.Add(time.Minute), budget.Allowed, 5)); len(acts) != 1 {
 		t.Errorf("after login: %+v", acts)
 	}
@@ -108,7 +109,7 @@ func TestGrantRearmsWarnings(t *testing.T) {
 	e := New(nil)
 	e.Step(in(t0, budget.Allowed, 10))
 	e.Step(in(t0.Add(time.Minute), budget.Allowed, 9))
-	e.Step(in(t0.Add(2*time.Minute), budget.Allowed, 24)) // +15 gutgeschrieben
+	e.Step(in(t0.Add(2*time.Minute), budget.Allowed, 24)) // +15 granted
 	acts := e.Step(in(t0.Add(16*time.Minute), budget.Allowed, 10))
 	if len(acts) != 1 || acts[0].Title != "Noch 10 Minuten Bildschirmzeit" {
 		t.Errorf("got %+v", acts)
@@ -147,7 +148,7 @@ func TestLockThenTerminate(t *testing.T) {
 	if !ids["2"] || !ids["c3"] {
 		t.Errorf("sessions: %v", ids)
 	}
-	// Restart mitten in der Sperre: keine erneute Sperr-Benachrichtigung.
+	// Restart in the middle of a lock: no second lock notification.
 	e2 := New(e.Memory())
 	i.Sessions = nil
 	if acts := e2.Step(i); len(acts) != 0 {
@@ -249,14 +250,14 @@ func TestNetCountdownNotices(t *testing.T) {
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %q", got)
 	}
-	// Netz zurück, neuer Ausfall: Hinweise erneut.
+	// Network back, new outage: notices again.
 	i := in(t0.Add(10*time.Minute), budget.Allowed, 60)
 	e.Step(i)
 	i.Now, i.Net, i.NetLeft = t0.Add(13*time.Minute), netwatch.Countdown, 15*time.Minute
 	if acts := e.Step(i); len(acts) != 1 {
 		t.Errorf("new outage: %+v", acts)
 	}
-	// Neustart mitten im Countdown: keine Wiederholung.
+	// Restart in the middle of the countdown: no repetition.
 	i.Now, i.NetLeft = t0.Add(14*time.Minute), 14*time.Minute
 	if acts := New(e.Memory()).Step(i); len(acts) != 0 {
 		t.Errorf("restart: %+v", acts)
@@ -301,12 +302,12 @@ func TestLockOffersRequest(t *testing.T) {
 			t.Errorf("notify: %+v", a)
 		}
 	}
-	// Manuelle Sperre: nie ein Anfrage-Knopf.
+	// Manual lock: never a request button.
 	i = in(t0, budget.LockedManual, 0)
 	i.RequestAllowed = true
 	for _, a := range New(nil).Step(i) {
 		if a.RequestButton {
-			t.Errorf("Knopf bei manueller Sperre: %+v", a)
+			t.Errorf("button during manual lock: %+v", a)
 		}
 	}
 }
@@ -318,13 +319,13 @@ func TestOpenRequestDelaysTerminate(t *testing.T) {
 	e.Step(i)
 	i.Now = t0.Add(TerminateAfter)
 	if acts := e.Step(i); count(acts, Terminate) != 0 {
-		t.Fatalf("nach 2 min trotz offener Anfrage beendet: %+v", acts)
+		t.Fatalf("terminated after 2 min despite an open request: %+v", acts)
 	}
 	i.Now = t0.Add(TerminateAfterRequest)
 	if acts := e.Step(i); count(acts, Terminate) == 0 {
-		t.Fatalf("nach 5 min nicht beendet: %+v", acts)
+		t.Fatalf("not terminated after 5 min: %+v", acts)
 	}
-	// Wird die Anfrage abgelehnt, gilt wieder die kurze Frist.
+	// Once the request is denied, the short deadline applies again.
 	e = New(nil)
 	i = in(t0, budget.LockedBudget, 0)
 	i.RequestOpen = true
@@ -332,6 +333,58 @@ func TestOpenRequestDelaysTerminate(t *testing.T) {
 	i.RequestOpen = false
 	i.Now = t0.Add(TerminateAfter)
 	if acts := e.Step(i); count(acts, Terminate) == 0 {
-		t.Fatalf("nach Ablehnung nicht nach 2 min beendet: %+v", acts)
+		t.Fatalf("not terminated 2 min after denial: %+v", acts)
+	}
+}
+
+// TestEnglishTexts: an English account gets English notifications, and the
+// action carries the language for the runner's own labels.
+func TestEnglishTexts(t *testing.T) {
+	i := in(t0, budget.Allowed, 1)
+	i.Lang = i18n.EN
+	acts := New(nil).Step(i)
+	if len(acts) != 1 || acts[0].Title != "1 minute of screen time left" ||
+		acts[0].Body != "After that, your session will be locked." || acts[0].Lang != i18n.EN {
+		t.Errorf("warning: %+v", acts)
+	}
+	i = in(t0, budget.Allowed, 10)
+	i.Lang = i18n.EN
+	if acts := New(nil).Step(i); len(acts) != 1 || acts[0].Title != "10 minutes of screen time left" {
+		t.Errorf("warning: %+v", acts)
+	}
+	for _, c := range []struct {
+		v           budget.Verdict
+		title, body string
+	}{
+		{budget.LockedManual, "Locked", "Locked by your parents."},
+		{budget.LockedNetwork, "No network connection", "Your session has been locked."},
+		{budget.LockedBudget, "Screen time is up for today", "Back at 04:00."},
+	} {
+		i := in(t0, c.v, 0)
+		i.Lang, i.RequestAllowed = i18n.EN, false
+		var n *Action
+		acts := New(nil).Step(i)
+		for k := range acts {
+			if acts[k].Kind == Notify {
+				n = &acts[k]
+			}
+		}
+		if n == nil || n.Title != c.title || n.Body != c.body {
+			t.Errorf("%v: %+v", c.v, acts)
+		}
+	}
+	i = in(t0, budget.Allowed, 60)
+	i.Lang, i.Net, i.NetLeft = i18n.EN, netwatch.Countdown, 5*time.Minute
+	if acts := New(nil).Step(i); len(acts) != 1 || acts[0].Title != "No network connection" || acts[0].Body != "Locking in 5 minutes." {
+		t.Errorf("network: %+v", acts)
+	}
+}
+
+// TestNoLanguageIsEnglish: an Input without a language falls back to English.
+func TestNoLanguageIsEnglish(t *testing.T) {
+	i := in(t0, budget.Allowed, 5)
+	i.Lang = ""
+	if acts := New(nil).Step(i); len(acts) != 1 || acts[0].Title != "5 minutes of screen time left" {
+		t.Errorf("got %+v", acts)
 	}
 }

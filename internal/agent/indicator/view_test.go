@@ -5,27 +5,49 @@ import (
 	"testing"
 
 	"github.com/steviee/zeitly/internal/agent/sock"
+	"github.com/steviee/zeitly/internal/i18n"
 )
 
 func TestViewFor(t *testing.T) {
 	cases := []struct {
-		r    sock.Response
-		err  error
-		want View
+		r      sock.Response
+		err    error
+		label  string
+		en, de string
+		canReq bool
 	}{
-		{sock.Response{Managed: true, RemainingMin: 25, Verdict: "allowed"}, nil,
-			View{Label: "25 min", Info: "Heute noch 25 Minuten Bildschirmzeit", CanRequest: true}},
-		{sock.Response{Managed: true, RemainingMin: 65, Verdict: "allowed", RequestOpen: true}, nil,
-			View{Label: "1:05 h", Info: "Heute noch 1 h 5 min Bildschirmzeit · Anfrage ist unterwegs"}},
-		{sock.Response{Managed: true, RemainingMin: 0, Verdict: "locked_budget", RequestBlocked: true}, nil,
-			View{Label: "0 min", Info: "Heute noch 0 Minuten Bildschirmzeit"}},
-		{sock.Response{Managed: true, Verdict: "locked_manual"}, nil, View{Label: "gesperrt", Info: "Von deinen Eltern gesperrt"}},
-		{sock.Response{Managed: true, Unlimited: true, Verdict: "allowed"}, nil, View{Info: "Heute ohne Zeitlimit"}},
-		{sock.Response{}, errors.New("x"), View{Info: "zeitly ist gerade nicht erreichbar"}},
+		{sock.Response{Managed: true, RemainingMin: 25, Verdict: "allowed"}, nil, "25 min",
+			"25 minutes of screen time left today", "Heute noch 25 Minuten Bildschirmzeit", true},
+		{sock.Response{Managed: true, RemainingMin: 1, Verdict: "allowed"}, nil, "1 min",
+			"1 minute of screen time left today", "Heute noch 1 Minute Bildschirmzeit", true},
+		{sock.Response{Managed: true, RemainingMin: 120, Verdict: "allowed"}, nil, "2:00 h",
+			"2 hours of screen time left today", "Heute noch 2 Stunden Bildschirmzeit", true},
+		{sock.Response{Managed: true, RemainingMin: 65, Verdict: "allowed", RequestOpen: true}, nil, "1:05 h",
+			"1 h 5 min of screen time left today · Request on its way", "Heute noch 1 h 5 min Bildschirmzeit · Anfrage ist unterwegs", false},
+		{sock.Response{Managed: true, RemainingMin: 30, Verdict: "allowed", Offline: true}, nil, "30 min",
+			"30 minutes of screen time left today · Requests not possible right now", "Heute noch 30 Minuten Bildschirmzeit · Anfragen gerade nicht möglich", false},
+		{sock.Response{Managed: true, RemainingMin: 0, Verdict: "locked_budget", RequestBlocked: true}, nil, "0 min",
+			"0 minutes of screen time left today", "Heute noch 0 Minuten Bildschirmzeit", false},
+		{sock.Response{Managed: true, Verdict: "locked_manual"}, nil, "", "Locked by your parents", "Von deinen Eltern gesperrt", false},
+		{sock.Response{Managed: true, Verdict: "locked_network"}, nil, "", "No network connection", "Keine Netzwerkverbindung", false},
+		{sock.Response{Managed: true, Unlimited: true, Verdict: "allowed"}, nil, "", "No time limit today", "Heute ohne Zeitlimit", false},
+		{sock.Response{}, errors.New("x"), "", "zeitly can't be reached right now", "zeitly ist gerade nicht erreichbar", false},
 	}
 	for _, c := range cases {
-		if got := ViewFor(c.r, c.err); got != c.want {
-			t.Errorf("%+v: %+v, erwartet %+v", c.r, got, c.want)
+		for _, l := range []i18n.Lang{i18n.EN, i18n.DE} {
+			want := View{Label: c.label, Info: c.en, CanRequest: c.canReq, Title: "Screen time", RequestLabel: "Ask for more time …"}
+			if l == i18n.DE {
+				want.Info, want.Title, want.RequestLabel = c.de, "Bildschirmzeit", "Mehr Zeit anfragen …"
+			}
+			switch c.r.Verdict {
+			case "locked_manual":
+				want.Label = map[i18n.Lang]string{i18n.EN: "locked", i18n.DE: "gesperrt"}[l]
+			case "locked_network":
+				want.Label = map[i18n.Lang]string{i18n.EN: "offline", i18n.DE: "kein Netz"}[l]
+			}
+			if got := ViewFor(l, c.r, c.err); got != want {
+				t.Errorf("%s %+v:\n got  %+v\n want %+v", l, c.r, got, want)
+			}
 		}
 	}
 }
