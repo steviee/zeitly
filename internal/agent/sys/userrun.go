@@ -168,3 +168,14 @@ func parseZenity(out string, exitCode int) (minutes int, reason string, ok bool)
 	}
 	return 0, "", false
 }
+
+// RequestDialogArgs liefert den zenity-Aufruf des Anfrage-Dialogs für
+// Prozesse, die bereits in der Sitzung des Kontos laufen.
+func RequestDialogArgs() []string {
+	return buildRequestDialog("", nil)[5:]
+}
+
+// ParseZenity wertet die Ausgabe des Anfrage-Dialogs aus.
+func ParseZenity(out string, exitCode int) (minutes int, reason string, ok bool) {
+	return parseZenity(out, exitCode)
+}

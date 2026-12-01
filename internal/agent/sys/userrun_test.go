@@ -91,3 +91,10 @@ func TestDefaultRoute(t *testing.T) {
 		t.Error("route without RTF_UP counted")
 	}
 }
+
+func TestRequestDialogArgs(t *testing.T) {
+	got := RequestDialogArgs()
+	if got[0] != "zenity" || got[1] != "--forms" {
+		t.Errorf("got %q", got)
+	}
+}

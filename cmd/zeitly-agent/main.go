@@ -24,6 +24,8 @@ func main() {
 		fmt.Println(version)
 	case "pam-check":
 		os.Exit(pamCheck())
+	case "status-dialog":
+		statusDialog()
 	default:
 		usage()
 	}
@@ -61,6 +63,9 @@ func pamCheck() (code int) {
 	return code
 }
 
-// askAgent fragt den laufenden Agenten über den lokalen Socket. Bis der
-// Socket existiert (Aufgabe 8), entscheidet der gespeicherte Zustand.
+// askAgent fragt den laufenden Agenten über den lokalen Socket. Antwortet
+// er nicht, entscheidet der gespeicherte Zustand.
 var askAgent func(user string) (bool, string, error)
+
+// pamSocketTimeout begrenzt die Wartezeit des PAM-Checks auf den Agenten.
+const pamSocketTimeout = time.Second
