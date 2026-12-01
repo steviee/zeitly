@@ -1,0 +1,101 @@
+package i18n
+
+// English texts of the agent: notifications, dialogs, the status indicator,
+// the status launcher and login denials. Written for children: short and
+// friendly.
+func init() {
+	register(EN, map[string]string{
+		// Durations.
+		"agent.minutes.one":   "%d minute",
+		"agent.minutes.other": "%d minutes",
+		"agent.hours.one":     "%d hour",
+		"agent.hours.other":   "%d hours",
+		"agent.hours_minutes": "%d h %d min",
+
+		// Notification sender. It must not match a .desktop file name such
+		// as "zeitly", or GNOME silently drops the notification.
+		"agent.notify.app":            "Screen time (zeitly)",
+		"agent.notify.request_button": "Ask for more time",
+
+		// Warnings before the lock (10/5/1 minutes left).
+		"agent.warn.title": "%s of screen time left",
+		"agent.warn.body":  "After that, your session will be locked.",
+
+		// Network loss.
+		"agent.net.title":     "No network connection",
+		"agent.net.countdown": "Locking in %s.",
+
+		// Lock notices.
+		"agent.lock.budget.title": "Screen time is up for today",
+		"agent.lock.budget.body":  "Back at %s.",
+		"agent.lock.manual.title": "Locked",
+		"agent.lock.manual.body":  "Locked by your parents.",
+		"agent.lock.network.body": "Your session has been locked.",
+		"agent.lock.can_request":  "You can still ask for more time.",
+
+		// Shown once when a session starts.
+		"agent.login.remaining": "%s of screen time left today",
+
+		// The "more time" flow.
+		"agent.request.approved.one":   "+%d minute approved",
+		"agent.request.approved.other": "+%d minutes approved",
+		"agent.request.denied":         "Request denied",
+		"agent.request.sent.title":     "Request sent",
+		"agent.request.sent.body":      "Your request for %d minutes is on its way. You'll hear back soon.",
+		"agent.request.failed.title":   "Request not sent",
+
+		// Request dialog (zenity).
+		"agent.dialog.title":   "Ask for more time",
+		"agent.dialog.text":    "How much extra time would you like?",
+		"agent.dialog.minutes": "Minutes",
+		"agent.dialog.reason":  "Reason (optional)",
+
+		// Status dialog of the zeitly launcher.
+		"agent.status.not_managed":          "This account is not managed by zeitly.",
+		"agent.status.locked_manual":        "Locked by your parents.",
+		"agent.status.offline":              "No network connection.",
+		"agent.status.unlimited":            "No time limit today.",
+		"agent.status.remaining.one":        "%d minute of screen time left today.",
+		"agent.status.remaining.other":      "%d minutes of screen time left today.",
+		"agent.status.remaining_open.one":   "%d minute of screen time left today. Your request is on its way.",
+		"agent.status.remaining_open.other": "%d minutes of screen time left today. Your request is on its way.",
+		"agent.status.ask":                  "Ask for more time",
+		"agent.status.close":                "Close",
+		"agent.status.unreachable":          "zeitly can't be reached right now.",
+
+		// Why a request could not be sent.
+		"agent.reqerr.limit_one":    "You've already sent a request today.",
+		"agent.reqerr.limit":        "You've already sent %s requests today.",
+		"agent.reqerr.pause_one":    "Please wait one more minute before asking again.",
+		"agent.reqerr.pause":        "Please wait %s more minutes before asking again.",
+		"agent.reqerr.disabled":     "No more requests are possible today.",
+		"agent.reqerr.offline":      "You can't ask for time without a network connection.",
+		"agent.reqerr.locked":       "You can't ask for time while you're locked.",
+		"agent.reqerr.already_open": "You already have an open request.",
+		"agent.reqerr.not_managed":  "This account is not managed by zeitly.",
+		"agent.reqerr.other":        "The request didn't work: %s",
+
+		// Status indicator in the top bar.
+		"agent.indicator.title":           "Screen time",
+		"agent.indicator.request":         "Ask for more time …",
+		"agent.indicator.unreachable":     "zeitly can't be reached right now",
+		"agent.indicator.locked":          "locked",
+		"agent.indicator.locked_info":     "Locked by your parents",
+		"agent.indicator.offline":         "offline",
+		"agent.indicator.offline_info":    "No network connection",
+		"agent.indicator.unlimited":       "No time limit today",
+		"agent.indicator.remaining":       "%s of screen time left today",
+		"agent.indicator.request_open":    "Request on its way",
+		"agent.indicator.request_offline": "Requests not possible right now",
+
+		// Login denials (shown by GDM, login and SSH).
+		"agent.pam.budget":  "No screen time left for today. Back at %s.",
+		"agent.pam.manual":  "Locked by your parents.",
+		"agent.pam.network": "No network connection. You can sign in again once the network is back.",
+		"agent.pam.generic": "Sign-in blocked by zeitly.",
+
+		// Status launcher zeitly.desktop.
+		"agent.desktop.name":    "zeitly",
+		"agent.desktop.comment": "Show screen time and ask for more time",
+	})
+}
