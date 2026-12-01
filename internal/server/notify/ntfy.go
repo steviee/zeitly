@@ -1,5 +1,10 @@
-// Package notify benachrichtigt die Eltern per ntfy über Zeitanfragen und
-// nimmt ihre Entscheidung über Einmal-Links entgegen (Spec 7.4).
+// Package notify tells the parents about time requests via ntfy and takes
+// their decision through one-time links (spec 7.4).
+//
+// Push texts and the pages behind the action links use the server language
+// (store.SettingLanguage, chosen on the Settings page), not a browser's:
+// a push has no browser, and the phone that taps a button may not be the
+// one that set up zeitly.
 package notify
 
 import (
@@ -13,28 +18,30 @@ import (
 	"time"
 
 	"github.com/steviee/zeitly/internal/budget"
+	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/server/store"
 )
 
-// Einstellungs-Schlüssel (Web-UI, Einstellungen).
+// Settings keys (web UI, Settings page).
 const (
-	SettingNtfyURL   = "ntfy_url"   // z. B. https://ntfy.sh
-	SettingNtfyTopic = "ntfy_topic" // leer: keine Benachrichtigung
+	SettingNtfyURL   = "ntfy_url"   // e.g. https://ntfy.sh
+	SettingNtfyTopic = "ntfy_topic" // empty: no notifications
 	SettingNtfyToken = "ntfy_token"
-	SettingPublicURL = "public_url" // Adresse des Web-UI im Heimnetz
+	SettingPublicURL = "public_url" // address of the web UI on the home network
 )
 
-// Sender benachrichtigt über eine neue Anfrage.
+// Sender notifies about a new request.
 type Sender interface {
 	Request(r store.Request, person string, device string) error
 }
 
-// Ntfy schickt Anfragen mit Aktionsknöpfen an ein ntfy-Topic.
+// Ntfy sends requests with action buttons to an ntfy topic.
 type Ntfy struct {
 	BaseURL, Topic, AuthToken, PublicURL string
 	Store                                *store.Store
 	HTTP                                 *http.Client
 	Now                                  func() time.Time // nil: time.Now
+	Lang                                 i18n.Lang        // language of the message; "" = i18n.Default
 }
 
 type action struct {
@@ -55,7 +62,7 @@ type message struct {
 	Actions  []action `json:"actions"`
 }
 
-// Request legt ein Einmal-Token an und schickt die Nachricht.
+// Request creates a one-time token and sends the message.
 func (n *Ntfy) Request(r store.Request, person, device string) error {
 	token, err := newToken()
 	if err != nil {
@@ -66,24 +73,25 @@ func (n *Ntfy) Request(r store.Request, person, device string) error {
 	}
 	base := strings.TrimRight(n.PublicURL, "/")
 	link := func(d string) string { return base + "/a/" + token + "?d=" + d }
-	body := fmt.Sprintf("Auf %s.", device)
-	if u := n.usageToday(r.PersonID); u != "" {
+	l := n.lang()
+	body := l.T("ntfy.on_device", device)
+	if u := n.usageToday(l, r.PersonID); u != "" {
 		body += " " + u
 	}
 	if r.Reason != "" {
-		body += " Grund: " + r.Reason
+		body += " " + l.T("ntfy.reason", r.Reason)
 	}
 	msg := message{
 		Topic:    n.Topic,
-		Title:    fmt.Sprintf("%s möchte %d Minuten mehr", person, r.Minutes),
+		Title:    l.N("ntfy.title", r.Minutes, person),
 		Message:  body,
 		Click:    base + "/requests",
 		Tags:     []string{"hourglass_flowing_sand"},
 		Priority: 4,
 		Actions: []action{
-			{Action: "http", Label: "+15", URL: link("15"), Method: http.MethodPost, Clear: true},
-			{Action: "http", Label: "+30", URL: link("30"), Method: http.MethodPost, Clear: true},
-			{Action: "http", Label: "Nein", URL: link("no"), Method: http.MethodPost, Clear: true},
+			{Action: "http", Label: l.T("ntfy.add", 15), URL: link("15"), Method: http.MethodPost, Clear: true},
+			{Action: "http", Label: l.T("ntfy.add", 30), URL: link("30"), Method: http.MethodPost, Clear: true},
+			{Action: "http", Label: l.T("ntfy.no"), URL: link("no"), Method: http.MethodPost, Clear: true},
 		},
 	}
 	b, err := json.Marshal(msg)
@@ -116,12 +124,20 @@ func (n *Ntfy) Request(r store.Request, person, device string) error {
 	return nil
 }
 
-// FromSettings liest die ntfy-Einstellungen bei jeder Anfrage neu, damit
-// Änderungen im UI sofort gelten. Ohne Topic wird nichts verschickt.
+func (n *Ntfy) lang() i18n.Lang {
+	if i18n.Valid(n.Lang) {
+		return n.Lang
+	}
+	return i18n.Default
+}
+
+// FromSettings reads the ntfy settings (and the server language) anew for
+// every request, so changes in the UI apply at once. Without a topic,
+// nothing is sent.
 type FromSettings struct {
 	Store     *store.Store
 	HTTP      *http.Client
-	PublicURL string // Standard, falls im UI nichts eingetragen ist
+	PublicURL string // default if nothing is set in the UI
 }
 
 func (f *FromSettings) Request(r store.Request, person, device string) error {
@@ -138,13 +154,14 @@ func (f *FromSettings) Request(r store.Request, person, device string) error {
 	if public == "" {
 		public = f.PublicURL
 	}
-	n := &Ntfy{BaseURL: base, Topic: topic, AuthToken: get(SettingNtfyToken), PublicURL: public, Store: f.Store, HTTP: f.HTTP}
+	n := &Ntfy{BaseURL: base, Topic: topic, AuthToken: get(SettingNtfyToken), PublicURL: public, Store: f.Store, HTTP: f.HTTP,
+		Lang: f.Store.Language()}
 	return n.Request(r, person, device)
 }
 
-// usageToday beschreibt die heutige Nutzung einer Person für die Eltern,
-// z. B. „Heute 2 h 10 min genutzt, davon 40 min Minecraft.“
-func (n *Ntfy) usageToday(personID int64) string {
+// usageToday describes a person's usage today for the parents, e.g.
+// "Used 2 h 10 min today, 40 min of it Minecraft."
+func (n *Ntfy) usageToday(l i18n.Lang, personID int64) string {
 	p, err := n.Store.GetPerson(personID)
 	if err != nil {
 		return ""
@@ -158,19 +175,20 @@ func (n *Ntfy) usageToday(personID int64) string {
 	if err != nil {
 		return ""
 	}
-	text := fmt.Sprintf("Heute %s genutzt.", fmtMin(used))
+	text := l.T("ntfy.used_today", fmtMin(l, used))
 	if apps, err := n.Store.AppUsage(personID, start, start.AddDate(0, 0, 1)); err == nil && len(apps) > 0 && used > 0 {
-		text = fmt.Sprintf("Heute %s genutzt, davon %s %s.", fmtMin(used), fmtMin(apps[0].Minutes), apps[0].Name)
+		text = l.T("ntfy.used_today_app", fmtMin(l, used), fmtMin(l, apps[0].Minutes), apps[0].Name)
 	}
 	return text
 }
 
-func fmtMin(n int) string {
+// fmtMin formats minutes as "1 h 20 min".
+func fmtMin(l i18n.Lang, n int) string {
 	if n < 60 {
-		return fmt.Sprintf("%d min", n)
+		return l.T("server.dur.min", n)
 	}
 	if n%60 == 0 {
-		return fmt.Sprintf("%d h", n/60)
+		return l.T("server.dur.h", n/60)
 	}
-	return fmt.Sprintf("%d h %d min", n/60, n%60)
+	return l.T("server.dur.hmin", n/60, n%60)
 }
