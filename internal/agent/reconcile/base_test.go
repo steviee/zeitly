@@ -80,7 +80,7 @@ func TestPamInsertIdempotent(t *testing.T) {
 		if firstAccount < 0 || lines[firstAccount] != pamSkipLine || lines[firstAccount+1] != pamExecLine || lines[firstAccount+2] != pamNologinLine || lines[firstAccount-1] != pamMarker {
 			t.Errorf("%s: zeitly lines not first account lines:\n%s", f, got)
 		}
-		// Rest der Datei unverändert.
+		// Rest of the file unchanged.
 		stripped := strings.Replace(got, strings.Join(pamBlock, "\n")+"\n", "", 1)
 		if stripped != orig {
 			t.Errorf("%s: rest changed:\n%s", f, got)
@@ -114,7 +114,7 @@ func TestPamRepairAfterOverwrite(t *testing.T) {
 	if st[0].State != protocol.PartOK || strings.Join(applied, ",") != "pam" {
 		t.Fatalf("first run: %+v %v", st, applied)
 	}
-	// pacman überschreibt die Datei mit dem Original.
+	// pacman overwrites the file with the original.
 	copyFile(t, "testdata/pam.d/sshd", filepath.Join(e.Root, "etc/pam.d/sshd"))
 	if ok, _ := (pamPart{}).Check(e); ok {
 		t.Fatal("check must detect overwrite")
@@ -249,7 +249,7 @@ func TestServerSSHKey(t *testing.T) {
 	if got := read(t, filepath.Join(e.Root, "root/.ssh/authorized_keys")); got != "ssh-ed25519 OTHER parent@laptop\n" {
 		t.Errorf("after remove %q", got)
 	}
-	// Konto ohne vorhandenes .ssh.
+	// Account without an existing .ssh.
 	p = sshKeyPart{user: "admin", key: key}
 	if err := p.Apply(e); err != nil {
 		t.Fatal(err)
@@ -291,7 +291,7 @@ func TestSSHKeyRemoveDuringUninstall(t *testing.T) {
 	}
 }
 
-// GDM liefert seine PAM-Dateien auf CachyOS nur unter /usr/lib/pam.d.
+// On CachyOS, GDM ships its PAM files only under /usr/lib/pam.d.
 func TestPamVendorCopy(t *testing.T) {
 	e, _ := newEnv(t)
 	etc := filepath.Join(e.Root, "etc/pam.d/gdm-password")
@@ -299,59 +299,59 @@ func TestPamVendorCopy(t *testing.T) {
 	orig := read(t, etc)
 	os.Remove(etc)
 	writeFile(t, vendor, orig)
-	// Eine Vendor-Datei, die /etc bereits überschreibt, bleibt unberührt.
+	// A vendor file that /etc already overrides stays untouched.
 	writeFile(t, filepath.Join(e.Root, "usr/lib/pam.d/login"), "account required pam_deny.so\n")
 
 	p := pamPart{}
 	if ok, _ := p.Check(e); ok {
-		t.Fatal("Check ok, obwohl die Kopie fehlt")
+		t.Fatal("Check ok although the copy is missing")
 	}
 	if err := p.Apply(e); err != nil {
 		t.Fatal(err)
 	}
 	got := read(t, etc)
 	if !strings.HasPrefix(got, "#%PAM-1.0\n"+pamCopyHeader("gdm-password")+"\n") || strings.Count(got, pamExecLine) != 1 {
-		t.Fatalf("Kopie falsch:\n%s", got)
+		t.Fatalf("wrong copy:\n%s", got)
 	}
 	if strings.Contains(read(t, filepath.Join(e.Root, "etc/pam.d/login")), "pam_deny") {
-		t.Fatal("login aus Vendor-Datei übernommen")
+		t.Fatal("login taken from the vendor file")
 	}
 	if ok, err := p.Check(e); !ok || err != nil {
-		t.Fatalf("Check nach Apply: %v %v", ok, err)
+		t.Fatalf("Check after Apply: %v %v", ok, err)
 	}
 	if read(t, vendor) != orig {
-		t.Fatal("Vendor-Datei verändert")
+		t.Fatal("vendor file changed")
 	}
 
-	// Paket-Update ändert die Vendor-Datei → Kopie gilt als veraltet.
+	// A package update changes the vendor file → the copy counts as outdated.
 	writeFile(t, vendor, orig+"session optional pam_new.so\n")
 	if ok, _ := p.Check(e); ok {
-		t.Fatal("veraltete Kopie nicht erkannt")
+		t.Fatal("outdated copy not detected")
 	}
 	st, _ := Run(e, []Part{p}, []string{"pam"})
 	if st[0].State != protocol.PartRepaired || !strings.Contains(read(t, etc), "pam_new.so") {
-		t.Fatalf("Reparatur: %+v\n%s", st, read(t, etc))
+		t.Fatalf("repair: %+v\n%s", st, read(t, etc))
 	}
 
 	if err := p.Remove(e); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(etc); !os.IsNotExist(err) {
-		t.Fatalf("Kopie nach Remove noch da: %v", err)
+		t.Fatalf("copy still there after Remove: %v", err)
 	}
 	if read(t, filepath.Join(e.Root, "etc/pam.d/login")) != read(t, "testdata/pam.d/login") {
-		t.Fatal("login nach Remove nicht original")
+		t.Fatal("login not original after Remove")
 	}
 }
 
-// Die Deinstallation entfernt alle bekannten Teile, auch nie angewendete.
+// The uninstall removes all known parts, even ones never applied.
 func TestRemoveAllUnapplied(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "etc/group"), "wheel:x:998:ben\nnetwork:x:90:ben\n")
 	var calls []string
 	e := Env{Root: root, Exec: func(name string, args ...string) error {
 		calls = append(calls, name+" "+strings.Join(args, " "))
-		return errors.New("unit gibt es nicht")
+		return errors.New("no such unit")
 	}}
 	for _, st := range RemoveAll(e, PartNames()) {
 		if st.State != protocol.PartRemoved {
@@ -359,11 +359,11 @@ func TestRemoveAllUnapplied(t *testing.T) {
 		}
 	}
 	if len(calls) != 0 {
-		t.Fatalf("systemctl für nie angewendete Teile: %v", calls)
+		t.Fatalf("systemctl for parts never applied: %v", calls)
 	}
 }
 
-// Ein Update ersetzt den PAM-Block älterer Versionen vollständig.
+// An update fully replaces the PAM block of older versions.
 func TestPamUpgradeFromOldBlock(t *testing.T) {
 	e, _ := newEnv(t)
 	f := filepath.Join(e.Root, "etc/pam.d/login")
@@ -372,18 +372,18 @@ func TestPamUpgradeFromOldBlock(t *testing.T) {
 	s := strings.Replace(orig, "account", old+"account", 1)
 	writeFile(t, f, s)
 	if ok, _ := (pamPart{}).Check(e); ok {
-		t.Fatal("alter Block gilt als aktuell")
+		t.Fatal("old block counts as current")
 	}
 	if err := (pamPart{}).Apply(e); err != nil {
 		t.Fatal(err)
 	}
 	got := read(t, f)
 	if strings.Contains(got, "stdout") || strings.Contains(got, pamLegacy[0]) || strings.Count(got, pamNologinLine) != 1 {
-		t.Fatalf("nach Update:\n%s", got)
+		t.Fatalf("after update:\n%s", got)
 	}
 	(pamPart{}).Remove(e)
 	if read(t, f) != orig {
-		t.Fatal("Remove nicht byte-gleich")
+		t.Fatal("Remove not byte-identical")
 	}
 }
 
@@ -409,12 +409,80 @@ func TestIndicatorPackage(t *testing.T) {
 		t.Fatalf("remove: %v", calls)
 	}
 
-	// Schon vorher installiert: zeitly entfernt das Paket nicht.
+	// Installed before: zeitly does not remove the package.
 	calls = nil
 	writeFile(t, filepath.Join(root, indicatorMetadata), "{}")
 	_, applied = Run(e, []Part{indicatorPart{}}, nil)
 	Run(e, nil, applied)
 	if len(calls) != 0 {
-		t.Fatalf("fremdes Paket angefasst: %v", calls)
+		t.Fatalf("foreign package touched: %v", calls)
+	}
+}
+
+// TestStatusLauncherLocalized: the launcher has an English default and a
+// German translation; the desktop picks one by the session language.
+func TestStatusLauncherLocalized(t *testing.T) {
+	e, _ := newEnv(t)
+	if err := statusLauncher().Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, filepath.Join(e.Root, "usr/share/applications/zeitly.desktop"))
+	for _, line := range []string{
+		"[Desktop Entry]",
+		"Name=zeitly",
+		"Name[de]=zeitly",
+		"Comment=Show screen time and ask for more time",
+		"Comment[de]=Bildschirmzeit anzeigen und mehr Zeit anfragen",
+		"Exec=/usr/lib/zeitly/zeitly-agent status-dialog",
+	} {
+		if !strings.Contains(got, line+"\n") {
+			t.Errorf("missing %q:\n%s", line, got)
+		}
+	}
+	if !strings.HasPrefix(got, Header+"\n") {
+		t.Errorf("header:\n%s", got)
+	}
+}
+
+// TestPamCopyOldGermanHeader: copies written by older versions (German
+// header) are still recognized as zeitly's, rewritten with the new header
+// and removed on uninstall.
+func TestPamCopyOldGermanHeader(t *testing.T) {
+	e, _ := newEnv(t)
+	etc := filepath.Join(e.Root, "etc/pam.d/gdm-password")
+	vendor := filepath.Join(e.Root, "usr/lib/pam.d/gdm-password")
+	orig := read(t, etc)
+	os.Remove(etc)
+	writeFile(t, vendor, orig)
+	p := pamPart{}
+	if err := p.Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	cur := read(t, etc)
+	old := strings.Replace(cur, pamCopyHeader("gdm-password"),
+		"# zeitly: Kopie von /usr/lib/pam.d/gdm-password – managed by zeitly, do not edit", 1)
+	if old == cur {
+		t.Fatal("precondition: header not replaced")
+	}
+	os.Remove(etc)
+	writeFile(t, etc, old)
+	if !isPamCopy([]byte(old)) {
+		t.Fatal("old German header not recognized")
+	}
+	if ok, _ := p.Check(e); ok {
+		t.Fatal("old header must be rewritten")
+	}
+	if err := p.Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, etc) != cur {
+		t.Fatalf("after repair:\n%s", read(t, etc))
+	}
+	writeFile(t, etc, old)
+	if err := p.Remove(e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(etc); !os.IsNotExist(err) {
+		t.Fatalf("old copy still there after Remove: %v", err)
 	}
 }

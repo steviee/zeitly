@@ -8,13 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// AgentBinary ist der Pfad der Agent-Binary auf dem Client.
+// AgentBinary is the path of the agent binary on the client.
 const AgentBinary = "/usr/lib/zeitly/zeitly-agent"
 
-// Parts liefert die Teile des Sollzustands: Basis-Teile und Schalter.
+// Parts returns the parts of the desired state: base parts and switches.
 func Parts(d protocol.DesiredState) []Part {
 	parts := []Part{agentUnit(), pamPart{}, pacmanHook()}
 	if d.ServerSSHPubKey != "" && d.SSHUser != "" {
@@ -24,21 +25,21 @@ func Parts(d protocol.DesiredState) []Part {
 	return append(parts, switchParts(d)...)
 }
 
-// allParts liefert je eine Instanz jedes bekannten Teils (für Remove).
+// allParts returns one instance of every known part (for Remove).
 func allParts() []Part {
 	return append([]Part{agentUnit(), pamPart{}, pacmanHook(), sshKeyPart{}, statusLauncher(), indicatorPart{}}, allSwitchParts()...)
 }
 
-// --- Dateien mit festem Inhalt -------------------------------------------
+// --- Files with fixed content -------------------------------------------
 
 type filePart struct {
 	name    string
 	path    string
 	content string
 	mode    os.FileMode
-	after   func(e Env) error // nach dem Schreiben
-	before  func(e Env) error // vor dem Löschen
-	removed func(e Env) error // nach dem Löschen
+	after   func(e Env) error // after writing
+	before  func(e Env) error // before deleting
+	removed func(e Env) error // after deleting
 }
 
 func (p filePart) Name() string { return p.name }
@@ -70,7 +71,7 @@ func (p filePart) Apply(e Env) error {
 
 func (p filePart) Remove(e Env) error {
 	if _, err := os.Lstat(e.Path(p.path)); errors.Is(err, fs.ErrNotExist) {
-		return nil // nie angewendet: auch keine systemctl-Aufrufe
+		return nil // never applied: no systemctl calls either
 	}
 	if p.before != nil {
 		if err := p.before(e); err != nil {
@@ -88,11 +89,11 @@ func (p filePart) Remove(e Env) error {
 
 const unitName = "zeitly-agent.service"
 
-// UnitContent ist die systemd-Unit des Agenten. Die Provisionierung schreibt
-// genau diesen Inhalt, damit der erste Reconcile nichts „repariert“.
+// UnitContent is the agent's systemd unit. Provisioning writes exactly this
+// content so the first reconcile does not "repair" anything.
 const UnitContent = Header + `
 [Unit]
-Description=zeitly Agent (Bildschirmzeit)
+Description=zeitly agent (screen time)
 After=network.target dbus.service systemd-logind.service
 
 [Service]
@@ -137,56 +138,76 @@ Type = Package
 Target = *
 
 [Action]
-Description = zeitly: Sollzustand prüfen
+Description = zeitly: check desired state
 When = PostTransaction
 Exec = ` + AgentBinary + ` reconcile
 `,
 	}
 }
 
+// statusLauncher is the "zeitly" app in the app grid. The desktop
+// environment picks the localized Name/Comment by the session language;
+// English is the default. The file name must stay zeitly.desktop and must
+// differ from the notification sender name (see sys.NotifyAppName).
 func statusLauncher() filePart {
 	return filePart{
-		name: "status-launcher",
-		path: "usr/share/applications/zeitly.desktop",
-		mode: 0o644,
-		content: Header + `
-[Desktop Entry]
-Type=Application
-Name=zeitly
-Comment=Bildschirmzeit anzeigen und mehr Zeit anfragen
-Exec=` + AgentBinary + ` status-dialog
-Icon=preferences-system-time
-Terminal=false
-Categories=Utility;
-`,
+		name:    "status-launcher",
+		path:    "usr/share/applications/zeitly.desktop",
+		mode:    0o644,
+		content: DesktopContent(),
 	}
+}
+
+// DesktopContent is the content of zeitly.desktop: Name= and Comment= in
+// English plus a localized Name[xx]= / Comment[xx]= for every other
+// language.
+func DesktopContent() string {
+	var b strings.Builder
+	b.WriteString(Header + "\n[Desktop Entry]\nType=Application\n")
+	b.WriteString("Name=" + i18n.EN.T("agent.desktop.name") + "\n")
+	for _, l := range i18n.All {
+		if l != i18n.EN {
+			b.WriteString("Name[" + string(l) + "]=" + l.T("agent.desktop.name") + "\n")
+		}
+	}
+	b.WriteString("Comment=" + i18n.EN.T("agent.desktop.comment") + "\n")
+	for _, l := range i18n.All {
+		if l != i18n.EN {
+			b.WriteString("Comment[" + string(l) + "]=" + l.T("agent.desktop.comment") + "\n")
+		}
+	}
+	b.WriteString("Exec=" + AgentBinary + " status-dialog\n")
+	b.WriteString("Icon=preferences-system-time\nTerminal=false\nCategories=Utility;\n")
+	return b.String()
 }
 
 // --- PAM -------------------------------------------------------------------
 
-// Anmeldewege, in die der PAM-Check eingehängt wird (nur vorhandene Dateien).
+// Login paths the PAM check is hooked into (only files that exist).
 var pamFiles = []string{"gdm-password", "gdm-autologin", "login", "sshd"}
 
-// PamMessageFile enthält den Ablehnungstext, den pam-check vor einer
-// Ablehnung schreibt. pam_nologin schickt ihn als Fehlermeldung (GDM zeigt
-// eine Info-Meldung von pam_exec nicht an, sondern ersetzt sie sofort durch
-// seinen allgemeinen Fehlertext).
+// PamMessageFile holds the denial text that pam-check writes, in the
+// language of the account logging in, right before a denial. pam_nologin
+// sends it as an error message (GDM does not show an info message from
+// pam_exec but replaces it right away with its generic error text).
+// pam_nologin only takes a fixed path, so all logins share this file; see
+// pamCheck in cmd/zeitly-agent for why that is safe.
 const PamMessageFile = "/run/zeitly/pam-message"
 
 const (
 	pamMarker = "# zeitly: managed by zeitly – do not edit"
-	// Konten unter UID 1000 (root, Systemkonten) überspringen den Check.
+	// Accounts below UID 1000 (root, system accounts) skip the check.
 	pamSkipLine = "account    [success=2 default=ignore] pam_succeed_if.so quiet uid < 1000"
-	// Erlaubt: pam_nologin überspringen. Abgelehnt oder Binary fehlt:
-	// ignorieren und pam_nologin entscheiden lassen. Fehlt die Meldungsdatei
-	// (z. B. weil die Binary fehlt), lässt pam_nologin durch: fail open.
+	// Allowed: skip pam_nologin. Denied or binary missing: ignore and let
+	// pam_nologin decide. Without the message file (for example because the
+	// binary is missing) pam_nologin lets the login through: fail open.
 	pamExecLine    = "account    [success=1 default=ignore] pam_exec.so quiet " + AgentBinary + " pam-check"
 	pamNologinLine = "account    required pam_nologin.so file=" + PamMessageFile
 )
 
 var pamBlock = []string{pamMarker, pamSkipLine, pamExecLine, pamNologinLine}
 
-// Zeilen älterer Versionen, die beim Reparieren ebenfalls entfernt werden.
+// Lines of older versions that are removed as well when repairing.
 var pamLegacy = []string{
 	"account    [success=1 default=ignore] pam_succeed_if.so quiet uid < 1000",
 }
@@ -195,31 +216,40 @@ type pamPart struct{}
 
 func (pamPart) Name() string { return "pam" }
 
-// Neuere PAM-Pakete (z. B. gdm auf CachyOS) liefern ihre Dateien nur noch
-// unter /usr/lib/pam.d; eine gleichnamige Datei in /etc/pam.d hat Vorrang.
-// Fehlt die Datei in /etc, legt zeitly dort eine markierte Kopie der
-// Vendor-Datei mit dem Check an und löscht sie beim Entfernen wieder.
+// Newer PAM packages (for example gdm on CachyOS) ship their files only
+// under /usr/lib/pam.d; a file of the same name in /etc/pam.d takes
+// precedence. If the file is missing in /etc, zeitly puts a marked copy of
+// the vendor file with the check there and deletes it again on removal.
 const pamVendorDir = "usr/lib/pam.d"
 
-// pamCopyHeader ist die erste Zeile einer solchen Kopie.
+// pamCopyHeader is the first line of such a copy.
 func pamCopyHeader(f string) string {
-	return "# zeitly: Kopie von /" + pamVendorDir + "/" + f + " – managed by zeitly, do not edit"
+	return pamCopyPrefix + "/" + pamVendorDir + "/" + f + " – managed by zeitly, do not edit"
 }
 
-const pamCopyPrefix = "# zeitly: Kopie von "
+const pamCopyPrefix = "# zeitly: copy of "
 
-// isPamCopy erkennt die Kopfzeile in der ersten oder, nach "#%PAM-1.0",
-// in der zweiten Zeile.
+// pamCopyPrefixes also lists the German marker of older versions, so their
+// copies are still recognized (and then rewritten with the new header).
+var pamCopyPrefixes = []string{pamCopyPrefix, "# zeitly: Kopie von "}
+
+// isPamCopy recognizes the header in the first line or, after "#%PAM-1.0",
+// in the second line.
 func isPamCopy(b []byte) bool {
 	first, rest, _ := bytes.Cut(b, []byte("\n"))
 	if bytes.HasPrefix(first, []byte("#%PAM")) {
 		first, _, _ = bytes.Cut(rest, []byte("\n"))
 	}
-	return bytes.HasPrefix(first, []byte(pamCopyPrefix))
+	for _, p := range pamCopyPrefixes {
+		if bytes.HasPrefix(first, []byte(p)) {
+			return true
+		}
+	}
+	return false
 }
 
-// pamCopy baut die Kopie einer Vendor-Datei; die Kopfzeile folgt auf eine
-// vorhandene "#%PAM-1.0"-Zeile.
+// pamCopy builds the copy of a vendor file; the header follows an existing
+// "#%PAM-1.0" line.
 func pamCopy(f string, vendor []byte) []byte {
 	body := insertPam(stripPam(vendor))
 	header := []byte(pamCopyHeader(f) + "\n")
@@ -232,11 +262,11 @@ func pamCopy(f string, vendor []byte) []byte {
 	return append(header, body...)
 }
 
-// pamTarget beschreibt, was mit einer Datei in /etc/pam.d geschehen soll.
+// pamTarget describes what should happen to a file in /etc/pam.d.
 type pamTarget struct {
 	path string
-	cur  []byte // nil: Datei fehlt
-	want []byte // nil: Datei soll fehlen
+	cur  []byte // nil: file missing
+	want []byte // nil: file should be missing
 	mode os.FileMode
 }
 
@@ -252,8 +282,8 @@ func readOptional(path string) ([]byte, os.FileMode, error) {
 	return b, fi.Mode().Perm(), err
 }
 
-// pamTargets berechnet für jede Anmeldedatei den Ist- und Sollinhalt.
-// install=false liefert den Zustand nach dem Entfernen.
+// pamTargets computes the current and desired content of every login file.
+// install=false returns the state after removal.
 func pamTargets(e Env, install bool) ([]pamTarget, error) {
 	var out []pamTarget
 	for _, f := range pamFiles {
@@ -264,7 +294,7 @@ func pamTargets(e Env, install bool) ([]pamTarget, error) {
 		}
 		t := pamTarget{path: path, cur: cur, mode: mode}
 		if cur != nil && !isPamCopy(cur) {
-			// Eigene Datei des Systems: nur unsere Zeilen ein- bzw. austragen.
+			// The system's own file: only add or remove our lines.
 			t.want = stripPam(cur)
 			if install {
 				t.want = insertPam(t.want)
@@ -272,7 +302,7 @@ func pamTargets(e Env, install bool) ([]pamTarget, error) {
 			out = append(out, t)
 			continue
 		}
-		// Datei fehlt oder ist unsere Kopie: aus der Vendor-Datei ableiten.
+		// File missing or our copy: derive it from the vendor file.
 		vendor, vmode, err := readOptional(e.Path(filepath.Join(pamVendorDir, f)))
 		if err != nil {
 			return nil, err
@@ -337,7 +367,7 @@ func isPamLine(l string) bool {
 	return strings.Contains(l, AgentBinary+" pam-check")
 }
 
-// stripPam entfernt alle zeitly-Zeilen.
+// stripPam removes all zeitly lines.
 func stripPam(b []byte) []byte {
 	lines := strings.SplitAfter(string(b), "\n")
 	var out strings.Builder
@@ -350,7 +380,7 @@ func stripPam(b []byte) []byte {
 	return []byte(out.String())
 }
 
-// insertPam setzt den zeitly-Block vor die erste account-Zeile, sonst ans Ende.
+// insertPam puts the zeitly block before the first account line, else at the end.
 func insertPam(b []byte) []byte {
 	lines := strings.SplitAfter(string(b), "\n")
 	block := strings.Join(pamBlock, "\n") + "\n"
@@ -373,11 +403,11 @@ func insertPam(b []byte) []byte {
 	return []byte(out.String())
 }
 
-// --- Server-SSH-Key ------------------------------------------------------------
+// --- Server SSH key ------------------------------------------------------------
 
 type sshKeyPart struct {
 	user string
-	key  string // komplette authorized_keys-Zeile
+	key  string // complete authorized_keys line
 }
 
 func (sshKeyPart) Name() string { return "server-ssh-key" }
@@ -441,9 +471,9 @@ func (p sshKeyPart) Apply(e Env) error {
 	return nil
 }
 
-// Remove entfernt die Server-Zeile. Ist das Konto unbekannt (Aufruf aus
-// der Deinstallation), werden alle Konten nach Zeilen mit dem Kommentar
-// zeitly-server durchsucht.
+// Remove removes the server line. If the account is unknown (called from
+// the uninstall), all accounts are searched for lines with the comment
+// zeitly-server.
 func (p sshKeyPart) Remove(e Env) error {
 	users := []string{p.user}
 	if p.user == "" {
