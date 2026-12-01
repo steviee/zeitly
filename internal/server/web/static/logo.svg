@@ -4,5 +4,5 @@
     .w { fill: #1F2A30; }
     @media (prefers-color-scheme: dark) { .w { fill: #E5ECEF; } }
   </style>
-  <text x="170" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-weight="bold" font-size="44" text-anchor="middle"><tspan fill="#52D6BA">[z]</tspan><tspan class="w">eitly</tspan><tspan fill="#52D6BA">_</tspan></text>
+  <text x="170" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-weight="bold" font-size="44" text-anchor="middle"><tspan fill="#52D6BA">z</tspan><tspan class="w">eitly</tspan><tspan fill="#52D6BA">_</tspan></text>
 </svg>
