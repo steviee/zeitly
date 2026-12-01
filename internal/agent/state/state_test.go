@@ -111,7 +111,7 @@ func TestAck(t *testing.T) {
 	s.Record(1000, at("2026-12-01 15:01"), nil)
 	s.Record(1000, at("2026-12-01 15:02"), nil)
 	sent := s.Pending[len(s.Pending)-1].Minute
-	s.Record(1000, at("2026-12-01 15:03"), nil) // während des Abgleichs dazugekommen
+	s.Record(1000, at("2026-12-01 15:03"), nil) // arrived during the sync
 	s.Ack(sent, 0)
 	if len(s.Pending) != 1 || s.LocalSince(1000, at("2026-12-01 15:04")) != 1 {
 		t.Errorf("after ack: %+v", s.Pending)

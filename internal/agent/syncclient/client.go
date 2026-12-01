@@ -1,5 +1,5 @@
-// Package syncclient spricht mit der Agent-API des Servers: HTTPS mit
-// gepinntem, selbstsigniertem Zertifikat und Geräte-Token (Spec 5, 7.5).
+// Package syncclient talks to the server's agent API: HTTPS with a pinned,
+// self-signed certificate and a device token (spec 5, 7.5).
 package syncclient
 
 import (
@@ -24,14 +24,14 @@ import (
 
 const configFile = "config.json"
 
-// Config ist die Verbindung zum Server, abgelegt in /var/lib/zeitly/config.json.
+// Config is the connection to the server, stored in /var/lib/zeitly/config.json.
 type Config struct {
-	ServerURL  string `json:"server_url"`  // z. B. https://192.168.1.10:8443
-	Token      string `json:"token"`       // Geräte-Token (Bearer)
-	CertSHA256 string `json:"cert_sha256"` // SHA-256 des Leaf-Zertifikats, hex
+	ServerURL  string `json:"server_url"`  // e.g. https://192.168.1.10:8443
+	Token      string `json:"token"`       // device token (bearer)
+	CertSHA256 string `json:"cert_sha256"` // SHA-256 of the leaf certificate, hex
 }
 
-// LoadConfig liest die Konfiguration aus dir.
+// LoadConfig reads the configuration from dir.
 func LoadConfig(dir string) (Config, error) {
 	var c Config
 	b, err := os.ReadFile(filepath.Join(dir, configFile))
@@ -42,27 +42,27 @@ func LoadConfig(dir string) (Config, error) {
 		return c, fmt.Errorf("%s: %w", configFile, err)
 	}
 	if c.ServerURL == "" || c.Token == "" || c.CertSHA256 == "" {
-		return c, fmt.Errorf("%s: server_url, token und cert_sha256 sind nötig", configFile)
+		return c, fmt.Errorf("%s: server_url, token and cert_sha256 are required", configFile)
 	}
 	return c, nil
 }
 
-// Fingerprint liefert den SHA-256 eines Zertifikats (DER) als Hex.
+// Fingerprint returns the SHA-256 of a certificate (DER) as hex.
 func Fingerprint(der []byte) string {
 	sum := sha256.Sum256(der)
 	return hex.EncodeToString(sum[:])
 }
 
-// normalizeFP erlaubt Groß-/Kleinschreibung und Doppelpunkte.
+// normalizeFP allows upper/lower case and colons.
 func normalizeFP(s string) string {
 	return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s), ":", ""))
 }
 
-// ErrPin meldet ein Zertifikat, das nicht zum Pin passt.
-var ErrPin = errors.New("zertifikat passt nicht zum gespeicherten fingerabdruck")
+// ErrPin reports a certificate that does not match the pin.
+var ErrPin = errors.New("certificate does not match the stored fingerprint")
 
-// APIError ist eine Fehlerantwort des Servers. Msg ist der Text der Antwort,
-// z. B. "bereits offen".
+// APIError is an error answer from the server. Msg is the answer's text,
+// for example "already open".
 type APIError struct {
 	Status int
 	Msg    string
@@ -75,20 +75,20 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("server: http %d", e.Status)
 }
 
-// Client ist der gepinnte HTTPS-Client.
+// Client is the pinned HTTPS client.
 type Client struct {
 	cfg  Config
 	http *http.Client
 }
 
-// NewClient baut einen Client, der nur das Zertifikat mit dem gepinnten
-// Fingerabdruck akzeptiert. Die Kette wird bewusst nicht geprüft: das
-// Zertifikat ist selbstsigniert, der Pin ersetzt die CA.
+// NewClient builds a client that only accepts the certificate with the
+// pinned fingerprint. The chain is deliberately not verified: the
+// certificate is self-signed and the pin replaces the CA.
 func NewClient(c Config) *Client {
 	want := normalizeFP(c.CertSHA256)
 	tlsCfg := &tls.Config{
 		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true, // ersetzt durch VerifyPeerCertificate
+		InsecureSkipVerify: true, // replaced by VerifyPeerCertificate
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
 			if len(raw) == 0 || Fingerprint(raw[0]) != want {
 				return ErrPin
@@ -138,7 +138,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 	return resp, nil
 }
 
-// Sync schickt den Abgleich und liefert die Antwort des Servers.
+// Sync sends the sync and returns the server's answer.
 func (c *Client) Sync(ctx context.Context, r protocol.SyncRequest) (protocol.SyncResponse, error) {
 	var out protocol.SyncResponse
 	resp, err := c.do(ctx, http.MethodPost, "/api/agent/sync", r)
@@ -147,12 +147,12 @@ func (c *Client) Sync(ctx context.Context, r protocol.SyncRequest) (protocol.Syn
 	}
 	defer resp.Body.Close()
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out); err != nil {
-		return out, fmt.Errorf("sync-antwort: %w", err)
+		return out, fmt.Errorf("sync answer: %w", err)
 	}
 	return out, nil
 }
 
-// Request schickt eine Zeitanfrage.
+// Request sends a time request.
 func (c *Client) Request(ctx context.Context, r protocol.TimeRequest) error {
 	resp, err := c.do(ctx, http.MethodPost, "/api/agent/request", r)
 	if err != nil {

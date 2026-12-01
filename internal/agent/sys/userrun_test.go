@@ -59,7 +59,7 @@ func TestParseZenity(t *testing.T) {
 		reason string
 		ok     bool
 	}{
-		{"30|keine Hausaufgaben\n", 0, 30, "keine Hausaufgaben", true},
+		{"30|no homework\n", 0, 30, "no homework", true},
 		{"15|\n", 0, 15, "", true},
 		{"60|a|b\n", 0, 60, "a|b", true},
 		{"", 1, 0, "", false},

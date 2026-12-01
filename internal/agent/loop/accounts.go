@@ -9,14 +9,14 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// PasswdEntry ist ein verwaltbares Konto aus /etc/passwd.
+// PasswdEntry is a manageable account from /etc/passwd.
 type PasswdEntry struct {
 	protocol.Account
 	Home string
 }
 
-// ReadPasswd liest die verwaltbaren Konten: UID ≥ 1000 (ohne nobody) und
-// eine Login-Shell, die nicht nologin oder false ist.
+// ReadPasswd reads the manageable accounts: UID ≥ 1000 (without nobody)
+// and a login shell that is not nologin or false.
 func ReadPasswd(path string) ([]PasswdEntry, error) {
 	f, err := os.Open(path)
 	if err != nil {

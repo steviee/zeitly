@@ -13,12 +13,12 @@ const (
 	logindSession = "org.freedesktop.login1.Session"
 )
 
-// Logind spricht über den System-Bus mit systemd-logind.
+// Logind talks to systemd-logind over the system bus.
 type Logind struct {
 	conn *dbus.Conn
 }
 
-// NewLogind verbindet sich mit dem System-Bus.
+// NewLogind connects to the system bus.
 func NewLogind() (*Logind, error) {
 	c, err := dbus.ConnectSystemBus()
 	if err != nil {
@@ -29,7 +29,7 @@ func NewLogind() (*Logind, error) {
 
 func (l *Logind) manager() dbus.BusObject { return l.conn.Object(logindDest, logindPath) }
 
-// List liefert alle Sitzungen mit Class=user.
+// List returns all sessions with Class=user.
 func (l *Logind) List() ([]enforce.Session, error) {
 	var raw []struct {
 		ID   string
