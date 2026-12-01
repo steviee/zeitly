@@ -471,3 +471,40 @@ func listFiles(t *testing.T, root string) []string {
 	})
 	return out
 }
+
+func TestQuickSyncOnlyWithOpenRequest(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 0))
+	h.client.err = nil
+	r := limited(1000, 60, 0)
+	h.client.resp = protocol.SyncResponse{ServerTime: t0.Unix(), Rules: []protocol.AccountRules{r}}
+	h.l.Tick(t0)
+	n := len(h.client.reqs)
+	h.l.QuickSync(t0.Add(5 * time.Second))
+	if len(h.client.reqs) != n {
+		t.Fatal("schneller Abgleich ohne offene Anfrage")
+	}
+	if err := h.l.Request(1000, 15, ""); err != nil {
+		t.Fatal(err)
+	}
+	h.client.resp.RequestUpdates = []protocol.RequestUpdate{{UID: 1000, Status: protocol.RequestApproved, Minutes: 15}}
+	h.client.resp.Rules[0].RequestOpen = false
+	h.client.resp.Rules[0].GrantedMin = 15
+	h.l.QuickSync(t0.Add(10 * time.Second))
+	if len(h.client.reqs) != n+1 {
+		t.Fatal("kein schneller Abgleich bei offener Anfrage")
+	}
+	last := h.client.reqs[len(h.client.reqs)-1]
+	if len(last.Minutes) != 0 || len(last.Events) != 0 || last.Accounts != nil {
+		t.Fatalf("schneller Abgleich schickt Daten: %+v", last)
+	}
+	if len(h.runner.Infos) != 1 || h.runner.Infos[0] != "+15 Minuten genehmigt|" {
+		t.Fatalf("Infos: %v", h.runner.Infos)
+	}
+	if h.l.State.Rules[1000].GrantedMin != 15 {
+		t.Fatal("Regeln nicht übernommen")
+	}
+	h.l.QuickSync(t0.Add(15 * time.Second))
+	if len(h.client.reqs) != n+1 {
+		t.Fatal("weiter schnell abgeglichen, obwohl entschieden")
+	}
+}

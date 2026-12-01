@@ -103,6 +103,18 @@ func run() {
 	}()
 
 	l.Tick(time.Now())
+	go func() {
+		t := time.NewTicker(loop.QuickEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				l.QuickSync(time.Now())
+			}
+		}
+	}()
 	for {
 		// Mitte der Minute: so trifft jeder Tick sicher eine eigene Minute.
 		now := time.Now()

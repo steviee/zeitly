@@ -71,6 +71,7 @@ type Loop struct {
 	Async      func(func()) // nil: go f()
 
 	mu            sync.Mutex
+	syncMu        sync.Mutex
 	enf           *enforce.Enforcer
 	namer         *usage.Namer
 	started       bool
@@ -145,9 +146,17 @@ func (l *Loop) Tick(now time.Time) {
 		l.async(f)
 	}
 
-	if !doSync {
-		return
+	if doSync {
+		l.sync(now, req, nEvents, upTo)
 	}
+}
+
+// sync schickt req, übernimmt die Antwort und führt Folgen aus
+// (Benachrichtigungen, Deinstallation, Selbst-Update). Abgleiche laufen
+// nacheinander, damit keine ältere Antwort eine neuere überschreibt.
+func (l *Loop) sync(now time.Time, req protocol.SyncRequest, nEvents int, upTo int64) {
+	l.syncMu.Lock()
+	defer l.syncMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), SyncTimeout)
 	resp, err := l.Client.Sync(ctx, req)
 	cancel()
@@ -159,7 +168,7 @@ func (l *Loop) Tick(now time.Time) {
 		return
 	}
 	l.online = true
-	later = l.applySync(now, resp, nEvents, upTo)
+	later := l.applySync(now, resp, nEvents, upTo)
 	update := l.pendingUpdate(now)
 	uninstall := l.uninstalled
 	l.save()
@@ -176,6 +185,31 @@ func (l *Loop) Tick(now time.Time) {
 	if update != nil {
 		l.selfUpdate(*update)
 	}
+}
+
+// QuickEvery ist der Abstand der schnellen Abgleiche, solange eine Anfrage
+// offen ist (Spec mehr-zeit 6.6).
+const QuickEvery = 5 * time.Second
+
+// QuickSync gleicht ab, wenn für ein Konto eine Anfrage offen ist. Er
+// schickt keine Minuten und Ereignisse, holt aber Regeln und Entscheidungen.
+// Der Aufrufer ruft ihn alle QuickEvery auf.
+func (l *Loop) QuickSync(now time.Time) {
+	l.mu.Lock()
+	l.init()
+	open := false
+	for uid := range l.State.Rules {
+		if r, ok := l.managed(uid, now); ok && r.RequestOpen {
+			open = true
+		}
+	}
+	if !open || l.uninstalled || l.Client == nil || !l.linkUp || !l.started {
+		l.mu.Unlock()
+		return
+	}
+	req := protocol.SyncRequest{AgentVersion: l.Version, Hostname: l.Hostname, ClockUnix: now.Unix()}
+	l.mu.Unlock()
+	l.sync(now, req, 0, math.MinInt64)
 }
 
 // --- Messung ----------------------------------------------------------------
