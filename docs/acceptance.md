@@ -34,13 +34,44 @@ lehnt bei aufgebrauchtem Budget mit „Keine Bildschirmzeit mehr für heute. Wie
 04:00.“ ab, root wird nie geprüft. notify-send (mit und ohne Knopf) und zenity laufen in
 Alex' Wayland-Sitzung.
 
-## Offen für Runde 2 (braucht Maintainers Okay)
+## Runde 2 (2026-12-01, Maintainer am Bildschirm von testbox, Konto alex)
 
-- 3, 4, 11: Warnungen, Sperre, Beenden und Login-Ablehnung (GDM, TTY, SSH) mit kleinem
-  Budget. Am besten mit einem eigenen Testkonto statt `alex`.
-- 5, 12: Netzwerk trennen (Kabel/WLAN aus) für Countdown und Sperre über Neustart.
-- 8: Schalter „Netzwerk sperren“ (ändert Alex' Gruppen und NetworkManager-Rechte).
+Alex mit kleinem Budget, Gnadenfrist 1 und Countdown 3 Minuten, damit die Abläufe
+schnell durchlaufen. Zusätzlich das nicht verwaltete Testkonto `zeltern` (UID 1001).
+Bildschirm teils per gnome-remote-desktop (VNC) mitgeschnitten.
+
+| # | Szenario | Ergebnis |
+|---|---|---|
+| 3 | Warnungen und Anfrage | ✅ nach Fix: Warnung „Noch 10 Minuten Bildschirmzeit“ mit Knopf, Klick → Dialog → Anfrage im UI → „+15“ → „+15 Minuten genehmigt“ in der Sitzung. Ablehnen zeigt „Anfrage abgelehnt“. ntfy nicht getestet (kein Topic eingerichtet). |
+| 4 | Ablauf, Sperre, Beenden, Login | ✅ Sperre bei 0, Sitzung 2 Minuten später beendet. GDM lehnt nach Fix mit „Keine Bildschirmzeit mehr für heute. Wieder ab 04:00.“ ab, SSH ebenso. `zeltern` meldet sich normal an. TTY nicht getestet (gleiche PAM-Zeilen in `login`). |
+| 5 | Netz 3 Minuten weg | ✅ nach Fix: Hinweis „Sperre in 3 Minuten“, Netz zurück, keine Sperre, Ereignis „Netzwerk wieder da nach 3 min“. |
+| 6 | Server weg | ✅ zusätzlich ungeplant: Tunnel 20 Minuten weg, Agent zählte offline weiter und sperrte bei 0 Restminuten (Spec 6.2). Nachgeliefert ohne Doppelzählung. |
+| 8 | Schalter „Netzwerk sperren“ | ✅ polkit-Regel aktiv, alex darf Verbindungen nicht ändern („Insufficient privileges“), aus Gruppe `network` entfernt. Ausgeschaltet: Regel weg, Gruppe wiederhergestellt. |
+| 11 | Manuelle Sperre bis 21:40 plus +15 | ✅ Sperre sofort, Sitzung nach 2 Minuten beendet, Anmeldung (GDM und SSH) trotz Gutschrift abgelehnt mit „Von deinen Eltern gesperrt.“ |
+| 12 | Netz weg, Countdown abgelaufen, Neustart | ✅ Netz weg 22:05:30, Sperre 22:09:30, Sitzung beendet 22:11:30, Neustart 22:12. Danach lehnt GDM ab mit „Keine Netzwerkverbindung. Anmeldung erst wieder mit Netzwerk.“ Netz per Timer zurück 22:16:45, Anmeldung klappt, Ereignis „wieder da nach 12 min“. |
+| 9 | Deinstallation über „Agent entfernen“ | ✅ beim nächsten Abgleich: Dienst gestoppt, keine zeitly-Dateien in /etc/pam.d, Hooks, Units, Anwendungen, polkit, sudoers; /usr/lib/zeitly, /var/lib/zeitly, /run/zeitly weg; Server-SSH-Key aus authorized_keys entfernt; Gruppen unverändert. |
+
+Antworten auf die offenen Fragen aus dem Plan:
+
+- **GDM zeigt die Ablehnung** nur, wenn sie als PAM-Fehlermeldung kommt. Die Info-Meldung
+  von `pam_exec … stdout` ersetzt GDM sofort durch „Die Passwort-Legitimierung hat leider
+  nicht geklappt“. Lösung: `pam_nologin file=/run/zeitly/pam-message` (29d1b8b).
+- **Entsperren des Sperrbildschirms** durchläuft die PAM-Account-Phase und zeigt den Text,
+  GNOME lässt trotzdem zurück in die Sitzung. Das Beenden nach 2 Minuten fängt das ab.
+- **Benachrichtigungen** erscheinen nur, wenn der Absendername zu keiner .desktop-Datei
+  passt. Mit „zeitly“ (= Status-Starter zeitly.desktop) verwirft GNOME 51 sie still (44b200d).
+- Kritische Benachrichtigungen bleiben stehen, bis man sie wegklickt; weitere warten dahinter.
+- Vollbild-Spiel und Controller-Untätigkeit: noch nicht geprüft.
+
+Weitere Funde in Runde 2: Selbst-Update zweimal erfolgreich (29d1b8b, 44b200d), der
+Reconciler hat dabei den alten PAM-Block ersetzt. Fehlt die Agent-Binary, kommt alex jetzt
+herein (fail open), vorher wären alle Konten ab UID 1000 ausgesperrt gewesen.
+
+Nach der Abnahme ist auf testbox kein zeitly mehr installiert. Übrig ist nur das
+nicht verwaltete Testkonto `zeltern` (Anmeldung per Key des Entwicklungsrechners).
+
+## Offen
+
 - 10: zweiter Rechner mit derselben Person.
-- Fragen aus dem Plan: Zeigt GDM die Ablehnungsmeldung? Läuft beim Entsperren des
-  Sperrbildschirms die PAM-Account-Phase? Kommt `notify-send -u critical` über einem
-  Vollbild-Spiel an? Zählt logind beim Spielen mit Controller als untätig?
+- Vollbild-Spiel, Controller, TTY-Anmeldung, ntfy mit echtem Topic.
+- Docker-Build.
