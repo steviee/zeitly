@@ -330,6 +330,15 @@ func (m multiFile) Apply(e Env) error {
 }
 
 func (m multiFile) Remove(e Env) error {
+	present := false
+	for _, f := range m.files {
+		if _, err := os.Lstat(e.Path(f.path)); err == nil {
+			present = true
+		}
+	}
+	if !present {
+		return nil // nie angewendet: nichts zu tun, auch kein systemctl
+	}
 	if m.clean != nil {
 		if err := m.clean(e); err != nil {
 			return err

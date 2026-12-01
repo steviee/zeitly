@@ -69,6 +69,9 @@ func (p filePart) Apply(e Env) error {
 }
 
 func (p filePart) Remove(e Env) error {
+	if _, err := os.Lstat(e.Path(p.path)); errors.Is(err, fs.ErrNotExist) {
+		return nil // nie angewendet: auch keine systemctl-Aufrufe
+	}
 	if p.before != nil {
 		if err := p.before(e); err != nil {
 			return err
@@ -187,7 +190,29 @@ func pamCopyHeader(f string) string {
 
 const pamCopyPrefix = "# zeitly: Kopie von "
 
-func isPamCopy(b []byte) bool { return bytes.HasPrefix(b, []byte(pamCopyPrefix)) }
+// isPamCopy erkennt die Kopfzeile in der ersten oder, nach "#%PAM-1.0",
+// in der zweiten Zeile.
+func isPamCopy(b []byte) bool {
+	first, rest, _ := bytes.Cut(b, []byte("\n"))
+	if bytes.HasPrefix(first, []byte("#%PAM")) {
+		first, _, _ = bytes.Cut(rest, []byte("\n"))
+	}
+	return bytes.HasPrefix(first, []byte(pamCopyPrefix))
+}
+
+// pamCopy baut die Kopie einer Vendor-Datei; die Kopfzeile folgt auf eine
+// vorhandene "#%PAM-1.0"-Zeile.
+func pamCopy(f string, vendor []byte) []byte {
+	body := insertPam(stripPam(vendor))
+	header := []byte(pamCopyHeader(f) + "\n")
+	if bytes.HasPrefix(body, []byte("#%PAM")) {
+		first, rest, _ := bytes.Cut(body, []byte("\n"))
+		out := append(append([]byte{}, first...), '\n')
+		out = append(out, header...)
+		return append(out, rest...)
+	}
+	return append(header, body...)
+}
 
 // pamTarget beschreibt, was mit einer Datei in /etc/pam.d geschehen soll.
 type pamTarget struct {
@@ -235,7 +260,7 @@ func pamTargets(e Env, install bool) ([]pamTarget, error) {
 			return nil, err
 		}
 		if install && vendor != nil {
-			t.want = append([]byte(pamCopyHeader(f)+"\n"), insertPam(stripPam(vendor))...)
+			t.want = pamCopy(f, vendor)
 			if t.mode == 0 {
 				t.mode = vmode
 			}

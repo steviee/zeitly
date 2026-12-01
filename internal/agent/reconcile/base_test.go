@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -309,7 +310,7 @@ func TestPamVendorCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := read(t, etc)
-	if !strings.HasPrefix(got, pamCopyHeader("gdm-password")+"\n") || strings.Count(got, pamExecLine) != 1 {
+	if !strings.HasPrefix(got, "#%PAM-1.0\n"+pamCopyHeader("gdm-password")+"\n") || strings.Count(got, pamExecLine) != 1 {
 		t.Fatalf("Kopie falsch:\n%s", got)
 	}
 	if strings.Contains(read(t, filepath.Join(e.Root, "etc/pam.d/login")), "pam_deny") {
@@ -340,5 +341,24 @@ func TestPamVendorCopy(t *testing.T) {
 	}
 	if read(t, filepath.Join(e.Root, "etc/pam.d/login")) != read(t, "testdata/pam.d/login") {
 		t.Fatal("login nach Remove nicht original")
+	}
+}
+
+// Die Deinstallation entfernt alle bekannten Teile, auch nie angewendete.
+func TestRemoveAllUnapplied(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "etc/group"), "wheel:x:998:ben\nnetwork:x:90:ben\n")
+	var calls []string
+	e := Env{Root: root, Exec: func(name string, args ...string) error {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		return errors.New("unit gibt es nicht")
+	}}
+	for _, st := range RemoveAll(e, PartNames()) {
+		if st.State != protocol.PartRemoved {
+			t.Errorf("%s: %s %s", st.Part, st.State, st.Detail)
+		}
+	}
+	if len(calls) != 0 {
+		t.Fatalf("systemctl für nie angewendete Teile: %v", calls)
 	}
 }

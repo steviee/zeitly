@@ -108,7 +108,7 @@ func (s *Server) Serve(ctx context.Context, ready chan<- struct{}) error {
 
 func (s *Server) handle(c net.Conn, peer func(net.Conn) (int, error)) {
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(time.Minute)) // Anfrage an den Server, Reconcile
 	uid, err := peer(c)
 	if err != nil {
 		writeResp(c, Response{Error: "unbekannter Aufrufer"})

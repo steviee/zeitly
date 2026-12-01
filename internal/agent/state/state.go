@@ -39,6 +39,10 @@ type State struct {
 	Pending      []protocol.MinuteReport       `json:"pending"`
 	Events       []protocol.Event              `json:"events"`
 	AppliedParts []string                      `json:"applied_parts"`
+	// Letzter Sollzustand und App-Regeln vom Server, damit der Agent auch
+	// ohne Server (z. B. nach einem Neustart) reparieren und benennen kann.
+	Desired  *protocol.DesiredState `json:"desired,omitempty"`
+	AppRules []protocol.AppRule     `json:"app_rules,omitempty"`
 }
 
 // New liefert einen leeren Zustand.

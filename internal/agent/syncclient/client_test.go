@@ -1,0 +1,116 @@
+package syncclient
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/steviee/zeitly/internal/protocol"
+)
+
+func newServer(t *testing.T, h http.HandlerFunc) (*httptest.Server, string) {
+	t.Helper()
+	srv := httptest.NewTLSServer(h)
+	t.Cleanup(srv.Close)
+	return srv, Fingerprint(srv.Certificate().Raw)
+}
+
+func TestPinnedTLS(t *testing.T) {
+	var gotAuth string
+	srv, fp := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		if r.URL.Path != "/api/agent/sync" {
+			http.NotFound(w, r)
+			return
+		}
+		var req protocol.SyncRequest
+		json.NewDecoder(r.Body).Decode(&req)
+		json.NewEncoder(w).Encode(protocol.SyncResponse{ServerTime: 42, Desired: protocol.DesiredState{AgentVersion: req.AgentVersion}})
+	})
+
+	c := NewClient(Config{ServerURL: srv.URL, Token: "tok", CertSHA256: strings.ToUpper(fp)})
+	resp, err := c.Sync(context.Background(), protocol.SyncRequest{AgentVersion: "v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.ServerTime != 42 || resp.Desired.AgentVersion != "v1" || gotAuth != "Bearer tok" {
+		t.Fatalf("resp=%+v auth=%q", resp, gotAuth)
+	}
+
+	bad := NewClient(Config{ServerURL: srv.URL, Token: "tok", CertSHA256: strings.Repeat("ab", 32)})
+	if _, err := bad.Sync(context.Background(), protocol.SyncRequest{}); err == nil || !errors.Is(err, ErrPin) {
+		t.Fatalf("falscher Pin: err=%v", err)
+	}
+}
+
+func TestRequestError(t *testing.T) {
+	srv, fp := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "bereits offen", http.StatusConflict)
+	})
+	c := NewClient(Config{ServerURL: srv.URL, Token: "t", CertSHA256: fp})
+	err := c.Request(context.Background(), protocol.TimeRequest{UID: 1000, Minutes: 15})
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.Status != http.StatusConflict || err.Error() != "bereits offen" {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestFetchBinary(t *testing.T) {
+	payload := []byte("#!/bin/true neue version")
+	sum := sha256.Sum256(payload)
+	srv, fp := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/agent/binary/v2" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(payload)
+	})
+	c := NewClient(Config{ServerURL: srv.URL, Token: "t", CertSHA256: fp})
+	dst := filepath.Join(t.TempDir(), "zeitly-agent")
+	os.WriteFile(dst, []byte("alt"), 0o755)
+	if err := c.FetchBinary(context.Background(), "v2", hex.EncodeToString(sum[:]), dst); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(dst)
+	fi, _ := os.Stat(dst)
+	if string(b) != string(payload) || fi.Mode().Perm() != 0o755 {
+		t.Fatalf("inhalt=%q modus=%v", b, fi.Mode())
+	}
+}
+
+func TestFetchBinaryHashMismatch(t *testing.T) {
+	srv, fp := newServer(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("manipuliert")) })
+	c := NewClient(Config{ServerURL: srv.URL, Token: "t", CertSHA256: fp})
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "zeitly-agent")
+	os.WriteFile(dst, []byte("alt"), 0o755)
+	if err := c.FetchBinary(context.Background(), "v2", strings.Repeat("00", 32), dst); err == nil {
+		t.Fatal("kein Fehler bei falschem Hash")
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "alt" {
+		t.Fatalf("Ziel verändert: %q", b)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("Reste im Verzeichnis: %v", entries)
+	}
+}
+
+func TestLoadConfig(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := LoadConfig(dir); err == nil {
+		t.Fatal("fehlende Datei ohne Fehler")
+	}
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"server_url":"https://s:8443","token":"t","cert_sha256":"aa"}`), 0o600)
+	c, err := LoadConfig(dir)
+	if err != nil || c.ServerURL != "https://s:8443" {
+		t.Fatalf("%+v %v", c, err)
+	}
+}

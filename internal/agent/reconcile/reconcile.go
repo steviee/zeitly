@@ -96,6 +96,16 @@ func RemoveAll(e Env, applied []string) []protocol.PartStatus {
 	return st
 }
 
+// PartNames liefert die Namen aller bekannten Teile. Mit RemoveAll
+// entfernt die Deinstallation damit auch Teile, die der Zustand vergessen hat.
+func PartNames() []string {
+	var out []string
+	for _, p := range allParts() {
+		out = append(out, p.Name())
+	}
+	return out
+}
+
 // byName liefert einen Teil zum Entfernen. Remove braucht keine Daten aus
 // dem Sollzustand; Teile, die sich etwas merken müssen, lesen es aus ihrer
 // eigenen Datei unter /var/lib/zeitly.

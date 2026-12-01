@@ -26,6 +26,12 @@ func main() {
 		os.Exit(pamCheck())
 	case "status-dialog":
 		statusDialog()
+	case "run":
+		run()
+	case "reconcile":
+		reconcileCmd()
+	case "uninstall":
+		uninstall()
 	default:
 		usage()
 	}
