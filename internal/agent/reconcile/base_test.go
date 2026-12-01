@@ -289,3 +289,56 @@ func TestSSHKeyRemoveDuringUninstall(t *testing.T) {
 		t.Errorf("key left: %q", got)
 	}
 }
+
+// GDM liefert seine PAM-Dateien auf CachyOS nur unter /usr/lib/pam.d.
+func TestPamVendorCopy(t *testing.T) {
+	e, _ := newEnv(t)
+	etc := filepath.Join(e.Root, "etc/pam.d/gdm-password")
+	vendor := filepath.Join(e.Root, "usr/lib/pam.d/gdm-password")
+	orig := read(t, etc)
+	os.Remove(etc)
+	writeFile(t, vendor, orig)
+	// Eine Vendor-Datei, die /etc bereits überschreibt, bleibt unberührt.
+	writeFile(t, filepath.Join(e.Root, "usr/lib/pam.d/login"), "account required pam_deny.so\n")
+
+	p := pamPart{}
+	if ok, _ := p.Check(e); ok {
+		t.Fatal("Check ok, obwohl die Kopie fehlt")
+	}
+	if err := p.Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, etc)
+	if !strings.HasPrefix(got, pamCopyHeader("gdm-password")+"\n") || strings.Count(got, pamExecLine) != 1 {
+		t.Fatalf("Kopie falsch:\n%s", got)
+	}
+	if strings.Contains(read(t, filepath.Join(e.Root, "etc/pam.d/login")), "pam_deny") {
+		t.Fatal("login aus Vendor-Datei übernommen")
+	}
+	if ok, err := p.Check(e); !ok || err != nil {
+		t.Fatalf("Check nach Apply: %v %v", ok, err)
+	}
+	if read(t, vendor) != orig {
+		t.Fatal("Vendor-Datei verändert")
+	}
+
+	// Paket-Update ändert die Vendor-Datei → Kopie gilt als veraltet.
+	writeFile(t, vendor, orig+"session optional pam_new.so\n")
+	if ok, _ := p.Check(e); ok {
+		t.Fatal("veraltete Kopie nicht erkannt")
+	}
+	st, _ := Run(e, []Part{p}, []string{"pam"})
+	if st[0].State != protocol.PartRepaired || !strings.Contains(read(t, etc), "pam_new.so") {
+		t.Fatalf("Reparatur: %+v\n%s", st, read(t, etc))
+	}
+
+	if err := p.Remove(e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(etc); !os.IsNotExist(err) {
+		t.Fatalf("Kopie nach Remove noch da: %v", err)
+	}
+	if read(t, filepath.Join(e.Root, "etc/pam.d/login")) != read(t, "testdata/pam.d/login") {
+		t.Fatal("login nach Remove nicht original")
+	}
+}

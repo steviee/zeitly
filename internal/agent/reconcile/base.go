@@ -174,50 +174,112 @@ type pamPart struct{}
 
 func (pamPart) Name() string { return "pam" }
 
-func (pamPart) Check(e Env) (bool, error) {
+// Neuere PAM-Pakete (z. B. gdm auf CachyOS) liefern ihre Dateien nur noch
+// unter /usr/lib/pam.d; eine gleichnamige Datei in /etc/pam.d hat Vorrang.
+// Fehlt die Datei in /etc, legt zeitly dort eine markierte Kopie der
+// Vendor-Datei mit dem Check an und löscht sie beim Entfernen wieder.
+const pamVendorDir = "usr/lib/pam.d"
+
+// pamCopyHeader ist die erste Zeile einer solchen Kopie.
+func pamCopyHeader(f string) string {
+	return "# zeitly: Kopie von /" + pamVendorDir + "/" + f + " – managed by zeitly, do not edit"
+}
+
+const pamCopyPrefix = "# zeitly: Kopie von "
+
+func isPamCopy(b []byte) bool { return bytes.HasPrefix(b, []byte(pamCopyPrefix)) }
+
+// pamTarget beschreibt, was mit einer Datei in /etc/pam.d geschehen soll.
+type pamTarget struct {
+	path string
+	cur  []byte // nil: Datei fehlt
+	want []byte // nil: Datei soll fehlen
+	mode os.FileMode
+}
+
+func readOptional(path string) ([]byte, os.FileMode, error) {
+	fi, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	b, err := os.ReadFile(path)
+	return b, fi.Mode().Perm(), err
+}
+
+// pamTargets berechnet für jede Anmeldedatei den Ist- und Sollinhalt.
+// install=false liefert den Zustand nach dem Entfernen.
+func pamTargets(e Env, install bool) ([]pamTarget, error) {
+	var out []pamTarget
 	for _, f := range pamFiles {
-		b, err := os.ReadFile(e.Path(filepath.Join("etc/pam.d", f)))
-		if errors.Is(err, fs.ErrNotExist) {
+		path := e.Path(filepath.Join("etc/pam.d", f))
+		cur, mode, err := readOptional(path)
+		if err != nil {
+			return nil, err
+		}
+		t := pamTarget{path: path, cur: cur, mode: mode}
+		if cur != nil && !isPamCopy(cur) {
+			// Eigene Datei des Systems: nur unsere Zeilen ein- bzw. austragen.
+			t.want = stripPam(cur)
+			if install {
+				t.want = insertPam(t.want)
+			}
+			out = append(out, t)
 			continue
 		}
+		// Datei fehlt oder ist unsere Kopie: aus der Vendor-Datei ableiten.
+		vendor, vmode, err := readOptional(e.Path(filepath.Join(pamVendorDir, f)))
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		if !bytes.Equal(insertPam(stripPam(b)), b) {
+		if install && vendor != nil {
+			t.want = append([]byte(pamCopyHeader(f)+"\n"), insertPam(stripPam(vendor))...)
+			if t.mode == 0 {
+				t.mode = vmode
+			}
+		}
+		if t.cur == nil && t.want == nil {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+func (pamPart) Check(e Env) (bool, error) {
+	ts, err := pamTargets(e, true)
+	if err != nil {
+		return false, err
+	}
+	for _, t := range ts {
+		if !bytes.Equal(t.cur, t.want) {
 			return false, nil
 		}
 	}
 	return true, nil
 }
 
-func (pamPart) Apply(e Env) error {
-	return eachPam(e, func(b []byte) []byte { return insertPam(stripPam(b)) })
-}
+func (pamPart) Apply(e Env) error  { return applyPam(e, true) }
+func (pamPart) Remove(e Env) error { return applyPam(e, false) }
 
-func (pamPart) Remove(e Env) error {
-	return eachPam(e, stripPam)
-}
-
-func eachPam(e Env, fn func([]byte) []byte) error {
-	for _, f := range pamFiles {
-		path := e.Path(filepath.Join("etc/pam.d", f))
-		b, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		out := fn(b)
-		if bytes.Equal(out, b) {
-			continue
-		}
-		fi, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		if err := writeAtomic(path, out, fi.Mode().Perm()); err != nil {
-			return err
+func applyPam(e Env, install bool) error {
+	ts, err := pamTargets(e, install)
+	if err != nil {
+		return err
+	}
+	for _, t := range ts {
+		switch {
+		case bytes.Equal(t.cur, t.want):
+		case t.want == nil:
+			if err := removeIfExists(t.path); err != nil {
+				return err
+			}
+		default:
+			if err := writeAtomic(t.path, t.want, t.mode); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
