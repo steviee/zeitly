@@ -656,7 +656,6 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	_ = s.Store.SetSetting(api.UninstallSetting(id), "")
 	redirect(w, r, "/devices", "Rechner gelöscht")
 }
 

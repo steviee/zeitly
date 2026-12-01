@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/steviee/zeitly/internal/protocol"
@@ -107,9 +108,16 @@ func (s *Store) SetDeviceToken(id int64, tokenHash string) error {
 }
 
 // DeleteDevice löscht einen Rechner samt Konten, Ereignissen und Minuten.
+// Ein offener Deinstallations-Befehl wird mitgelöscht, damit ein später
+// angelegter Rechner mit derselben ID ihn nicht erbt.
 func (s *Store) DeleteDevice(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM device WHERE id = ?`, id)
-	return err
+	return s.tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM device WHERE id = ?`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM setting WHERE key = ?`, fmt.Sprintf("device_uninstall_%d", id))
+		return err
+	})
 }
 
 // --- Konten ---------------------------------------------------------------------

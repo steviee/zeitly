@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -253,5 +254,16 @@ func TestReopenKeepsData(t *testing.T) {
 	defer s.Close()
 	if v, _ := s.Setting("ntfy_topic"); v != "zeitly" {
 		t.Fatalf("setting=%q", v)
+	}
+}
+
+func TestDeleteDeviceClearsUninstall(t *testing.T) {
+	s := open(t)
+	id := must[int64](t)(s.CreateDevice("a", "", "", "h1"))
+	check(t, s.SetSetting("device_uninstall_1", "1"))
+	check(t, s.DeleteDevice(id))
+	id2 := must[int64](t)(s.CreateDevice("b", "", "", "h2"))
+	if v, _ := s.Setting(fmt.Sprintf("device_uninstall_%d", id2)); v != "" {
+		t.Fatalf("neuer Rechner %d erbt den Deinstallations-Befehl", id2)
 	}
 }
