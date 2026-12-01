@@ -211,17 +211,25 @@ func (h *Handler) request(w http.ResponseWriter, r *http.Request, d store.Device
 		http.Error(w, "bereits offen", http.StatusConflict)
 		return
 	}
+	p, err := h.Store.GetPerson(*personID)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if block, err := RequestBlock(h.Store, p, now); err != nil {
+		internal(w, err)
+		return
+	} else if block != "" {
+		http.Error(w, block, http.StatusConflict)
+		return
+	}
 	q, err := h.Store.CreateRequest(*personID, d.ID, req.UID, req.Minutes, req.Reason, now)
 	if err != nil {
 		internal(w, err)
 		return
 	}
 	if h.Notifier != nil {
-		p, err := h.Store.GetPerson(*personID)
-		if err == nil {
-			err = h.Notifier.Request(q, p.Name, d.Hostname)
-		}
-		if err != nil {
+		if err := h.Notifier.Request(q, p.Name, d.Hostname); err != nil {
 			// Die Anfrage bleibt bestehen und erscheint im UI.
 			log.Printf("api: benachrichtigung für anfrage %d: %v", q.ID, err)
 		}

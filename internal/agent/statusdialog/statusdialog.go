@@ -4,6 +4,7 @@ package statusdialog
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/steviee/zeitly/internal/agent/sock"
 )
@@ -63,7 +64,21 @@ func Run(d Deps) {
 
 // RequestErrorText übersetzt Fehler des Agenten in Sätze für Kinder.
 func RequestErrorText(code string) string {
+	if n, ok := strings.CutPrefix(code, "limit:"); ok {
+		if n == "1" {
+			return "Du hast heute schon eine Anfrage gestellt."
+		}
+		return "Du hast heute schon " + n + " Anfragen gestellt."
+	}
+	if n, ok := strings.CutPrefix(code, "pause:"); ok {
+		if n == "1" {
+			return "Bitte warte noch eine Minute, bevor du wieder fragst."
+		}
+		return "Bitte warte noch " + n + " Minuten, bevor du wieder fragst."
+	}
 	switch code {
+	case "abgeschaltet":
+		return "Heute sind keine Anfragen mehr möglich."
 	case "offline":
 		return "Ohne Netzwerkverbindung kann keine Zeit angefragt werden."
 	case "gesperrt":

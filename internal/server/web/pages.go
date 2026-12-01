@@ -47,6 +47,7 @@ func (s *Server) pageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /persons/{id}/grant", s.grant)
 	mux.HandleFunc("POST /persons/{id}/lock", s.lock)
 	mux.HandleFunc("POST /persons/{id}/unlock", s.unlock)
+	mux.HandleFunc("POST /persons/{id}/requests-off", s.requestsOff)
 	mux.HandleFunc("GET /devices", s.devicesPage)
 	mux.HandleFunc("GET /devices/{id}", s.devicePage)
 	mux.HandleFunc("POST /devices/{id}", s.saveDevice)
@@ -95,6 +96,7 @@ type personStatus struct {
 	LockUntil           *time.Time
 	Locked              bool
 	Accounts            int
+	RequestsOff         bool // „Heute keine Anfragen mehr“ aktiv
 }
 
 type requestView struct {
@@ -109,7 +111,7 @@ type overviewData struct {
 }
 
 func (s *Server) personStatus(p store.Person, now time.Time) (personStatus, error) {
-	ps := personStatus{Person: p}
+	ps := personStatus{Person: p, RequestsOff: now.Before(p.RequestsOffUntil)}
 	rules, err := api.PersonRules(s.Store, p.ID, now)
 	if err != nil {
 		return ps, err
@@ -289,6 +291,32 @@ func (s *Server) lock(w http.ResponseWriter, r *http.Request) {
 	s.back(w, r, msg)
 }
 
+// requestsOff schaltet Anfragen bis zum nächsten Tageswechsel ab (on=1)
+// oder erlaubt sie wieder (on=0).
+func (s *Server) requestsOff(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	p, err := s.Store.GetPerson(id)
+	if err != nil {
+		s.notFoundOr(w, r, err)
+		return
+	}
+	var until time.Time
+	msg := "Anfragen von " + p.Name + " wieder erlaubt"
+	if r.FormValue("on") == "1" {
+		until = budget.NextDayStart(s.now(), p.ResetHHMM)
+		msg = "Heute keine Anfragen mehr von " + p.Name
+	}
+	if err := s.Store.SetRequestsOff(id, until); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.back(w, r, msg)
+}
+
 func (s *Server) unlock(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
@@ -449,6 +477,8 @@ func (s *Server) savePerson(w http.ResponseWriter, r *http.Request) {
 	p.UpdatesAllowed = r.FormValue("updates_allowed") == "on"
 	p.NetGraceSec = 60 * formMinutes(r, "net_grace", p.NetGraceSec/60)
 	p.NetCountdownSec = 60 * formMinutes(r, "net_countdown", p.NetCountdownSec/60)
+	p.RequestDailyMax = formMinutes(r, "request_daily_max", 0)
+	p.RequestCooldownMin = formMinutes(r, "request_cooldown_min", 0)
 	if p.NetCountdownSec < 60 {
 		p.NetCountdownSec = 60
 	}

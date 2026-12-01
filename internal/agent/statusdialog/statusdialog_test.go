@@ -82,3 +82,16 @@ func TestNoRequestWhenNotPossible(t *testing.T) {
 		t.Error("agent unreachable must show error")
 	}
 }
+
+func TestRequestLimitTexts(t *testing.T) {
+	for code, want := range map[string]string{
+		"limit:3":      "Du hast heute schon 3 Anfragen gestellt.",
+		"pause:8":      "Bitte warte noch 8 Minuten, bevor du wieder fragst.",
+		"pause:1":      "Bitte warte noch eine Minute, bevor du wieder fragst.",
+		"abgeschaltet": "Heute sind keine Anfragen mehr möglich.",
+	} {
+		if got := RequestErrorText(code); got != want {
+			t.Errorf("%s: %q", code, got)
+		}
+	}
+}

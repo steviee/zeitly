@@ -256,3 +256,45 @@ func TestAgentClientAgainstAPI(t *testing.T) {
 		t.Fatalf("request: %v", err)
 	}
 }
+
+func TestRequestLimits(t *testing.T) {
+	e := newEnv(t)
+	p, _ := e.s.GetPerson(e.person)
+	p.RequestDailyMax, p.RequestCooldownMin = 2, 15
+	e.s.UpdatePerson(p)
+	day := time.Date(2026, 12, 1, 4, 0, 0, 0, time.Local)
+	ask := func() *httptest.ResponseRecorder {
+		return e.post(t, "/api/agent/request", "tok-a", protocol.TimeRequest{UID: 1000, Minutes: 15})
+	}
+	if rec := ask(); rec.Code != http.StatusNoContent {
+		t.Fatalf("erste: %d", rec.Code)
+	}
+	open, _ := e.s.OpenRequest(e.person, now)
+	e.s.DecideRequest(open.ID, false, 0, "mama", day, now.Add(-5*time.Minute))
+	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "pause:11\n" {
+		t.Fatalf("pause: %d %q", rec.Code, rec.Body)
+	}
+	if r := rulesFor(e.sync(t, protocol.SyncRequest{}), 1000); !r.RequestBlocked {
+		t.Fatal("RequestBlocked fehlt während der Pause")
+	}
+	e.h.Now = func() time.Time { return now.Add(11 * time.Minute) }
+	if rec := ask(); rec.Code != http.StatusNoContent {
+		t.Fatalf("nach der Pause: %d %s", rec.Code, rec.Body)
+	}
+	open, _ = e.s.OpenRequest(e.person, now.Add(11*time.Minute))
+	e.s.DecideRequest(open.ID, true, 15, "mama", day, now.Add(11*time.Minute))
+	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "limit:2\n" {
+		t.Fatalf("limit: %d %q", rec.Code, rec.Body)
+	}
+	// Ohne Grenzen (Standard) und mit „Heute keine Anfragen mehr“.
+	p.RequestDailyMax, p.RequestCooldownMin = 0, 0
+	e.s.UpdatePerson(p)
+	e.s.SetRequestsOff(e.person, day.AddDate(0, 0, 1))
+	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "abgeschaltet\n" {
+		t.Fatalf("abgeschaltet: %d %q", rec.Code, rec.Body)
+	}
+	e.s.SetRequestsOff(e.person, time.Time{})
+	if rec := ask(); rec.Code != http.StatusNoContent {
+		t.Fatalf("wieder erlaubt: %d %s", rec.Code, rec.Body)
+	}
+}

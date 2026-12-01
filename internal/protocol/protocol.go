@@ -75,6 +75,9 @@ type AccountRules struct {
 	NetGraceSec     int    `json:"net_grace_sec"`
 	NetCountdownSec int    `json:"net_countdown_sec"`
 	RequestOpen     bool   `json:"request_open"`
+	// RequestBlocked: gerade keine Anfrage möglich (abgeschaltet, Tageslimit
+	// erreicht oder Pause nach Ablehnung). Der Agent zeigt dann keinen Knopf.
+	RequestBlocked bool `json:"request_blocked,omitempty"`
 }
 
 // DesiredState ist der Sollzustand eines Rechners.

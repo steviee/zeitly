@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"sort"
 	"time"
 
@@ -57,7 +58,12 @@ func PersonRules(s *store.Store, personID int64, now time.Time) (protocol.Accoun
 	if err != nil {
 		return protocol.AccountRules{}, err
 	}
+	block, err := RequestBlock(s, p, now)
+	if err != nil {
+		return protocol.AccountRules{}, err
+	}
 	r := protocol.AccountRules{
+		RequestBlocked:  block != "",
 		Managed:         true,
 		PersonID:        p.ID,
 		DailyBudgetMin:  p.BudgetMin,
@@ -128,4 +134,31 @@ func AppRules(s *store.Store) ([]protocol.AppRule, error) {
 		out = append(out, r.AppRule)
 	}
 	return out, nil
+}
+
+// RequestBlock prüft die optionalen Anfrage-Grenzen einer Person und liefert
+// den Grund, warum gerade keine Anfrage geht ("" = erlaubt):
+// "abgeschaltet", "limit:<n>" (Tageslimit n erreicht) oder "pause:<min>"
+// (Minuten bis zum Ende der Pause nach einer Ablehnung).
+func RequestBlock(s *store.Store, p store.Person, now time.Time) (string, error) {
+	if !p.RequestsOffUntil.IsZero() && now.Before(p.RequestsOffUntil) {
+		return "abgeschaltet", nil
+	}
+	if p.RequestDailyMax <= 0 && p.RequestCooldownMin <= 0 {
+		return "", nil
+	}
+	n, lastDenied, err := s.RequestStats(p.ID, budget.DayStart(now, p.ResetHHMM))
+	if err != nil {
+		return "", err
+	}
+	if p.RequestDailyMax > 0 && n >= p.RequestDailyMax {
+		return fmt.Sprintf("limit:%d", p.RequestDailyMax), nil
+	}
+	if p.RequestCooldownMin > 0 && !lastDenied.IsZero() {
+		end := lastDenied.Add(time.Duration(p.RequestCooldownMin) * time.Minute)
+		if now.Before(end) {
+			return fmt.Sprintf("pause:%d", int(end.Sub(now).Minutes())+1), nil
+		}
+	}
+	return "", nil
 }

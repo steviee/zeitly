@@ -194,3 +194,20 @@ func (s *Store) ActionToken(tokenHash string, now time.Time) (int64, error) {
 	err := s.db.QueryRow(`SELECT request_id FROM action_token WHERE token_hash = ? AND expires_at > ?`, tokenHash, now.Unix()).Scan(&id)
 	return id, notFound(err)
 }
+
+// RequestStats liefert, wie viele Anfragen eine Person seit since gestellt
+// hat (abgelaufene zählen nicht) und wann zuletzt eine abgelehnt wurde.
+func (s *Store) RequestStats(personID int64, since time.Time) (count int, lastDenied time.Time, err error) {
+	err = s.db.QueryRow(`SELECT COUNT(*) FROM request WHERE person_id = ? AND created_at >= ? AND status <> ?`,
+		personID, since.Unix(), RequestExpired).Scan(&count)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	var d sql.NullInt64
+	err = s.db.QueryRow(`SELECT MAX(decided_at) FROM request WHERE person_id = ? AND status = ?`,
+		personID, RequestDenied).Scan(&d)
+	if d.Valid {
+		lastDenied = time.Unix(d.Int64, 0)
+	}
+	return count, lastDenied, err
+}

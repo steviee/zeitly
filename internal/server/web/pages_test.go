@@ -187,3 +187,27 @@ func TestPersonFromAccount(t *testing.T) {
 		t.Fatalf("person=%+v", p)
 	}
 }
+
+func TestRequestSettings(t *testing.T) {
+	c := loggedIn(t)
+	p, _ := seed(t, c)
+	id := strconv.FormatInt(p, 10)
+	c.post("/persons/"+id, url.Values{"csrf": {c.csrf("/persons/" + id)}, "name": {"Ben"}, "budget": {"120"},
+		"request_daily_max": {"3"}, "request_cooldown_min": {"15"}, "net_grace": {"2"}, "net_countdown": {"15"}})
+	got, _ := c.st.GetPerson(p)
+	if got.RequestDailyMax != 3 || got.RequestCooldownMin != 15 {
+		t.Fatalf("person=%+v", got)
+	}
+	c.post("/persons/"+id+"/requests-off", url.Values{"csrf": {c.csrf("/")}, "on": {"1"}})
+	got, _ = c.st.GetPerson(p)
+	if want := time.Date(2026, 12, 2, 4, 0, 0, 0, time.Local); !got.RequestsOffUntil.Equal(want) {
+		t.Fatalf("off until %v", got.RequestsOffUntil)
+	}
+	if _, body := c.get("/"); !strings.Contains(body, "Anfragen wieder erlauben") {
+		t.Fatal("Knopf zum Wiedererlauben fehlt")
+	}
+	c.post("/persons/"+id+"/requests-off", url.Values{"csrf": {c.csrf("/")}, "on": {"0"}})
+	if got, _ = c.st.GetPerson(p); !got.RequestsOffUntil.IsZero() {
+		t.Fatal("nicht wieder erlaubt")
+	}
+}

@@ -384,7 +384,7 @@ func (l *Loop) enforce(now time.Time, sessions []enforce.Session) []func() {
 }
 
 func (l *Loop) requestAllowed(ev evaluation) bool {
-	return l.Client != nil && l.online && l.linkUp && !ev.rules.RequestOpen &&
+	return l.Client != nil && l.online && l.linkUp && !ev.rules.RequestOpen && !ev.rules.RequestBlocked &&
 		ev.verdict != budget.LockedManual && ev.verdict != budget.LockedNetwork
 }
 

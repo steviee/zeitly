@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/steviee/zeitly/internal/protocol"
 	"github.com/steviee/zeitly/internal/server/store"
 )
 
@@ -23,6 +24,13 @@ func setup(t *testing.T) (*store.Store, store.Request) {
 	t.Cleanup(func() { s.Close() })
 	p, _ := s.CreatePerson("Ben")
 	d, _ := s.CreateDevice("kid-pc", "", "", "h")
+	s.SetAccounts(d, []protocol.Account{{UID: 1000, Username: "ben"}})
+	s.AssignAccount(d, 1000, &p)
+	var mins []protocol.MinuteReport
+	for i := 0; i < 25; i++ {
+		mins = append(mins, protocol.MinuteReport{UID: 1000, Minute: now.Add(time.Duration(-i-1) * time.Minute).Unix(), Apps: map[string]string{"rule:minecraft": "Minecraft"}})
+	}
+	s.RecordMinutes(d, mins)
 	q, err := s.CreateRequest(p, d, 1000, 30, "Hausaufgaben fertig", now)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +48,7 @@ func sendAndCapture(t *testing.T, s *store.Store, q store.Request, auth string) 
 		json.NewDecoder(r.Body).Decode(&got)
 	}))
 	defer fake.Close()
-	n := &Ntfy{BaseURL: fake.URL, Topic: "eltern", AuthToken: auth, PublicURL: "http://zeitly.lan:8080/", Store: s}
+	n := &Ntfy{BaseURL: fake.URL, Topic: "eltern", AuthToken: auth, PublicURL: "http://zeitly.lan:8080/", Store: s, Now: func() time.Time { return now }}
 	if err := n.Request(q, "Ben", "kid-pc"); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +60,7 @@ func sendAndCapture(t *testing.T, s *store.Store, q store.Request, auth string) 
 func TestNtfyPayload(t *testing.T) {
 	s, q := setup(t)
 	got, auth, token := sendAndCapture(t, s, q, "tk_geheim")
-	if got.Topic != "eltern" || got.Title != "Ben möchte 30 Minuten mehr" || got.Message != "Auf kid-pc. Grund: Hausaufgaben fertig" {
+	if got.Topic != "eltern" || got.Title != "Ben möchte 30 Minuten mehr" || got.Message != "Auf kid-pc. Heute 25 min genutzt, davon 25 min Minecraft. Grund: Hausaufgaben fertig" {
 		t.Fatalf("msg=%+v", got)
 	}
 	if auth != "Bearer tk_geheim" || got.Click != "http://zeitly.lan:8080/requests" {

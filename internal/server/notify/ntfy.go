@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/steviee/zeitly/internal/budget"
 	"github.com/steviee/zeitly/internal/server/store"
 )
 
@@ -33,6 +34,7 @@ type Ntfy struct {
 	BaseURL, Topic, AuthToken, PublicURL string
 	Store                                *store.Store
 	HTTP                                 *http.Client
+	Now                                  func() time.Time // nil: time.Now
 }
 
 type action struct {
@@ -65,8 +67,11 @@ func (n *Ntfy) Request(r store.Request, person, device string) error {
 	base := strings.TrimRight(n.PublicURL, "/")
 	link := func(d string) string { return base + "/a/" + token + "?d=" + d }
 	body := fmt.Sprintf("Auf %s.", device)
+	if u := n.usageToday(r.PersonID); u != "" {
+		body += " " + u
+	}
 	if r.Reason != "" {
-		body = fmt.Sprintf("Auf %s. Grund: %s", device, r.Reason)
+		body += " Grund: " + r.Reason
 	}
 	msg := message{
 		Topic:    n.Topic,
@@ -135,4 +140,37 @@ func (f *FromSettings) Request(r store.Request, person, device string) error {
 	}
 	n := &Ntfy{BaseURL: base, Topic: topic, AuthToken: get(SettingNtfyToken), PublicURL: public, Store: f.Store, HTTP: f.HTTP}
 	return n.Request(r, person, device)
+}
+
+// usageToday beschreibt die heutige Nutzung einer Person für die Eltern,
+// z. B. „Heute 2 h 10 min genutzt, davon 40 min Minecraft.“
+func (n *Ntfy) usageToday(personID int64) string {
+	p, err := n.Store.GetPerson(personID)
+	if err != nil {
+		return ""
+	}
+	now := time.Now()
+	if n.Now != nil {
+		now = n.Now()
+	}
+	start := budget.DayStart(now, p.ResetHHMM)
+	used, _, err := n.Store.PersonDay(personID, start)
+	if err != nil {
+		return ""
+	}
+	text := fmt.Sprintf("Heute %s genutzt.", fmtMin(used))
+	if apps, err := n.Store.AppUsage(personID, start, start.AddDate(0, 0, 1)); err == nil && len(apps) > 0 && used > 0 {
+		text = fmt.Sprintf("Heute %s genutzt, davon %s %s.", fmtMin(used), fmtMin(apps[0].Minutes), apps[0].Name)
+	}
+	return text
+}
+
+func fmtMin(n int) string {
+	if n < 60 {
+		return fmt.Sprintf("%d min", n)
+	}
+	if n%60 == 0 {
+		return fmt.Sprintf("%d h", n/60)
+	}
+	return fmt.Sprintf("%d h %d min", n/60, n%60)
 }

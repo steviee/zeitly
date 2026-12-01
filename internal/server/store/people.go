@@ -16,18 +16,29 @@ type Person struct {
 	NetGraceSec     int
 	NetCountdownSec int
 	BudgetMin       *int // Tagesbudget, nil = kein Limit
+
+	// Optionale Grenzen für Zeitanfragen (0 = keine Grenze).
+	RequestDailyMax    int
+	RequestCooldownMin int
+	RequestsOffUntil   time.Time // Null-Zeit: Anfragen erlaubt
 }
 
 const personCols = `p.id, p.name, p.reset_hhmm, p.net_lock, p.no_admin, p.updates_allowed,
-	p.net_grace_sec, p.net_countdown_sec, b.minutes`
+	p.net_grace_sec, p.net_countdown_sec, b.minutes,
+	p.request_daily_max, p.request_cooldown_min, p.requests_off_until`
 
 const personFrom = ` FROM person p LEFT JOIN budget_rule b ON b.person_id = p.id AND b.kind = 'daily'`
 
 func scanPerson(sc interface{ Scan(...any) error }) (Person, error) {
 	var p Person
 	var budget sql.NullInt64
+	var off int64
 	err := sc.Scan(&p.ID, &p.Name, &p.ResetHHMM, &p.NetLock, &p.NoAdmin, &p.UpdatesAllowed,
-		&p.NetGraceSec, &p.NetCountdownSec, &budget)
+		&p.NetGraceSec, &p.NetCountdownSec, &budget,
+		&p.RequestDailyMax, &p.RequestCooldownMin, &off)
+	if off > 0 {
+		p.RequestsOffUntil = time.Unix(off, 0)
+	}
 	if budget.Valid {
 		n := int(budget.Int64)
 		p.BudgetMin = &n
@@ -57,9 +68,10 @@ func (s *Store) CreatePerson(name string) (int64, error) {
 func (s *Store) UpdatePerson(p Person) error {
 	return s.tx(func(tx *sql.Tx) error {
 		res, err := tx.Exec(`UPDATE person SET name = ?, reset_hhmm = ?, net_lock = ?, no_admin = ?,
-			updates_allowed = ?, net_grace_sec = ?, net_countdown_sec = ? WHERE id = ?`,
+			updates_allowed = ?, net_grace_sec = ?, net_countdown_sec = ?,
+			request_daily_max = ?, request_cooldown_min = ? WHERE id = ?`,
 			p.Name, p.ResetHHMM, b2i(p.NetLock), b2i(p.NoAdmin), b2i(p.UpdatesAllowed),
-			p.NetGraceSec, p.NetCountdownSec, p.ID)
+			p.NetGraceSec, p.NetCountdownSec, p.RequestDailyMax, p.RequestCooldownMin, p.ID)
 		if err != nil {
 			return err
 		}
@@ -165,4 +177,14 @@ func (s *Store) ActiveLock(personID int64, now time.Time) (*Lock, error) {
 	l.From = time.Unix(from, 0)
 	l.Until = unixPtr(until)
 	return &l, nil
+}
+
+// SetRequestsOff schaltet Anfragen bis until ab (Null-Zeit: wieder erlauben).
+func (s *Store) SetRequestsOff(personID int64, until time.Time) error {
+	var v int64
+	if !until.IsZero() {
+		v = until.Unix()
+	}
+	_, err := s.db.Exec(`UPDATE person SET requests_off_until = ? WHERE id = ?`, v, personID)
+	return err
 }

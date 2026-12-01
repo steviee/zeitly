@@ -17,6 +17,10 @@
     <form method="post" action="/persons/{{.ID}}/lock" class="lock"><input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}">
       <label class="inline">bis <input type="time" name="until"></label><button class="danger">Sperren</button></form>
     {{end}}
+      <form method="post" action="/persons/{{.ID}}/requests-off">
+        <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}">
+        {{if .RequestsOff}}<button name="on" value="0" class="secondary">Anfragen wieder erlauben</button>{{else}}<button name="on" value="1" class="secondary">Heute keine Anfragen mehr</button>{{end}}
+      </form>
   </div>
 </section>
 
@@ -52,6 +56,10 @@
       <label class="check"><input type="checkbox" name="net_lock" {{if .NetLock}}checked{{end}}> Netzwerk sperren <span class="muted">(WLAN und Verbindungen nicht änderbar)</span></label>
       <label class="check"><input type="checkbox" name="no_admin" {{if .NoAdmin}}checked{{end}}> Kein Admin <span class="muted">(nicht in der Gruppe wheel)</span></label>
       <label class="check"><input type="checkbox" name="updates_allowed" {{if .UpdatesAllowed}}checked{{end}}> Updates erlaubt <span class="muted">(pacman -Syu ohne Admin)</span></label>
+    </fieldset>
+    <fieldset><legend>Anfragen nach mehr Zeit</legend>
+      <label>Höchstens Anfragen pro Tag (0 = unbegrenzt) <input type="number" name="request_daily_max" min="0" max="20" value="{{.RequestDailyMax}}"></label>
+      <label>Pause nach „Nein“ in Minuten (0 = keine) <input type="number" name="request_cooldown_min" min="0" max="240" value="{{.RequestCooldownMin}}"></label>
     </fieldset>
     <fieldset><legend>Ohne Netzwerk</legend>
       <label>Gnadenfrist in Minuten <input type="number" name="net_grace" min="0" max="120" value="{{div .NetGraceSec 60}}"></label>
