@@ -231,25 +231,35 @@ func (h *Handler) request(w http.ResponseWriter, r *http.Request, d store.Device
 
 var versionRe = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
 
-// agentBinary findet die eingebettete Agent-Binary zeitly-agent-<version>
-// und berechnet ihren SHA-256 (zwischengespeichert, solange sie sich nicht ändert).
-func (h *Handler) agentBinary() (binaryInfo, bool) {
-	if h.BinDir == "" {
-		return binaryInfo{}, false
+// LatestAgent findet die neueste Agent-Binary zeitly-agent-<version> in dir.
+func LatestAgent(dir string) (path, version string, ok bool) {
+	if dir == "" {
+		return "", "", false
 	}
-	matches, _ := filepath.Glob(filepath.Join(h.BinDir, "zeitly-agent-*"))
-	var path string
-	var fi os.FileInfo
+	matches, _ := filepath.Glob(filepath.Join(dir, "zeitly-agent-*"))
+	var best os.FileInfo
 	for _, m := range matches {
 		st, err := os.Stat(m)
-		if err != nil || !st.Mode().IsRegular() || !versionRe.MatchString(strings.TrimPrefix(filepath.Base(m), "zeitly-agent-")) {
+		v := strings.TrimPrefix(filepath.Base(m), "zeitly-agent-")
+		if err != nil || !st.Mode().IsRegular() || !versionRe.MatchString(v) {
 			continue
 		}
-		if fi == nil || st.ModTime().After(fi.ModTime()) {
-			path, fi = m, st
+		if best == nil || st.ModTime().After(best.ModTime()) {
+			path, version, best = m, v, st
 		}
 	}
-	if fi == nil {
+	return path, version, best != nil
+}
+
+// agentBinary liefert Version und SHA-256 der neuesten Agent-Binary
+// (zwischengespeichert, solange sie sich nicht ändert).
+func (h *Handler) agentBinary() (binaryInfo, bool) {
+	path, version, ok := LatestAgent(h.BinDir)
+	if !ok {
+		return binaryInfo{}, false
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
 		return binaryInfo{}, false
 	}
 	h.binMu.Lock()
@@ -266,7 +276,7 @@ func (h *Handler) agentBinary() (binaryInfo, bool) {
 	if _, err := io.Copy(sum, f); err != nil {
 		return binaryInfo{}, false
 	}
-	h.binInfo = binaryInfo{path: path, version: strings.TrimPrefix(filepath.Base(path), "zeitly-agent-"), sha: hex.EncodeToString(sum.Sum(nil)), mod: fi.ModTime()}
+	h.binInfo = binaryInfo{path: path, version: version, sha: hex.EncodeToString(sum.Sum(nil)), mod: fi.ModTime()}
 	return h.binInfo, true
 }
 

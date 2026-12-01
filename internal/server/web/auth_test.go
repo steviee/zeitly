@@ -187,3 +187,12 @@ func TestPostWithoutCSRF(t *testing.T) {
 		t.Fatal("Person trotz fehlendem csrf angelegt")
 	}
 }
+
+func regexpFind(t *testing.T, s, re string) string {
+	t.Helper()
+	m := regexp.MustCompile(re).FindStringSubmatch(s)
+	if m == nil {
+		t.Fatalf("%s nicht gefunden", re)
+	}
+	return m[1]
+}

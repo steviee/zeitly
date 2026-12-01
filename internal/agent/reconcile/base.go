@@ -88,12 +88,9 @@ func (p filePart) Remove(e Env) error {
 
 const unitName = "zeitly-agent.service"
 
-func agentUnit() filePart {
-	return filePart{
-		name: "agent-unit",
-		path: "etc/systemd/system/" + unitName,
-		mode: 0o644,
-		content: Header + `
+// UnitContent ist die systemd-Unit des Agenten. Die Provisionierung schreibt
+// genau diesen Inhalt, damit der erste Reconcile nichts „repariert“.
+const UnitContent = Header + `
 [Unit]
 Description=zeitly Agent (Bildschirmzeit)
 After=network.target dbus.service systemd-logind.service
@@ -105,7 +102,14 @@ RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
-`,
+`
+
+func agentUnit() filePart {
+	return filePart{
+		name:    "agent-unit",
+		path:    "etc/systemd/system/" + unitName,
+		mode:    0o644,
+		content: UnitContent,
 		after: func(e Env) error {
 			if err := e.Exec("systemctl", "daemon-reload"); err != nil {
 				return err

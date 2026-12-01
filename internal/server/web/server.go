@@ -19,28 +19,18 @@ var templateFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-// Provisioner richtet Rechner per SSH ein (Task 17). nil: Assistent aus.
-type Provisioner interface {
-	PublicKey() string
-}
-
 // Server ist das Web-UI.
 type Server struct {
 	Store *store.Store
 	Now   func() time.Time
 	// Extra wird unter / eingehängt, bevor der Schutz greift (z. B. /a/ für ntfy).
 	Extra map[string]http.Handler
-	// Wizard ist der Assistent „Rechner hinzufügen“ (Task 17).
-	Wizard   WizardHandler
+	// Wizard ist der Assistent „Rechner hinzufügen“; nil: aus.
+	Wizard   *Wizard
 	SSHKey   string // authorized_keys-Zeile des Servers
 	pages    map[string]*template.Template
 	mux      *http.ServeMux
 	location *time.Location
-}
-
-// WizardHandler stellt die Routen des Assistenten bereit.
-type WizardHandler interface {
-	Routes(s *Server, mux *http.ServeMux)
 }
 
 func (s *Server) now() time.Time {
@@ -68,7 +58,7 @@ func (s *Server) Handler() http.Handler {
 	prot.HandleFunc("POST /logout", s.logout)
 	s.pageRoutes(prot)
 	if s.Wizard != nil {
-		s.Wizard.Routes(s, prot)
+		s.Wizard.routes(s, prot)
 	}
 	mux.Handle("/", s.RequireAdmin(prot))
 	s.mux = mux

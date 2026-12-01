@@ -1,0 +1,60 @@
+{{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
+<h1>Rechner hinzufügen</h1>
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+
+{{if eq .Step "start"}}
+<section class="card">
+  <h2>1. Schlüssel eintragen</h2>
+  <p>zeitly verbindet sich per SSH. Trage diesen Schlüssel beim Zielnutzer in <code>~/.ssh/authorized_keys</code> ein (root oder ein Nutzer mit sudo):</p>
+  <pre class="key">{{.SSHKey}}</pre>
+</section>
+<section class="card">
+  <h2>2. Verbinden</h2>
+  <form method="post" action="/devices/new" class="settings">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Rechnername oder IP <input name="host" value="{{.Host}}" placeholder="kid-pc" required></label>
+    <label>Nutzer <input name="user" value="{{.User}}" required></label>
+    <label>sudo-Passwort (nur ohne root, wird nicht gespeichert) <input type="password" name="sudo_password" autocomplete="off"></label>
+    <button>Verbinden und prüfen</button>
+  </form>
+</section>
+{{end}}
+
+{{if eq .Step "accounts"}}{{$persons := .Persons}}
+<section class="card">
+  <h2>{{.State.Facts.Hostname}}</h2>
+  <p class="muted">{{.State.Facts.OS}} · {{.State.Facts.Arch}} · per {{.State.User}}@{{.State.Host}}</p>
+  {{with .Missing}}<p class="warning">Es fehlt: {{join . ", "}}. zeitly funktioniert dann nur eingeschränkt.</p>{{end}}
+</section>
+<form method="post" action="/wizard/{{.State.ID}}">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<section class="card">
+  <h2>3. Konten zuordnen</h2>
+  {{range .State.Accounts}}
+  <fieldset>
+    <legend>{{.Username}} <span class="muted">(UID {{.UID}})</span></legend>
+    <select name="acc_{{.UID}}" aria-label="Zuordnung für {{.Username}}">
+      <option value="none">nicht verwaltet</option>
+      {{range $persons}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+      <option value="new">neue Person …</option>
+    </select>
+    <label>Name der neuen Person <input name="new_{{.UID}}" placeholder="{{.Username}}"></label>
+  </fieldset>
+  {{else}}<p class="muted">Keine Konten mit UID ab 1000 gefunden.</p>{{end}}
+</section>
+<button>Agent installieren</button>
+</form>
+{{end}}
+
+{{if eq .Step "wait"}}
+<section class="card">
+  {{if .TimedOut}}
+  <p class="warning">Der Agent hat sich nach 2 Minuten noch nicht gemeldet. Prüfe auf dem Rechner <code>systemctl status zeitly-agent</code> und ob er den Server unter der Agent-Adresse erreicht.</p>
+  <p><a href="/devices/{{.Device}}">Zum Rechner</a></p>
+  {{else}}
+  <p>Agent installiert. Warte auf den ersten Abgleich …</p>
+  <meta http-equiv="refresh" content="3">
+  {{end}}
+</section>
+{{end}}
+{{end}}{{end}}
