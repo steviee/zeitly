@@ -10,17 +10,17 @@ import (
 
 func TestNotifyCommand(t *testing.T) {
 	env := []string{"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "XDG_RUNTIME_DIR=/run/user/1000"}
-	got := buildNotify("ben", env, enforce.Action{Title: "Noch 5 Minuten Bildschirmzeit", Body: "Danach wird die Sitzung gesperrt.", RequestButton: true})
+	got := buildNotify("ben", env, enforce.Action{Title: "Noch 5 Minuten Bildschirmzeit", Body: "Danach wird die Sitzung gesperrt.", RequestButton: true}, 42)
 	want := []string{"runuser", "-u", "ben", "--", "env",
 		"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "XDG_RUNTIME_DIR=/run/user/1000",
-		"notify-send", "-u", "critical", "-a", "Bildschirmzeit (zeitly)", "-A", "request=Mehr Zeit anfragen",
+		"notify-send", "-u", "critical", "-a", "Bildschirmzeit (zeitly)", "-p", "-r", "42", "-A", "request=Mehr Zeit anfragen",
 		"Noch 5 Minuten Bildschirmzeit", "Danach wird die Sitzung gesperrt."}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
-	got = buildNotify("ben", env, enforce.Action{Title: "T", Body: "B"})
+	got = buildNotify("ben", env, enforce.Action{Title: "T", Body: "B"}, 0)
 	for _, a := range got {
-		if a == "-A" {
+		if a == "-A" || a == "-r" {
 			t.Errorf("no -A without RequestButton: %q", got)
 		}
 	}

@@ -127,7 +127,7 @@ func TestLockThenTerminate(t *testing.T) {
 		if a.UID != 1000 {
 			t.Errorf("wrong uid: %+v", a)
 		}
-		if a.Kind == Notify && (a.Title != "Bildschirmzeit für heute aufgebraucht" || a.Body != "Wieder ab 04:00.") {
+		if a.Kind == Notify && (a.Title != "Bildschirmzeit für heute aufgebraucht" || !a.RequestButton) {
 			t.Errorf("notify: %+v", a)
 		}
 	}
@@ -188,7 +188,9 @@ func TestLockTexts(t *testing.T) {
 		{budget.LockedBudget, "Bildschirmzeit für heute aufgebraucht", "Wieder ab 04:00."},
 	}
 	for _, c := range cases {
-		acts := New(nil).Step(in(t0, c.v, 30))
+		i := in(t0, c.v, 30)
+		i.RequestAllowed = false
+		acts := New(nil).Step(i)
 		var n *Action
 		for i := range acts {
 			if acts[i].Kind == Notify {
@@ -287,5 +289,49 @@ func TestUnlimitedNeverActs(t *testing.T) {
 	i.Verdict = budget.LockedManual
 	if acts := e.Step(i); count(acts, Lock) != 1 {
 		t.Errorf("manual lock must apply: %+v", acts)
+	}
+}
+
+func TestLockOffersRequest(t *testing.T) {
+	i := in(t0, budget.LockedBudget, 0)
+	i.RequestAllowed = true
+	acts := New(nil).Step(i)
+	for _, a := range acts {
+		if a.Kind == Notify && (!a.RequestButton || a.Body != "Du kannst noch mehr Zeit anfragen.") {
+			t.Errorf("notify: %+v", a)
+		}
+	}
+	// Manuelle Sperre: nie ein Anfrage-Knopf.
+	i = in(t0, budget.LockedManual, 0)
+	i.RequestAllowed = true
+	for _, a := range New(nil).Step(i) {
+		if a.RequestButton {
+			t.Errorf("Knopf bei manueller Sperre: %+v", a)
+		}
+	}
+}
+
+func TestOpenRequestDelaysTerminate(t *testing.T) {
+	e := New(nil)
+	i := in(t0, budget.LockedBudget, 0)
+	i.RequestOpen = true
+	e.Step(i)
+	i.Now = t0.Add(TerminateAfter)
+	if acts := e.Step(i); count(acts, Terminate) != 0 {
+		t.Fatalf("nach 2 min trotz offener Anfrage beendet: %+v", acts)
+	}
+	i.Now = t0.Add(TerminateAfterRequest)
+	if acts := e.Step(i); count(acts, Terminate) == 0 {
+		t.Fatalf("nach 5 min nicht beendet: %+v", acts)
+	}
+	// Wird die Anfrage abgelehnt, gilt wieder die kurze Frist.
+	e = New(nil)
+	i = in(t0, budget.LockedBudget, 0)
+	i.RequestOpen = true
+	e.Step(i)
+	i.RequestOpen = false
+	i.Now = t0.Add(TerminateAfter)
+	if acts := e.Step(i); count(acts, Terminate) == 0 {
+		t.Fatalf("nach Ablehnung nicht nach 2 min beendet: %+v", acts)
 	}
 }

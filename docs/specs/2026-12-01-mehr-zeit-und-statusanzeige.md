@@ -1,6 +1,6 @@
 # zeitly – Mehr Zeit anfragen und Restzeit sehen
 
-Stand: 2026-12-01 · Status: Entwurf zur Entscheidung · Ergänzt [zeitly-design](2026-12-01-zeitly-design.md) (Spec 6.3, 6.5)
+Stand: 2026-12-01 · Status: entschieden (Abschnitt 10) · Ergänzt [zeitly-design](2026-12-01-zeitly-design.md) (Spec 6.3, 6.5)
 
 ## 1. Worum es geht
 
@@ -55,7 +55,7 @@ und nicht zehnmal am Abend dieselbe Frage bekommen.
 
 - Restzeit ist in der Sitzung ohne Klick sichtbar.
 - Mehr Zeit anfragen geht mit höchstens zwei Klicks, auch kurz nach der Sperre.
-- Eltern bekommen pro Person und Tag nur eine überschaubare Zahl Anfragen.
+- Eltern können die Zahl der Anfragen pro Person begrenzen, wenn sie wollen.
 - Die Rückmeldung kommt in wenigen Sekunden.
 
 **Nicht-Ziele**
@@ -84,7 +84,7 @@ und nicht zehnmal am Abend dieselbe Frage bekommen.
 |---|---|---|
 | E1 | Als Elternteil bekomme ich eine Anfrage als Push und entscheide mit einem Tipp. | ntfy mit „+15 / +30 / Nein“ (vorhanden). |
 | E2 | Als Elternteil sehe ich in der Anfrage, wie viel das Kind heute schon hatte. | Push-Text: „Alex möchte 30 Minuten mehr. Heute 2 h 10 min genutzt, davon 40 min Minecraft.“ |
-| E3 | Als Elternteil lege ich pro Person fest, wie oft angefragt werden darf. | Einstellung „Anfragen pro Tag“ (Standard 3) und „Pause nach Ablehnung“ (Standard 15 min). |
+| E3 | Als Elternteil kann ich pro Person festlegen, wie oft angefragt werden darf. | Optionale Einstellungen „Anfragen pro Tag“ und „Pause nach Ablehnung“, standardmäßig aus (unbegrenzt). |
 | E4 | Als Elternteil kann ich Anfragen für heute abschalten. | Knopf „Heute keine Anfragen mehr“ in Übersicht und im Push nach einer Ablehnung. |
 | E5 | Als Elternteil sehe ich, dass mein Kind die Restzeit sehen kann. | Rechner-Seite zeigt „Statusanzeige: aktiv / nicht installiert / ausgeschaltet“. |
 
@@ -159,13 +159,15 @@ robuster als eine dauerhafte Verbindung vom Server zum Agenten und passt zum Pul
 
 ## 7. Grenzen gegen Spam
 
-Pro Person, serverseitig durchgesetzt (der Agent zeigt nur den Grund an):
+Kinder sollen anfragen können (Entscheidung E3): Standardmäßig gibt es außer „eine offene
+Anfrage gleichzeitig“ keine Grenze. Eltern können pro Person Grenzen einschalten.
+Serverseitig durchgesetzt, der Agent zeigt nur den Grund an:
 
 | Regel | Standard | Einstellbar |
 |---|---|---|
 | Offene Anfragen gleichzeitig | 1 | nein |
-| Anfragen pro Tag | 3 | ja, 0–10 (0 = keine Anfragen) |
-| Pause nach Ablehnung | 15 min | ja |
+| Anfragen pro Tag | unbegrenzt | ja, optional 1–20 |
+| Pause nach Ablehnung | keine | ja, optional in Minuten |
 | Pause nach Genehmigung | 0 | nein |
 | Minuten pro Anfrage | 15, 30 oder 60 | Auswahl einstellbar |
 | Grund | optional, max. 200 Zeichen | – |
@@ -198,13 +200,13 @@ Absendername aller Benachrichtigungen: „Bildschirmzeit (zeitly)“ (siehe 2.1)
 
 Jeder Schritt ist für sich nutzbar und wird auf testbox geprüft.
 
-## 10. Offene Entscheidungen für Maintainer
+## 10. Entscheidungen (Maintainer, 2026-12-01)
 
-| # | Frage | Vorschlag |
+| # | Frage | Entscheidung |
 |---|---|---|
-| E1 | Statusanzeige über AppIndicator (A) oder eigene Shell-Erweiterung (B)? | A, B später falls nötig |
-| E2 | Frist bis zum Beenden bei offener Anfrage verlängern (2 → 5 min)? | Ja |
-| E3 | Standard-Grenzen: 3 Anfragen pro Tag, 15 min Pause nach „Nein“? | Ja, pro Person änderbar |
-| E4 | Soll ein Kind auch ohne Rechner anfragen können (z. B. Web-Seite am Handy mit eigenem Login)? | Erst mal nein |
-| E5 | Darf zeitly für die Anzeige ein Paket installieren (`gnome-shell-extension-appindicator`) und die Erweiterung für verwaltete Konten fest einschalten? | Ja; das ändert das Konto nicht, nur Systemvorgaben |
-| E6 | Soll die Anzeige auch nicht verwalteten Konten (Eltern) etwas zeigen? | Nein, dort unsichtbar |
+| E1 | Statusanzeige über AppIndicator (A) oder eigene Shell-Erweiterung (B)? | **AppIndicator** |
+| E2 | Frist bis zum Beenden bei offener Anfrage verlängern (2 → 5 min)? | **Ja** |
+| E3 | Standard-Grenzen gegen Spam? | **Nein.** Kinder sollen anfragen können; Grenzen nur als Option pro Person in der Verwaltung |
+| E4 | Anfragen ohne Rechner (Web-Seite am Handy)? | **Nein** |
+| E5 | Paket `gnome-shell-extension-appindicator` installieren und für verwaltete Konten fest einschalten? | **Ja** |
+| E6 | Anzeige auch für nicht verwaltete Konten? | **Nein** |

@@ -1,6 +1,7 @@
 package sys
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -9,6 +10,8 @@ import (
 	"os/user"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/steviee/zeitly/internal/enforce"
@@ -26,6 +29,17 @@ type ExecRunner struct {
 	NotifyTimeout time.Duration
 	// DialogTimeout begrenzt die Anzeige des Anfrage-Dialogs.
 	DialogTimeout time.Duration
+
+	mu    sync.Mutex
+	shown map[int]*shownNote // pro Konto die zuletzt gezeigte Meldung
+}
+
+// shownNote ist eine angezeigte Meldung. Eine neue Meldung für dasselbe
+// Konto ersetzt sie (gleiche ID), statt sich dahinter einzureihen:
+// kritische Meldungen bleiben in GNOME stehen, bis man sie wegklickt.
+type shownNote struct {
+	id     uint32
+	cancel context.CancelFunc // beendet das wartende notify-send
 }
 
 // NewExecRunner liefert einen Runner mit Standard-Timeouts.
@@ -40,11 +54,54 @@ func (r *ExecRunner) Notify(uid int, a enforce.Action) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), r.NotifyTimeout)
 	defer cancel()
-	out, _, err := run(ctx, buildNotify(name, env, a))
+	note := &shownNote{cancel: cancel}
+
+	r.mu.Lock()
+	if r.shown == nil {
+		r.shown = map[int]*shownNote{}
+	}
+	var replace uint32
+	if prev := r.shown[uid]; prev != nil {
+		replace = prev.id
+		prev.cancel() // altes notify-send wartet sonst weiter auf einen Klick
+	}
+	r.shown[uid] = note
+	r.mu.Unlock()
+
+	cmd := exec.CommandContext(ctx, "runuser")
+	argv := buildNotify(name, env, a, replace)
+	cmd.Args = argv
+	// runuser startet notify-send als Kind. Beim Ersetzen muss die ganze
+	// Prozessgruppe enden, sonst bleibt die Ausgabe offen und Wait hängt.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = 2 * time.Second
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return false, err
 	}
-	return a.RequestButton && strings.TrimSpace(out) == RequestAction, nil
+	if err := cmd.Start(); err != nil {
+		return false, err
+	}
+	// Erste Zeile: ID der Meldung (-p), danach ggf. die gewählte Aktion.
+	sc := bufio.NewScanner(stdout)
+	action := ""
+	for line := 0; sc.Scan(); line++ {
+		t := strings.TrimSpace(sc.Text())
+		if line == 0 {
+			if id, err := strconv.ParseUint(t, 10, 32); err == nil {
+				r.mu.Lock()
+				note.id = uint32(id)
+				r.mu.Unlock()
+			}
+			continue
+		}
+		action = t
+	}
+	if err := cmd.Wait(); err != nil {
+		return false, err
+	}
+	return a.RequestButton && action == RequestAction, nil
 }
 
 func (r *ExecRunner) Info(uid int, title, body string) error {
@@ -140,8 +197,11 @@ func asUser(name string, env []string, cmd ...string) []string {
 // Auf testbox mit Bildschirmmitschnitt geprüft.
 const NotifyAppName = "Bildschirmzeit (zeitly)"
 
-func buildNotify(name string, env []string, a enforce.Action) []string {
-	cmd := []string{"notify-send", "-u", "critical", "-a", NotifyAppName}
+func buildNotify(name string, env []string, a enforce.Action, replaceID uint32) []string {
+	cmd := []string{"notify-send", "-u", "critical", "-a", NotifyAppName, "-p"}
+	if replaceID != 0 {
+		cmd = append(cmd, "-r", strconv.FormatUint(uint64(replaceID), 10))
+	}
 	if a.RequestButton {
 		cmd = append(cmd, "-A", RequestAction+"=Mehr Zeit anfragen")
 	}

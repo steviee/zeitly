@@ -338,6 +338,7 @@ func (l *Loop) enforce(now time.Time, sessions []enforce.Session) []func() {
 			RemainingMin: ev.remaining, Unlimited: ev.unlimited,
 			Net: ev.phase, NetLeft: ev.netLeft, Sessions: sessions,
 			RequestAllowed: l.requestAllowed(ev),
+			RequestOpen:    ev.rules.RequestOpen,
 			DayStart:       budget.DayStart(now, ev.rules.ResetHHMM),
 			NextReset:      budget.NextDayStart(now, ev.rules.ResetHHMM),
 		}

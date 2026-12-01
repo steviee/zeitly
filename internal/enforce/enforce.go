@@ -15,6 +15,11 @@ import (
 // TerminateAfter ist die Zeit zwischen Sperren und Beenden einer Sitzung.
 const TerminateAfter = 2 * time.Minute
 
+// TerminateAfterRequest gilt statt TerminateAfter, solange eine Anfrage
+// nach mehr Zeit offen ist: Eltern haben so Zeit zu reagieren, bevor die
+// Sitzung (und das laufende Spiel) beendet wird.
+const TerminateAfterRequest = 5 * time.Minute
+
 var (
 	budgetThresholds = []int{1, 5, 10} // aufsteigend
 	netThresholds    = []int{1, 5, 15} // aufsteigend
@@ -70,6 +75,7 @@ type Input struct {
 	NetLeft        time.Duration
 	Sessions       []Session // alle Sitzungen des Rechners; gefiltert wird nach UID
 	RequestAllowed bool
+	RequestOpen    bool      // eine Anfrage wartet auf die Eltern
 	DayStart       time.Time // Beginn des laufenden zeitly-Tages
 	NextReset      time.Time // Beginn des nächsten Tages, für „Wieder ab …“
 }
@@ -191,7 +197,7 @@ func (e *Enforcer) locked(in Input, mem *Memory, sessions []Session) []Action {
 			mem.LockedSessions[s.ID] = now
 			acts = append(acts, Action{Kind: Lock, UID: in.UID, SessionID: s.ID})
 			newLock = true
-		case in.Now.Sub(time.Unix(at, 0)) >= TerminateAfter:
+		case in.Now.Sub(time.Unix(at, 0)) >= terminateAfter(in):
 			acts = append(acts, Action{Kind: Terminate, UID: in.UID, SessionID: s.ID})
 		}
 	}
@@ -202,9 +208,22 @@ func (e *Enforcer) locked(in Input, mem *Memory, sessions []Session) []Action {
 	}
 	if newLock {
 		title, body := lockText(in)
-		acts = append(acts, Action{Kind: Notify, UID: in.UID, Title: title, Body: body})
+		// Nach Ablauf des Budgets kann noch angefragt werden (nicht bei
+		// manueller oder Netzwerk-Sperre).
+		req := in.Verdict == budget.LockedBudget && in.RequestAllowed
+		if req {
+			body = "Du kannst noch mehr Zeit anfragen."
+		}
+		acts = append(acts, Action{Kind: Notify, UID: in.UID, Title: title, Body: body, RequestButton: req})
 	}
 	return acts
+}
+
+func terminateAfter(in Input) time.Duration {
+	if in.RequestOpen && in.Verdict == budget.LockedBudget {
+		return TerminateAfterRequest
+	}
+	return TerminateAfter
 }
 
 func lockText(in Input) (title, body string) {
