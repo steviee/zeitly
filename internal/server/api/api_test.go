@@ -157,7 +157,7 @@ func TestRequestRejectedWhenLocked(t *testing.T) {
 	e := newEnv(t)
 	e.s.SetLock(e.person, now.Add(-time.Minute), nil, "papa")
 	rec := e.post(t, "/api/agent/request", "tok-a", protocol.TimeRequest{UID: 1000, Minutes: 30})
-	if rec.Code != http.StatusConflict || rec.Body.String() != "gesperrt\n" {
+	if rec.Code != http.StatusConflict || rec.Body.String() != "locked\n" {
 		t.Fatalf("%d %q", rec.Code, rec.Body)
 	}
 }
@@ -173,7 +173,7 @@ func TestRequestFlow(t *testing.T) {
 	if len(e.notes) != 1 || e.notes[0] != "Ben@kid-pc" {
 		t.Fatalf("notes=%v", e.notes)
 	}
-	if rec := e.post(t, "/api/agent/request", "tok-b", protocol.TimeRequest{UID: 1000, Minutes: 15}); rec.Code != http.StatusConflict || rec.Body.String() != "bereits offen\n" {
+	if rec := e.post(t, "/api/agent/request", "tok-b", protocol.TimeRequest{UID: 1000, Minutes: 15}); rec.Code != http.StatusConflict || rec.Body.String() != "already open\n" {
 		t.Fatalf("second: %d %q", rec.Code, rec.Body)
 	}
 	if r := rulesFor(e.sync(t, protocol.SyncRequest{}), 1000); !r.RequestOpen {
@@ -252,7 +252,7 @@ func TestAgentClientAgainstAPI(t *testing.T) {
 	if b, _ := os.ReadFile(dst); string(b) != "new binary" {
 		t.Fatalf("binary=%q", b)
 	}
-	if err := c.Request(context.Background(), protocol.TimeRequest{UID: 1001, Minutes: 15}); err == nil || err.Error() != "nicht verwaltet" {
+	if err := c.Request(context.Background(), protocol.TimeRequest{UID: 1001, Minutes: 15}); err == nil || err.Error() != "not managed" {
 		t.Fatalf("request: %v", err)
 	}
 }
@@ -290,7 +290,7 @@ func TestRequestLimits(t *testing.T) {
 	p.RequestDailyMax, p.RequestCooldownMin = 0, 0
 	e.s.UpdatePerson(p)
 	e.s.SetRequestsOff(e.person, day.AddDate(0, 0, 1))
-	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "abgeschaltet\n" {
+	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "disabled\n" {
 		t.Fatalf("turned off: %d %q", rec.Code, rec.Body)
 	}
 	e.s.SetRequestsOff(e.person, time.Time{})

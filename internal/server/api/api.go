@@ -59,11 +59,12 @@ type binaryInfo struct {
 
 // Error bodies of POST /api/agent/request with status 409. They are wire
 // codes, not UI text: the agent matches them literally and shows its own
-// translated sentence, so they must stay exactly as they are.
+// translated sentence. Agents also accept the German codes that servers
+// before the i18n change sent.
 const (
-	codeNotManaged  = "nicht verwaltet"
-	codeLocked      = "gesperrt"
-	codeAlreadyOpen = "bereits offen"
+	codeNotManaged  = "not managed"
+	codeLocked      = "locked"
+	codeAlreadyOpen = "already open"
 )
 
 // NewHandler builds the API.

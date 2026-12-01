@@ -53,12 +53,12 @@ func TestPinnedTLS(t *testing.T) {
 
 func TestRequestError(t *testing.T) {
 	srv, fp := newServer(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "bereits offen", http.StatusConflict)
+		http.Error(w, "already open", http.StatusConflict)
 	})
 	c := NewClient(Config{ServerURL: srv.URL, Token: "t", CertSHA256: fp})
 	err := c.Request(context.Background(), protocol.TimeRequest{UID: 1000, Minutes: 15})
 	var ae *APIError
-	if !errors.As(err, &ae) || ae.Status != http.StatusConflict || err.Error() != "bereits offen" {
+	if !errors.As(err, &ae) || ae.Status != http.StatusConflict || err.Error() != "already open" {
 		t.Fatalf("err=%v", err)
 	}
 }

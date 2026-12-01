@@ -137,13 +137,13 @@ func AppRules(s *store.Store) ([]protocol.AppRule, error) {
 }
 
 // RequestBlock checks a person's optional request limits and returns why
-// no request is possible right now ("" = allowed): "abgeschaltet" (turned
+// no request is possible right now ("" = allowed): "disabled" (turned
 // off for today), "limit:<n>" (daily limit n reached) or "pause:<min>"
 // (minutes until the pause after a denial ends). These are wire codes the
 // agent matches literally (see codeNotManaged), not UI text.
 func RequestBlock(s *store.Store, p store.Person, now time.Time) (string, error) {
 	if !p.RequestsOffUntil.IsZero() && now.Before(p.RequestsOffUntil) {
-		return "abgeschaltet", nil
+		return "disabled", nil
 	}
 	if p.RequestDailyMax <= 0 && p.RequestCooldownMin <= 0 {
 		return "", nil
