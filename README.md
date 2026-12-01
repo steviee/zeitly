@@ -1,88 +1,184 @@
-# zeitly
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img src="docs/assets/logo-light.svg" alt="zeitly" width="340">
+  </picture>
+</h1>
 
-Bildschirmzeit für Linux-Rechner im Heimnetz (CachyOS/Arch mit GNOME). Eltern sehen im
-Browser, wie lange und womit ihre Kinder die Rechner nutzen, setzen ein Tageslimit über
-alle Rechner, sperren sofort und geben angefragte Extrazeit frei, auch per Push aufs Handy.
-Auf jedem Rechner setzt ein Agent die Regeln durch, auch ohne Netzwerk.
+<p align="center"><b>Screen time for the family PCs at home — one daily budget per kid, across every Linux machine.</b></p>
 
-Design: [docs/specs/2026-12-01-zeitly-design.md](docs/specs/2026-12-01-zeitly-design.md)
+<p align="center">
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
+  <img alt="Platform: Arch Linux + GNOME" src="https://img.shields.io/badge/platform-Arch%20%2B%20GNOME-1793d1">
+  <img alt="Languages: English, Deutsch" src="https://img.shields.io/badge/UI-English%20%7C%20Deutsch-555">
+</p>
 
-## Teile
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/overview-light.png">
+    <img src="docs/screenshots/overview.png" alt="zeitly web UI: open request and today's screen time per kid" width="820">
+  </picture>
+</p>
 
-- **zeitly-server** läuft als Docker-Container im Heimnetz: Web-UI (HTTP, Port 8080),
-  Agent-API (HTTPS mit selbstsigniertem, gepinntem Zertifikat, Port 8443), SQLite unter `/data`.
-- **zeitly-agent** läuft auf jedem Rechner als root (`zeitly-agent.service`): misst pro
-  Minute, warnt bei 10/5/1 Minuten, sperrt und beendet die Sitzung, verweigert die
-  Anmeldung per PAM und hält seinen Sollzustand selbst aktuell.
+## Why zeitly?
 
-## Server starten
+Kids don't use *a* computer. They use the gaming PC in their room, the laptop in the
+living room and the old desktop in the basement — Steam, Minecraft launchers, browsers,
+whatever is installed. Built-in parental controls (like GNOME's) work per machine and
+can't be checked or changed from elsewhere. So a time limit on one PC just means
+switching to the next one, and every "can I have 15 more minutes?" means walking up
+three floors to type a password.
 
-In `deploy/docker-compose.yml` die beiden Adressen auf den eigenen Server setzen:
+zeitly fixes that:
 
-- `ZEITLY_PUBLIC_URL`: Adresse des Web-UI im Heimnetz, z. B. `http://zeitly.lan:8080`.
-  Die Knöpfe in der ntfy-Nachricht rufen sie auf.
-- `ZEITLY_AGENT_URL`: Adresse der Agent-API, z. B. `https://zeitly.lan:8443`.
-  Sie landet bei der Installation in der Konfiguration des Agenten.
+- **One budget per kid, across all PCs.** Minutes used on any machine count against
+  the same daily limit. Two PCs at once don't count twice.
+- **See what they actually do.** Time per app and game, including Steam, GOG/Heroic,
+  Flatpaks and other launchers — not just "the computer was on".
+- **"More time, please" — answered from your phone.** Kids ask right from the warning
+  or the status menu; you approve +15 / +30 or decline in the web UI or straight from a
+  push notification ([ntfy](https://ntfy.sh)).
+- **Lock now.** One click locks a kid's session on every PC, until a time you choose.
+- **Fair warnings, no surprises.** The remaining time sits in the top bar; warnings at
+  10, 5 and 1 minute; then the screen locks and the session ends two minutes later.
+- **Works offline.** Each PC enforces the rules on its own. Pulling the network cable
+  doesn't buy extra time: after a short grace period a countdown starts.
+- **Vanilla accounts.** Kids keep normal accounts; parents on the same PC are never
+  affected. zeitly only touches what it needs (PAM, polkit, a few config files) and
+  repairs those after OS updates.
 
-```bash
-docker compose -f deploy/docker-compose.yml up -d --build
+<table>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/warning.png" alt="Warning ten minutes before the end, with an 'Ask for more time' button; the remaining time sits in the top bar"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">On the kid's PC: remaining time in the top bar, warning with "Ask for more time"</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/person.png" alt="A kid's page: today, last 7 and 30 days, time per app"></td>
+    <td width="50%"><img src="docs/screenshots/request.png" alt="An open request with +15, +30 and No"><br><br><p align="center"><img src="docs/screenshots/dialog.png" alt="The status dialog on the PC" width="260"></p></td>
+  </tr>
+  <tr>
+    <td align="center">Per-kid view: days, apps and games</td>
+    <td align="center">A request, and the dialog kids ask from</td>
+  </tr>
+</table>
+
+zeitly is a hurdle, not a fortress — see [Limits](#limits). It's meant for families who
+talk about screen time, not for locking down an adversary.
+
+## How it works
+
+```
+             your phone (ntfy push)         your browser
+                      ▲                          │
+                      │                          ▼
+            ┌──────────────────────────────────────────┐
+            │ zeitly-server  (Docker, home network)     │
+            │ web UI :8080 · agent API :8443 (TLS) · DB │
+            └──────────────────────────────────────────┘
+                 ▲ sync every minute (every 5 s while a request is open)
+     ┌───────────┼──────────────────┬──────────────────┐
+┌─────────┐ ┌─────────┐        ┌─────────┐
+│ zeitly- │ │ zeitly- │   …    │ zeitly- │   one agent per PC (root, systemd):
+│ agent   │ │ agent   │        │ agent   │   measures, warns, locks, denies login
+└─────────┘ └─────────┘        └─────────┘   via PAM, keeps its desired state
 ```
 
-Dann `http://zeitly.lan:8080` öffnen und das erste Eltern-Login anlegen.
+- **zeitly-server** runs as a single Docker container in your home network: the web UI,
+  the API for the agents (HTTPS with a pinned self-signed certificate) and a SQLite
+  database.
+- **zeitly-agent** runs on every PC. It counts minutes per account and app from the
+  systemd scopes GNOME starts apps in (idle and locked screens don't count), enforces
+  the budget even without network, and refuses logins for locked accounts via PAM —
+  while other accounts can still log in.
+- **Adding a PC** is done from the web UI over SSH: zeitly checks the machine, lists its
+  accounts, you pick which ones belong to which kid (or "not managed"), and it installs
+  the agent. Everything else the agent sets up and keeps in shape by itself.
 
-Ohne Docker geht es auch: `make all`, die Agent-Binary als
-`<bin>/zeitly-agent-<version>` ablegen und den Server mit `ZEITLY_DATA`, `ZEITLY_BIN`,
-`ZEITLY_PUBLIC_URL` und `ZEITLY_AGENT_URL` starten.
+The UI speaks **English and German**. On the PCs, the language follows each account's
+locale (any German locale like `de_DE`, `de_AT`, `de_CH` → German, otherwise English);
+the web UI follows your browser or the switcher in the footer
+([German screenshot](docs/screenshots/overview-de.png)).
 
-## Rechner hinzufügen
+## Quick start
 
-1. Unter **Rechner → Rechner hinzufügen** zeigt zeitly seinen SSH-Schlüssel. Ihn beim
-   Zielnutzer in `~/.ssh/authorized_keys` eintragen (root oder ein Nutzer mit sudo).
-2. Rechnername und Nutzer eingeben. zeitly prüft die Voraussetzungen und listet die Konten.
-   Ein sudo-Passwort wird nur für diesen Lauf im Speicher gehalten.
-3. Jedem Konto eine Person zuordnen oder „nicht verwaltet“ wählen.
-4. zeitly installiert den Agenten und wartet auf den ersten Abgleich. Den Rest
-   (PAM-Zeilen, pacman-Hook, Status-Starter, Schalter) richtet der Agent selbst ein.
+**Requirements:** a machine for the server with Docker (any OS), and PCs running
+**CachyOS or Arch Linux with GNOME** (Wayland, GDM, systemd, NetworkManager).
 
-Neue Konten auf einem Rechner erscheinen später als „Neues Konto – noch nicht zugeordnet“.
+1. Set the two addresses in [`deploy/docker-compose.yml`](deploy/docker-compose.yml):
+   - `ZEITLY_PUBLIC_URL` — the web UI as seen from your home network, e.g.
+     `http://zeitly.lan:8080` (the buttons in push messages link here),
+   - `ZEITLY_AGENT_URL` — the agent API, e.g. `https://zeitly.lan:8443`.
+2. Start it:
+   ```bash
+   docker compose -f deploy/docker-compose.yml up -d --build
+   ```
+3. Open `http://zeitly.lan:8080` and create the first parent login.
+4. **Computers → Add computer:** zeitly shows its SSH public key. Add it to
+   `~/.ssh/authorized_keys` of `root` (or a sudo user) on the PC, enter the host name,
+   assign accounts to kids, done. New accounts on a PC show up later as "New account – not assigned yet".
+5. Optional: **Settings → Notifications (ntfy)** — enter an ntfy server and topic to get
+   requests as push messages with +15 / +30 / No buttons. Each button carries a
+   one-time token that expires after 12 hours.
 
-**Agent entfernen** auf der Seite des Rechners: Beim nächsten Abgleich nimmt der Agent alle
-Änderungen zurück und löscht sich. Per SSH geht es mit
+**Removing zeitly from a PC:** "Remove agent" on the computer's page. On the next sync the
+agent reverts all its changes and deletes itself. Via SSH:
 `/usr/lib/zeitly/zeitly-agent uninstall`.
 
-## Benachrichtigungen
+Without Docker: `make all`, place the agent binary as `<bin>/zeitly-agent-<version>`, and
+start `bin/zeitly-server` with `ZEITLY_DATA`, `ZEITLY_BIN`, `ZEITLY_PUBLIC_URL` and
+`ZEITLY_AGENT_URL`.
 
-Unter **Einstellungen** ntfy-Server, Topic und optional ein Zugangs-Token eintragen. Eine
-Anfrage kommt dann als Push mit „+15“, „+30“ und „Nein“. Jeder Knopf enthält ein
-Einmal-Token, das nur für diese Anfrage gilt und nach 12 Stunden verfällt. Die Knöpfe
-funktionieren nur im Heimnetz.
+## Limits
 
-## Grenzen
+zeitly raises the bar; it doesn't make a PC tamper-proof.
 
-zeitly ist eine Hürde, keine Festung (Spec 6.7):
+- **Managed accounts must not be admins.** The "No admin" switch removes them from
+  `wheel` and keeps it that way; without it the UI warns you.
+- **Booting from a USB stick bypasses zeitly.** A BIOS/UEFI password and a locked boot
+  order help.
+- **"Running", not "in front".** zeitly measures time in an active, non-idle session.
+  Idle or locked screens don't count; a game left running in an active session does.
+- **Server down:** agents keep counting with the last known state and sync later. If a
+  kid uses two PCs at the same time during that window, the budget can be exceeded by
+  that time.
+- **Fail-open login:** if the agent binary is missing but its PAM lines remain, logins
+  are allowed rather than locking everyone out.
+- **Unlocking the lock screen** shows zeitly's message, but GNOME lets the user back in.
+  That's why zeitly ends the session two minutes after locking.
 
-- Verwaltete Konten dürfen keine Admin-Rechte haben. Dafür gibt es den Schalter
-  „Kein Admin“; ohne ihn warnt das UI.
-- Wer den Rechner von einem USB-Stick startet, umgeht zeitly. Dagegen helfen ein
-  BIOS-Passwort und eine gesperrte Bootreihenfolge.
-- Gemessen wird „läuft“, nicht „im Vordergrund“. Ein untätiger oder gesperrter
-  Bildschirm zählt nicht.
-- Ist der Server weg, rechnet der Agent mit dem letzten Stand weiter. Nutzt dieselbe
-  Person in dieser Zeit zwei Rechner gleichzeitig, kann das Budget um diese Zeit
-  überschritten werden.
-- Fehlt die Agent-Binary, obwohl die PAM-Zeilen noch da sind, lässt die Anmeldung
-  jeden durch (fail open). Deinstalliert wird trotzdem am besten über „Agent entfernen“
-  bzw. `zeitly-agent uninstall`.
-- Entsperrt jemand den Sperrbildschirm, zeigt GNOME zwar die Ablehnung, lässt ihn aber
-  wieder in die Sitzung. Deshalb beendet zeitly die Sitzung 2 Minuten nach der Sperre.
+## Roadmap
 
-## Entwicklung
+zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
+
+- [ ] **Packages:** an AUR package for the agent (`zeitly-agent`) as an alternative to
+      SSH provisioning, and a prebuilt server image on GitHub Container Registry.
+- [ ] **Arch Linux + GNOME in general,** tested beyond CachyOS (plain Arch, EndeavourOS).
+- [ ] **Weekly budget** in addition to the daily limit; per-weekday limits.
+- [ ] **Time windows** ("not after 21:00", "not before school").
+- [ ] **Remote access via VPN** (WireGuard/Tailscale) instead of home network only.
+- [ ] **More languages** — the texts live in [`internal/i18n`](internal/i18n); contributions welcome.
+- [ ] Later: other desktops (KDE Plasma) and distributions.
+
+Ideas and bug reports: [GitHub issues](https://github.com/steviee/zeitly/issues).
+
+## Development
 
 ```bash
-make test   # go vet und go test -race
-make all    # bin/zeitly-agent und bin/zeitly-server, statisch
-make image  # Docker-Image
+make test   # go vet and go test -race
+make all    # bin/zeitly-agent and bin/zeitly-server, static binaries
+make image  # Docker image
 ```
 
-Beide Binaries sind statisch (`CGO_ENABLED=0`). Auf dem Client braucht der Agent nur
-systemd, logind, NetworkManager, `notify-send`, `zenity` und `runuser`.
+Both binaries are static (`CGO_ENABLED=0`). On the PCs the agent only needs systemd,
+logind, NetworkManager, `notify-send`, `zenity` and `runuser`. Some agent packages are
+Linux-only and need a Linux machine to test.
+
+Design and decisions: [docs/](docs/README.md).
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE). You may use, change and share zeitly
+freely; if you run a modified version as a service for others, you must publish your
+changes under the same license.
