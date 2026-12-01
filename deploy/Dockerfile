@@ -1,5 +1,5 @@
-# zeitly-server mit eingebetteter Agent-Binary.
-# Bauen aus dem Repo-Wurzelverzeichnis:
+# zeitly-server with the agent binary embedded.
+# Build from the repository root:
 #   docker build -f deploy/Dockerfile -t zeitly:dev .
 ARG GO_VERSION=1.26
 
