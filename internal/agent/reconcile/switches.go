@@ -15,13 +15,13 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// groupsFile merkt sich, welche Gruppenmitgliedschaften zeitly entfernt hat.
+// groupsFile remembers which group memberships zeitly removed.
 const groupsFile = "var/lib/zeitly/groups.json"
 
-// Nur solche Namen landen in sudoers- und polkit-Dateien.
+// Only such names end up in sudoers and polkit files.
 var validUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}\$?$`)
 
-// switchParts liefert die per Schalter gewählten Teile.
+// switchParts returns the parts chosen by switches.
 func switchParts(d protocol.DesiredState) []Part {
 	var parts []Part
 	if len(d.NetworkLockUsers) > 0 {
@@ -39,7 +39,7 @@ func switchParts(d protocol.DesiredState) []Part {
 	return parts
 }
 
-// allSwitchParts liefert je eine Instanz jedes Schalter-Teils (für Remove).
+// allSwitchParts returns one instance of every switch part (for Remove).
 func allSwitchParts() []Part {
 	return []Part{polkitNetwork{}, groupPart{name: "no-admin", group: "wheel"}, sudoUpdates{}, autoUpdates()}
 }
@@ -53,16 +53,16 @@ func sorted(in []string) []string {
 func checkUsers(users []string) error {
 	for _, u := range users {
 		if !validUser.MatchString(u) {
-			return fmt.Errorf("ungültiger Kontoname %q", u)
+			return fmt.Errorf("invalid account name %q", u)
 		}
 	}
 	return nil
 }
 
-// --- Gruppen ----------------------------------------------------------------
+// --- Groups ------------------------------------------------------------------
 
-// groupMembers liest die Mitglieder einer Gruppe aus <Root>/etc/group.
-// exists ist false, wenn es die Gruppe nicht gibt.
+// groupMembers reads the members of a group from <Root>/etc/group.
+// exists is false if the group does not exist.
 func groupMembers(e Env, group string) (members []string, exists bool, err error) {
 	b, err := os.ReadFile(e.Path("etc/group"))
 	if err != nil {
@@ -82,7 +82,7 @@ func groupMembers(e Env, group string) (members []string, exists bool, err error
 	return nil, false, nil
 }
 
-type groupMemory map[string][]string // Gruppe → von zeitly entfernte Konten
+type groupMemory map[string][]string // group → accounts removed by zeitly
 
 func loadGroups(e Env) (groupMemory, error) {
 	b, err := os.ReadFile(e.Path(groupsFile))
@@ -112,9 +112,9 @@ func (m groupMemory) save(e Env) error {
 	return writeAtomic(e.Path(groupsFile), b, 0o600)
 }
 
-// groupPart hält users aus group heraus und gibt Mitgliedschaften zurück,
-// sobald ein Konto nicht mehr betroffen ist. Zurückgegeben wird nur, was
-// zeitly selbst entfernt hat.
+// groupPart keeps users out of group and gives memberships back as soon
+// as an account is no longer affected. Only what zeitly removed itself is
+// given back.
 type groupPart struct {
 	name, group string
 	users       []string
@@ -138,7 +138,7 @@ func (p groupPart) Check(e Env) (bool, error) {
 	}
 	for _, u := range mem[p.group] {
 		if !slices.Contains(p.users, u) {
-			return false, nil // muss zurückgegeben werden
+			return false, nil // must be given back
 		}
 	}
 	return true, nil
@@ -186,7 +186,7 @@ func (p groupPart) Remove(e Env) error {
 	return groupPart{name: p.name, group: p.group}.Apply(e)
 }
 
-// --- polkit: Netzwerk sperren ---------------------------------------------
+// --- polkit: lock network --------------------------------------------------
 
 const polkitPath = "etc/polkit-1/rules.d/50-zeitly-network.rules"
 
@@ -241,7 +241,7 @@ func polkitRule(users []string) string {
 		"});\n"
 }
 
-// --- sudoers: Updates erlaubt --------------------------------------------
+// --- sudoers: updates allowed ----------------------------------------------
 
 const sudoersPath = "etc/sudoers.d/50-zeitly-updates"
 
@@ -262,8 +262,8 @@ func (p sudoUpdates) Check(e Env) (bool, error) {
 	return filePart{path: sudoersPath, mode: 0o440, content: p.content()}.Check(e)
 }
 
-// Apply prüft die Datei mit visudo, bevor sie an ihren Platz kommt. sudo
-// ignoriert Dateien mit Punkt im Namen, die temporäre Datei ist also nie aktiv.
+// Apply checks the file with visudo before it goes into place. sudo
+// ignores files with a dot in their name, so the temp file is never active.
 func (p sudoUpdates) Apply(e Env) error {
 	if err := checkUsers(p.users); err != nil {
 		return err
@@ -290,14 +290,14 @@ func (p sudoUpdates) Apply(e Env) error {
 		return err
 	}
 	if err := e.Exec("visudo", "-cf", tmp); err != nil {
-		return fmt.Errorf("visudo lehnt sudoers-Datei ab: %w", err)
+		return fmt.Errorf("visudo rejects sudoers file: %w", err)
 	}
 	return os.Rename(tmp, dst)
 }
 
 func (sudoUpdates) Remove(e Env) error { return removeIfExists(e.Path(sudoersPath)) }
 
-// --- Automatische Updates ---------------------------------------------------
+// --- Automatic updates -----------------------------------------------------
 
 type multiFile struct {
 	name  string
@@ -337,7 +337,7 @@ func (m multiFile) Remove(e Env) error {
 		}
 	}
 	if !present {
-		return nil // nie angewendet: nichts zu tun, auch kein systemctl
+		return nil // never applied: nothing to do, no systemctl either
 	}
 	if m.clean != nil {
 		if err := m.clean(e); err != nil {
@@ -360,7 +360,7 @@ func autoUpdates() multiFile {
 		files: []filePart{
 			{path: "etc/systemd/system/zeitly-autoupdate.service", mode: 0o644, content: Header + `
 [Unit]
-Description=zeitly: automatische Updates
+Description=zeitly: automatic updates
 Wants=network-online.target
 After=network-online.target
 
@@ -371,7 +371,7 @@ ExecStart=-/usr/bin/flatpak update --system -y --noninteractive
 `},
 			{path: "etc/systemd/system/" + autoTimer, mode: 0o644, content: Header + `
 [Unit]
-Description=zeitly: tägliche automatische Updates
+Description=zeitly: daily automatic updates
 
 [Timer]
 OnCalendar=daily

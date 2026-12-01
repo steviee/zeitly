@@ -11,7 +11,7 @@ import (
 	"github.com/steviee/zeitly/internal/protocol"
 )
 
-// groupEnv simuliert gpasswd auf <Root>/etc/group.
+// groupEnv simulates gpasswd on <Root>/etc/group.
 func groupEnv(t *testing.T, group string) (Env, *[]string) {
 	t.Helper()
 	e, _ := newEnv(t)
@@ -66,7 +66,7 @@ func TestPolkitRuleContent(t *testing.T) {
 	if strings.Join(*calls, ";") != "gpasswd -d ben network" {
 		t.Errorf("calls: %v", *calls)
 	}
-	// Schalter aus: Liste leer → Teil fällt weg → Remove.
+	// Switch off: list empty → part drops out → Remove.
 	st, _ = Run(e, switchParts(protocol.DesiredState{}), applied)
 	if len(st) != 1 || st[0].State != protocol.PartRemoved {
 		t.Fatalf("remove: %+v", st)
@@ -93,7 +93,7 @@ func TestNoAdminRemoveRestores(t *testing.T) {
 	}
 	want := "gpasswd -d ben wheel;gpasswd -a ben wheel"
 	if got := strings.Join(*calls, ";"); got != want {
-		t.Errorf("got %s, want %s (kim war nie in wheel)", got, want)
+		t.Errorf("got %s, want %s (kim was never in wheel)", got, want)
 	}
 	if b, _ := os.ReadFile(e.Path(groupsFile)); strings.Contains(string(b), "ben") {
 		t.Errorf("memory not cleared: %s", b)
