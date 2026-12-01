@@ -164,3 +164,26 @@ func TestSettings(t *testing.T) {
 		t.Fatal("Regeln nicht angezeigt")
 	}
 }
+
+func TestPersonFromAccount(t *testing.T) {
+	c := loggedIn(t)
+	_, d := seed(t, c)
+	c.st.SetAccounts(d, []protocol.Account{{UID: 1000, Username: "ben"}, {UID: 1001, Username: "max.mustermann"}})
+	path := "/devices/" + strconv.FormatInt(d, 10)
+	_, body := c.get(path)
+	if !strings.Contains(body, "neue Person „Max Mustermann“ anlegen") {
+		t.Fatal("Option fehlt")
+	}
+	if strings.Count(body, `value="new"`) != 1 {
+		t.Fatal("Option auch bei schon zugeordnetem Konto")
+	}
+	c.post(path, url.Values{"csrf": {c.csrf(path)}, "account_1001": {"new"}})
+	acc, _ := c.st.Accounts(d)
+	if acc[1].PersonID == nil {
+		t.Fatalf("nicht zugeordnet: %+v", acc[1])
+	}
+	p, _ := c.st.GetPerson(*acc[1].PersonID)
+	if p.Name != "Max Mustermann" || p.BudgetMin != nil {
+		t.Fatalf("person=%+v", p)
+	}
+}

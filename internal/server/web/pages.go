@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/steviee/zeitly/internal/budget"
 	"github.com/steviee/zeitly/internal/protocol"
@@ -21,6 +22,21 @@ import (
 const onlineWithin = 3 * time.Minute
 
 func urlQueryEscape(s string) string { return url.QueryEscape(s) }
+
+// personName macht aus einem Benutzernamen einen Personennamen: erster
+// Buchstabe groß, Trenner werden Leerzeichen („max.mustermann“ → „Max Mustermann“).
+func personName(username string) string {
+	f := strings.FieldsFunc(username, func(r rune) bool { return r == '.' || r == '_' || r == '-' })
+	for i, w := range f {
+		rs := []rune(w)
+		rs[0] = unicode.ToUpper(rs[0])
+		f[i] = string(rs)
+	}
+	if len(f) == 0 {
+		return username
+	}
+	return strings.Join(f, " ")
+}
 
 func (s *Server) pageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", s.overview)
@@ -560,7 +576,16 @@ func (s *Server) saveDevice(w http.ResponseWriter, r *http.Request) {
 			continue // keine Entscheidung
 		}
 		var pid *int64
-		if v[0] != "none" {
+		if v[0] == "new" {
+			// Person aus dem Konto anlegen: Name aus dem Benutzernamen,
+			// später auf der Personen-Seite änderbar.
+			id, err := s.Store.CreatePerson(personName(a.Username))
+			if err != nil {
+				s.fail(w, err)
+				return
+			}
+			pid = &id
+		} else if v[0] != "none" {
 			n, err := strconv.ParseInt(v[0], 10, 64)
 			if err != nil {
 				http.Error(w, "ungültige Person", http.StatusBadRequest)

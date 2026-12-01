@@ -38,7 +38,7 @@
       {{range $persons}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
       <option value="new">neue Person …</option>
     </select>
-    <label>Name der neuen Person <input name="new_{{.UID}}" placeholder="{{.Username}}"></label>
+    <label>Name der neuen Person <input name="new_{{.UID}}" placeholder="{{personName .Username}}"></label>
   </fieldset>
   {{else}}<p class="muted">Keine Konten mit UID ab 1000 gefunden.</p>{{end}}
 </section>

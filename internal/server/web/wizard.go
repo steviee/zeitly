@@ -175,7 +175,7 @@ func (s *Server) wizardInstall(w http.ResponseWriter, r *http.Request) {
 		case "new":
 			name := strings.TrimSpace(r.FormValue("new_" + strconv.Itoa(a.UID)))
 			if name == "" {
-				name = a.Username
+				name = personName(a.Username)
 			}
 			id, err := s.Store.CreatePerson(name)
 			if err != nil {

@@ -123,7 +123,8 @@ var funcs = template.FuncMap{
 		}
 		return s
 	},
-	"eventText": eventText,
+	"eventText":  eventText,
+	"personName": personName,
 }
 
 var weekdays = []string{"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"}
