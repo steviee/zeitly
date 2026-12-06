@@ -134,29 +134,72 @@ var homeDesktopDirs = []string{
 }
 
 func (n *Namer) desktopName(home, id string) string {
-	if id == "" || strings.ContainsAny(id, "/") {
-		return ""
-	}
-	var dirs []string
-	for _, d := range homeDesktopDirs {
-		dirs = append(dirs, filepath.Join(home, d))
-	}
-	dirs = append(dirs, desktopDirs...)
-	for _, d := range dirs {
-		if name := readDesktopName(n.path(filepath.Join(d, id+".desktop"))); name != "" {
-			return name
-		}
-	}
-	return ""
+	e, _ := n.desktopEntry(home, id, homeDesktopDirs, desktopDirs)
+	return e.name
 }
 
-// readDesktopName reads Name= from the [Desktop Entry] section.
-func readDesktopName(path string) string {
+// Autostart directories (XDG): GNOME starts their entries in their own app
+// scopes right after login.
+var (
+	autostartDirs     = []string{"etc/xdg/autostart"}
+	homeAutostartDirs = []string{".config/autostart"}
+)
+
+// Background reports whether a scope is a helper started at login (tray
+// applets, notifiers) rather than an app the person uses: it has an
+// autostart entry and no visible entry in the app grid. Such scopes run
+// the whole session and would otherwise top "Used today". Rule matches
+// (games) are never background.
+func (n *Namer) Background(home string, s Scope) bool {
+	kind, id := parseUnit(s.Unit)
+	if kind != "gnome" && kind != "" {
+		return false
+	}
+	for _, pid := range s.PIDs {
+		if n.matchRule(s.Unit, n.cmdline(pid)) != nil {
+			return false
+		}
+	}
+	if _, ok := n.desktopEntry(home, id, homeAutostartDirs, autostartDirs); !ok {
+		return false
+	}
+	app, ok := n.desktopEntry(home, id, homeDesktopDirs, desktopDirs)
+	return !ok || app.noDisplay
+}
+
+type desktopEntry struct {
+	name      string
+	noDisplay bool
+}
+
+// desktopEntry finds id.desktop in the home directories, then in the
+// system directories; the first file found counts.
+func (n *Namer) desktopEntry(home, id string, homeDirs, sysDirs []string) (desktopEntry, bool) {
+	if id == "" || strings.ContainsAny(id, "/") {
+		return desktopEntry{}, false
+	}
+	var dirs []string
+	for _, d := range homeDirs {
+		dirs = append(dirs, filepath.Join(home, d))
+	}
+	dirs = append(dirs, sysDirs...)
+	for _, d := range dirs {
+		if e, ok := readDesktopEntry(n.path(filepath.Join(d, id+".desktop"))); ok {
+			return e, true
+		}
+	}
+	return desktopEntry{}, false
+}
+
+// readDesktopEntry reads Name= and NoDisplay= from the [Desktop Entry]
+// section.
+func readDesktopEntry(path string) (desktopEntry, bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return desktopEntry{}, false
 	}
 	defer f.Close()
+	var e desktopEntry
 	sc := bufio.NewScanner(f)
 	inEntry := false
 	for sc.Scan() {
@@ -165,11 +208,15 @@ func readDesktopName(path string) string {
 			inEntry = line == "[Desktop Entry]"
 			continue
 		}
-		if inEntry && strings.HasPrefix(line, "Name=") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "Name="))
+		switch {
+		case !inEntry:
+		case strings.HasPrefix(line, "Name=") && e.name == "":
+			e.name = strings.TrimSpace(strings.TrimPrefix(line, "Name="))
+		case strings.HasPrefix(line, "NoDisplay="):
+			e.noDisplay = strings.TrimSpace(strings.TrimPrefix(line, "NoDisplay=")) == "true"
 		}
 	}
-	return ""
+	return e, true
 }
 
 var (

@@ -172,3 +172,39 @@ func TestDefaultRulesMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestBackground(t *testing.T) {
+	f := newFixture(t)
+	home := "/home/ben"
+	// Tray applet: autostart and a hidden app entry.
+	f.write("etc/xdg/autostart/arch-update-tray.desktop", "[Desktop Entry]\nName=Tray\nNoDisplay=true\n")
+	f.write("usr/share/applications/arch-update-tray.desktop", "[Desktop Entry]\nName=Tray\nNoDisplay=true\n")
+	// Notifier: autostart only.
+	f.write("etc/xdg/autostart/limine-snapper-notify.desktop", "[Desktop Entry]\nName=limine-snapper-notify\n")
+	// Chat app that starts with the session but is a real app.
+	f.write("home/ben/.config/autostart/discord.desktop", "[Desktop Entry]\nName=Discord\n")
+	f.write("usr/share/applications/discord.desktop", "[Desktop Entry]\nName=Discord\n")
+	f.write("usr/share/applications/firefox.desktop", "[Desktop Entry]\nName=Firefox\n")
+	// A launcher in autostart that starts Minecraft stays a game.
+	f.write("etc/xdg/autostart/modrinth-app.desktop", "[Desktop Entry]\nName=Modrinth\n")
+	f.proc(501, "/usr/lib/jvm/java-21-openjdk/bin/java", "net.minecraft.client.main.Main")
+
+	n := &Namer{Root: f.root, Rules: DefaultRules()}
+	cases := []struct {
+		scope Scope
+		want  bool
+	}{
+		{Scope{Unit: `app-gnome-arch\x2dupdate\x2dtray-2929.scope`}, true},
+		{Scope{Unit: `app-gnome-limine\x2dsnapper\x2dnotify-2914.scope`}, true},
+		{Scope{Unit: "app-gnome-discord-1.scope"}, false},
+		{Scope{Unit: "app-gnome-firefox-7847.scope"}, false},
+		{Scope{Unit: "app-steam-app999-1.scope"}, false},
+		{Scope{Unit: `app-gnome-modrinth\x2dapp-1.scope`, PIDs: []int{501}}, false},
+		{Scope{Unit: `app-gnome-modrinth\x2dapp-2.scope`}, true},
+	}
+	for _, c := range cases {
+		if got := n.Background(home, c.scope); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.scope.Unit, got, c.want)
+		}
+	}
+}

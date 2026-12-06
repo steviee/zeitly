@@ -286,6 +286,9 @@ func (l *Loop) measure(now time.Time, sessions []enforce.Session) {
 		if l.CgroupRoot != "" {
 			scopes, _ := usage.ScanApps(l.CgroupRoot, s.UID)
 			for _, sc := range scopes {
+				if l.namer.Background(homes[s.UID], sc) {
+					continue
+				}
 				k, n := l.namer.Resolve(homes[s.UID], sc)
 				apps[k] = n
 			}

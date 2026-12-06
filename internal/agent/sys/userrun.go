@@ -32,6 +32,10 @@ type ExecRunner struct {
 	NotifyTimeout time.Duration
 	// DialogTimeout limits how long the request dialog is shown.
 	DialogTimeout time.Duration
+	// Version is the agent's version. The indicator unit carries it in its
+	// description; a unit from another version is restarted, so a
+	// self-update reaches the indicator too.
+	Version string
 
 	mu    sync.Mutex
 	shown map[int]*shownNote // per account the last notification shown
@@ -291,11 +295,17 @@ func (r *ExecRunner) EnsureIndicator(uid int, binary string) error {
 		}
 	}
 	machine := "--machine=" + name + "@"
+	desc := IndicatorDescription(r.Version)
 	if _, code, _ := run(ctx, []string{"systemctl", "--user", machine, "is-active", "--quiet", IndicatorUnit}); code == 0 {
-		return nil
+		out, _, err := run(ctx, []string{"systemctl", "--user", machine, "show", "--property=Description", "--value", IndicatorUnit})
+		if err != nil || strings.TrimSpace(out) == desc {
+			return nil
+		}
+		// Started by another agent version: replace it.
+		_, _, _ = run(ctx, []string{"systemctl", "--user", machine, "stop", IndicatorUnit})
 	}
 	_, _, err = run(ctx, []string{"systemd-run", "--user", machine, "--unit=" + IndicatorUnit, "--collect", "--quiet",
-		"--description=zeitly status indicator", "-p", "Restart=on-failure", "-p", "RestartSec=10", binary, "indicator"})
+		"--description=" + desc, "-p", "Restart=on-failure", "-p", "RestartSec=10", binary, "indicator"})
 	if err != nil {
 		return fmt.Errorf("starting status indicator: %w", err)
 	}
@@ -324,6 +334,15 @@ func (r *ExecRunner) OpenWindow(uid int, binary string, request bool) (bool, err
 		return false, fmt.Errorf("starting status window: %w", err)
 	}
 	return true, nil
+}
+
+// IndicatorDescription is the description of the indicator unit for an
+// agent version.
+func IndicatorDescription(version string) string {
+	if version == "" {
+		return "zeitly status indicator"
+	}
+	return "zeitly status indicator " + version
 }
 
 // parseStrv reads a GVariant string list such as "['a', 'b']" or "@as []".

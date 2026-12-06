@@ -69,6 +69,8 @@ func run() {
 		log.Fatalf("zeitly: logind: %v", err)
 	}
 	host, _ := os.Hostname()
+	runner := sysad.NewExecRunner()
+	runner.Version = version
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -76,7 +78,7 @@ func run() {
 	l := &loop.Loop{
 		Sessions:   logind,
 		Link:       &sysad.NetLink{},
-		Runner:     sysad.NewExecRunner(),
+		Runner:     runner,
 		Client:     client,
 		Env:        hostEnv(),
 		State:      st,
