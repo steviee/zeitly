@@ -382,6 +382,10 @@ func TestLoopRequestFlow(t *testing.T) {
 	h := newHarness(t, limited(1000, 60, 49)) // after the first minute: 10 left
 	h.client.err = nil
 	h.client.resp = protocol.SyncResponse{ServerTime: t0.Unix(), Rules: []protocol.AccountRules{limited(1000, 60, 49)}}
+	// Socket requests read Now; keep it on the test day, otherwise the open
+	// request counts as yesterday's once the real date moves past t0.
+	Now = func() time.Time { return t0.Add(time.Minute) }
+	defer func() { Now = time.Now }()
 	h.l.Tick(t0) // first sync: online
 	h.active(1000, "3")
 	h.runner.Click = true
