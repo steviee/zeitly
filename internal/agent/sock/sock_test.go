@@ -3,6 +3,7 @@ package sock
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/steviee/zeitly/internal/budget"
 	"github.com/steviee/zeitly/internal/i18n"
+	"github.com/steviee/zeitly/internal/protocol"
 )
 
 type fakeHandler struct {
@@ -195,5 +197,28 @@ func TestStatusCarriesLanguage(t *testing.T) {
 	path = start(t, &fakeHandler{}, asUID(1000))
 	if err := Call(path, Request{Op: "status"}, &resp); err != nil || resp.Lang != "" {
 		t.Errorf("handler without languages: err=%v lang=%q", err, resp.Lang)
+	}
+}
+
+type detailHandler struct{ fakeHandler }
+
+func (detailHandler) StatusDetail(uid int) Detail {
+	return Detail{UsedMin: 95, BudgetMin: 120, Choices: []int{15, 30, 60},
+		Apps: []protocol.AppMinutes{{Key: "rule:minecraft", Name: "Minecraft", Minutes: 55}}}
+}
+
+// TestStatusCarriesDetail: the details for the status window sit flat in
+// the status answer, next to the fields older clients know.
+func TestStatusCarriesDetail(t *testing.T) {
+	path := start(t, &detailHandler{}, asUID(1000))
+	var resp Response
+	if err := Call(path, Request{Op: "status"}, &resp); err != nil || len(resp.Apps) != 1 || resp.Apps[0].Name != "Minecraft" {
+		t.Fatalf("err=%v apps=%+v", err, resp.Apps)
+	}
+	b, _ := json.Marshal(resp)
+	for _, want := range []string{`"remaining_min":42`, `"used_min":95`, `"budget_min":120`, `"choices":[15,30,60]`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("%s missing in %s", want, b)
+		}
 	}
 }

@@ -20,6 +20,7 @@ import (
 
 	"github.com/steviee/zeitly/internal/budget"
 	"github.com/steviee/zeitly/internal/i18n"
+	"github.com/steviee/zeitly/internal/protocol"
 )
 
 // DefaultPath is the socket on the client.
@@ -39,6 +40,37 @@ type Handler interface {
 // StatusExtra may additionally be offered by a Handler: state of requests.
 type StatusExtra interface {
 	StatusExtra(uid int) (requestOpen, requestBlocked, offline bool)
+}
+
+// StatusDetailer may additionally be offered by a Handler: the details the
+// status window shows (status-window spec 5).
+type StatusDetailer interface {
+	StatusDetail(uid int) Detail
+}
+
+// Detail is the part of "status" only the status window needs. All fields
+// are optional: older agents leave them out, older windows ignore them.
+type Detail struct {
+	UsedMin       int                   `json:"used_min,omitempty"`        // today, all devices
+	BudgetMin     int                   `json:"budget_min,omitempty"`      // today's budget including grants
+	NextBudgetMin int                   `json:"next_budget_min,omitempty"` // budget after the next reset
+	ResetAt       int64                 `json:"reset_at,omitempty"`        // next day start, Unix seconds
+	Apps          []protocol.AppMinutes `json:"apps,omitempty"`            // today, most first
+	// The open request.
+	RequestMinutes int   `json:"request_minutes,omitempty"`
+	RequestSentAt  int64 `json:"request_sent_at,omitempty"`
+	// BlockedReason is the server's code ("disabled", "limit:<n>",
+	// "pause:<min>"), see statusdialog.RequestErrorText.
+	BlockedReason string `json:"blocked_reason,omitempty"`
+	Choices       []int  `json:"choices,omitempty"` // minutes a request may ask for
+	// GraceUntil: the session is locked and will be ended at this time
+	// (Unix seconds); 0 = not locked.
+	GraceUntil int64 `json:"grace_until,omitempty"`
+	// The last decision on a request of this account since the agent
+	// started: "approved" or "denied", minutes granted, Unix seconds.
+	Decision        string `json:"decision,omitempty"`
+	DecisionMinutes int    `json:"decision_minutes,omitempty"`
+	DecisionAt      int64  `json:"decision_at,omitempty"`
 }
 
 // LangProvider may additionally be offered by a Handler: the language of an
@@ -71,6 +103,7 @@ type Response struct {
 	Offline        bool   `json:"offline,omitempty"` // requests not possible right now (no server or network)
 	Message        string `json:"message,omitempty"`
 	Lang           string `json:"lang,omitempty"` // the account's language ("en", "de"); empty from older agents
+	Detail
 }
 
 // Server listens on the socket.
@@ -156,6 +189,9 @@ func (s *Server) dispatch(uid int, req Request) Response {
 		}
 		if x, ok := h.(LangProvider); ok {
 			resp.Lang = string(x.AccountLang(uid))
+		}
+		if x, ok := h.(StatusDetailer); ok && managed {
+			resp.Detail = x.StatusDetail(uid)
 		}
 		return resp
 	case "request":

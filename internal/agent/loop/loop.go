@@ -92,6 +92,13 @@ type Loop struct {
 	skewed        bool
 	listErr       string
 	uninstalled   bool
+	decisions     map[int]decision // last decision per account, for the status window
+}
+
+type decision struct {
+	status  string
+	minutes int
+	at      time.Time
 }
 
 func (l *Loop) init() {
@@ -666,6 +673,10 @@ func (l *Loop) applySync(now time.Time, resp protocol.SyncResponse, nEvents int,
 		default:
 			continue
 		}
+		if l.decisions == nil {
+			l.decisions = map[int]decision{}
+		}
+		l.decisions[uid] = decision{status: u.Status, minutes: u.Minutes, at: now}
 		later = append(later, func() { _ = l.Runner.Info(uid, lang, text, "") })
 	}
 

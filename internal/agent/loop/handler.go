@@ -7,8 +7,11 @@ import (
 	"time"
 
 	"github.com/steviee/zeitly/internal/agent/locale"
+	"github.com/steviee/zeitly/internal/agent/sock"
 	"github.com/steviee/zeitly/internal/agent/state"
+	"github.com/steviee/zeitly/internal/agent/sys"
 	"github.com/steviee/zeitly/internal/budget"
+	"github.com/steviee/zeitly/internal/enforce"
 	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/protocol"
 )
@@ -63,6 +66,7 @@ func (l *Loop) Request(uid, minutes int, reason string) error {
 	l.mu.Lock()
 	if r, ok := l.State.Rules[uid]; ok {
 		r.RequestOpen = true
+		r.RequestMinutes, r.RequestSentAt = minutes, Now().Unix()
 		l.State.Rules[uid] = r
 	}
 	l.save()
@@ -121,4 +125,42 @@ func (l *Loop) StatusExtra(uid int) (requestOpen, requestBlocked, offline bool) 
 		return false, false, false
 	}
 	return ev.rules.RequestOpen, ev.rules.RequestBlocked, l.Client == nil || !l.online || !l.linkUp
+}
+
+// StatusDetail returns what the status window shows beyond the status line.
+func (l *Loop) StatusDetail(uid int) sock.Detail {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.init()
+	now := Now()
+	ev, ok := l.evaluate(now, uid)
+	if !ok {
+		return sock.Detail{}
+	}
+	r := ev.rules
+	d := sock.Detail{
+		Apps:          r.TopApps,
+		BlockedReason: r.RequestBlockReason,
+		Choices:       sys.RequestChoices,
+		ResetAt:       budget.NextDayStart(now, r.ResetHHMM).Unix(),
+	}
+	if !ev.unlimited && r.DailyBudgetMin != nil {
+		d.BudgetMin = *r.DailyBudgetMin + r.GrantedMin
+		d.UsedMin = max(d.BudgetMin-ev.remaining, 0)
+		d.NextBudgetMin = *r.DailyBudgetMin
+	}
+	if r.RequestOpen {
+		d.RequestMinutes, d.RequestSentAt = r.RequestMinutes, r.RequestSentAt
+	}
+	if m := l.State.Enforce[uid]; m != nil && m.LockedAt != 0 && ev.verdict.Locked() {
+		after := enforce.TerminateAfter
+		if r.RequestOpen && ev.verdict == budget.LockedBudget {
+			after = enforce.TerminateAfterRequest
+		}
+		d.GraceUntil = time.Unix(m.LockedAt, 0).Add(after).Unix()
+	}
+	if dec, ok := l.decisions[uid]; ok {
+		d.Decision, d.DecisionMinutes, d.DecisionAt = dec.status, dec.minutes, dec.at.Unix()
+	}
+	return d
 }

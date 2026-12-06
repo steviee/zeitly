@@ -203,6 +203,9 @@ func (s *State) EffectiveRules(uid int, now time.Time) (protocol.AccountRules, b
 		r.UsedMin = 0
 		r.GrantedMin = 0
 		r.RequestOpen = false
+		r.RequestMinutes, r.RequestSentAt = 0, 0
+		r.RequestBlocked, r.RequestBlockReason = false, ""
+		r.TopApps = nil
 	}
 	return r, true
 }

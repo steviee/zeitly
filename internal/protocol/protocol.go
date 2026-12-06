@@ -83,6 +83,28 @@ type AccountRules struct {
 	// RequestBlocked: no request is possible right now (turned off, daily
 	// limit reached or pause after a denial). The agent then hides the button.
 	RequestBlocked bool `json:"request_blocked,omitempty"`
+	// RequestBlockReason says why (the codes of the request API's errors:
+	// "disabled", "limit:<n>", "pause:<min>"), so the status window can
+	// explain it before the child tries.
+	RequestBlockReason string `json:"request_block_reason,omitempty"`
+	// The open request, if any.
+	RequestMinutes int   `json:"request_minutes,omitempty"`
+	RequestSentAt  int64 `json:"request_sent_at,omitempty"` // Unix seconds
+	// TopApps is the person's usage today per app (all devices), most
+	// first, at most TopAppsMax entries.
+	TopApps []AppMinutes `json:"top_apps,omitempty"`
+}
+
+// TopAppsMax is the number of apps the server sends in AccountRules.TopApps.
+const TopAppsMax = 5
+
+// AppMinutes is the usage of one app. Key is the app key of MinuteReport
+// ("desktop:<id>", "flatpak:<id>", "steam:<appid>", "rule:<key>",
+// "scope:<name>").
+type AppMinutes struct {
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Minutes int    `json:"minutes"`
 }
 
 // DesiredState is the desired state of a device.

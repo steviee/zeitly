@@ -83,10 +83,14 @@ back to the zenity dialogs of today, so nothing is lost.
 | `blocked_reason` (code as from the server) | blocked state before the first click |
 | `choices` | the minute buttons (today fixed 15/30/60) |
 | `grace_until` | locked state: when the session ends |
+| `decision`, `decision_minutes`, `decision_at` | banner "+30 Minuten genehmigt" / "Anfrage abgelehnt" |
 
-The agent already has all of this locally (rules, usage per app, request state); only the
-blocked reason has to come with the rules from the server instead of only as an answer to a
-failed request.
+Most of it the agent already has from the rules. New in the rules from the server
+(`protocol.AccountRules`): the blocked reason (before, it only came as the answer to a failed
+request), the open request's minutes and time, and the person's top 5 apps today across all
+devices (the agent only knows its own, unsent minutes). The last decision (`decision`,
+`decision_minutes`, `decision_at`) the agent remembers in memory, so an open window can show
+the banner.
 
 ## 6. Top bar menu
 

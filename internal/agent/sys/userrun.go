@@ -22,7 +22,8 @@ import (
 const RequestAction = "request"
 
 // Allowed minutes for a request (spec 6.5).
-var requestChoices = []int{15, 30, 60}
+// RequestChoices are the minutes a request may ask for.
+var RequestChoices = []int{15, 30, 60}
 
 // ExecRunner runs helper processes as the account via runuser.
 type ExecRunner struct {
@@ -212,8 +213,8 @@ func buildNotify(name string, env []string, a enforce.Action, replaceID uint32) 
 }
 
 func buildRequestDialog(name string, env []string, lang i18n.Lang) []string {
-	choices := make([]string, len(requestChoices))
-	for i, c := range requestChoices {
+	choices := make([]string, len(RequestChoices))
+	for i, c := range RequestChoices {
 		choices[i] = strconv.Itoa(c)
 	}
 	return asUser(name, env, "zenity", "--forms",
@@ -234,7 +235,7 @@ func parseZenity(out string, exitCode int) (minutes int, reason string, ok bool)
 	if err != nil {
 		return 0, "", false
 	}
-	for _, c := range requestChoices {
+	for _, c := range RequestChoices {
 		if m == c {
 			return m, strings.TrimSpace(rest), true
 		}

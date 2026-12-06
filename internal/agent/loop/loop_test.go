@@ -48,6 +48,7 @@ func (f *fakeClient) Request(_ context.Context, r protocol.TimeRequest) error {
 		for i := range f.resp.Rules { // like the server: the request is open
 			if f.resp.Rules[i].UID == r.UID {
 				f.resp.Rules[i].RequestOpen = true
+				f.resp.Rules[i].RequestMinutes, f.resp.Rules[i].RequestSentAt = r.Minutes, Now().Unix()
 			}
 		}
 	}
@@ -396,6 +397,16 @@ func TestLoopRequestFlow(t *testing.T) {
 	}
 	if err := h.l.Request(1000, 15, ""); !errors.Is(err, ErrAlreadyOpen) {
 		t.Fatalf("second request: %v", err)
+	}
+	d := h.l.StatusDetail(1000)
+	if d.BudgetMin != 60 || d.UsedMin != 49 || d.NextBudgetMin != 60 || d.RequestMinutes != 30 ||
+		d.RequestSentAt != t0.Add(time.Minute).Unix() || len(d.Choices) != 3 || d.GraceUntil != 0 || d.Decision != "" {
+		t.Fatalf("detail while open: %+v", d)
+	}
+	h.client.resp.RequestUpdates = []protocol.RequestUpdate{{UID: 1000, Status: protocol.RequestApproved, Minutes: 30}}
+	h.l.Tick(t0.Add(2 * time.Minute))
+	if d := h.l.StatusDetail(1000); d.Decision != protocol.RequestApproved || d.DecisionMinutes != 30 || d.DecisionAt != t0.Add(2*time.Minute).Unix() {
+		t.Fatalf("detail after the decision: %+v", d)
 	}
 }
 

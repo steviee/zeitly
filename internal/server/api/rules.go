@@ -62,17 +62,31 @@ func PersonRules(s *store.Store, personID int64, now time.Time) (protocol.Accoun
 	if err != nil {
 		return protocol.AccountRules{}, err
 	}
+	apps, err := s.AppUsage(p.ID, dayStart, dayStart.AddDate(0, 0, 1))
+	if err != nil {
+		return protocol.AccountRules{}, err
+	}
 	r := protocol.AccountRules{
-		RequestBlocked:  block != "",
-		Managed:         true,
-		PersonID:        p.ID,
-		DailyBudgetMin:  p.BudgetMin,
-		GrantedMin:      granted,
-		UsedMin:         used,
-		ResetHHMM:       p.ResetHHMM,
-		NetGraceSec:     p.NetGraceSec,
-		NetCountdownSec: p.NetCountdownSec,
-		RequestOpen:     open != nil,
+		RequestBlocked:     block != "",
+		RequestBlockReason: block,
+		Managed:            true,
+		PersonID:           p.ID,
+		DailyBudgetMin:     p.BudgetMin,
+		GrantedMin:         granted,
+		UsedMin:            used,
+		ResetHHMM:          p.ResetHHMM,
+		NetGraceSec:        p.NetGraceSec,
+		NetCountdownSec:    p.NetCountdownSec,
+		RequestOpen:        open != nil,
+	}
+	if open != nil {
+		r.RequestMinutes, r.RequestSentAt = open.Minutes, open.CreatedAt.Unix()
+	}
+	for i, a := range apps {
+		if i == protocol.TopAppsMax {
+			break
+		}
+		r.TopApps = append(r.TopApps, protocol.AppMinutes{Key: a.Key, Name: a.Name, Minutes: a.Minutes})
 	}
 	if lock != nil {
 		r.ManualLock = true

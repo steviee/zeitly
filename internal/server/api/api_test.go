@@ -140,6 +140,34 @@ func TestSyncRecordsMinutesOnce(t *testing.T) {
 	}
 }
 
+func TestRulesForStatusWindow(t *testing.T) {
+	e := newEnv(t)
+	var m []protocol.MinuteReport
+	for i := 1; i <= 8; i++ {
+		apps := map[string]string{"rule:minecraft": "Minecraft"}
+		if i <= 3 {
+			apps["desktop:firefox"] = "Firefox"
+		}
+		if i <= 6 {
+			for k := 0; k < 5; k++ {
+				apps["scope:x"+string(rune('a'+k))] = "X"
+			}
+		}
+		m = append(m, protocol.MinuteReport{UID: 1000, Minute: now.Add(-time.Duration(i) * time.Minute).Truncate(time.Minute).Unix(), Apps: apps})
+	}
+	e.sync(t, protocol.SyncRequest{Minutes: m})
+	if rec := e.post(t, "/api/agent/request", "tok-a", protocol.TimeRequest{UID: 1000, Minutes: 30}); rec.Code != http.StatusNoContent {
+		t.Fatalf("request: %d", rec.Code)
+	}
+	r := rulesFor(e.sync(t, protocol.SyncRequest{}), 1000)
+	if len(r.TopApps) != protocol.TopAppsMax || r.TopApps[0] != (protocol.AppMinutes{Key: "rule:minecraft", Name: "Minecraft", Minutes: 8}) {
+		t.Fatalf("top apps: %+v", r.TopApps)
+	}
+	if !r.RequestOpen || r.RequestMinutes != 30 || r.RequestSentAt != now.Unix() {
+		t.Fatalf("request: open=%v min=%d at=%d", r.RequestOpen, r.RequestMinutes, r.RequestSentAt)
+	}
+}
+
 func TestSyncNewAccountUnmanaged(t *testing.T) {
 	e := newEnv(t)
 	resp := e.sync(t, protocol.SyncRequest{Accounts: []protocol.Account{
@@ -274,8 +302,8 @@ func TestRequestLimits(t *testing.T) {
 	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "pause:11\n" {
 		t.Fatalf("pause: %d %q", rec.Code, rec.Body)
 	}
-	if r := rulesFor(e.sync(t, protocol.SyncRequest{}), 1000); !r.RequestBlocked {
-		t.Fatal("RequestBlocked missing during the pause")
+	if r := rulesFor(e.sync(t, protocol.SyncRequest{}), 1000); !r.RequestBlocked || r.RequestBlockReason != "pause:11" {
+		t.Fatalf("during the pause: blocked=%v reason=%q", r.RequestBlocked, r.RequestBlockReason)
 	}
 	e.h.Now = func() time.Time { return now.Add(11 * time.Minute) }
 	if rec := ask(); rec.Code != http.StatusNoContent {
