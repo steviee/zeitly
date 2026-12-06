@@ -99,6 +99,10 @@ Findings:
   the child it needs fixing in usage detection.
 - The indicator process keeps running the old binary after a self-update until it is
   restarted (here by hand); the new menu items only appear after that.
+- Both fixed in 4e763c9 and checked on elios: after the self-update the indicator unit was
+  replaced on its own ("zeitly status indicator 4e763c9"), and from 21:33 the minutes are
+  still counted but no longer attributed to the three helpers (minutes recorded earlier
+  that day stay in the list until the reset).
 - Not checked: clicking in the window itself (no screen access), the zenity fallback
   without libadwaita, the locked grace phase.
 
