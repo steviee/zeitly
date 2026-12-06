@@ -1,6 +1,6 @@
 # zeitly – Status window instead of zenity
 
-Date: 2026-12-06 · Status: decided (section 8) · Extends
+Date: 2026-12-06 · Status: implemented (67d9dde), acceptance round 3 in `docs/acceptance.md` · Extends
 [more-time-and-status-indicator](2026-12-01-more-time-and-status-indicator.md)
 
 UI copy is quoted in German, the language of the mockup; the English texts follow the

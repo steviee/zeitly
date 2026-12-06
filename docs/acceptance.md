@@ -75,6 +75,33 @@ now gets in (fail open); before, every account from UID 1000 up would have been 
 After acceptance, zeitly is no longer installed on testbox. All that remains is the
 unmanaged test account `parent2` (login with the development machine's key).
 
+## Round 3 (2026-12-06, status window, elios, account elijah)
+
+Setup as before, but the server runs on rubble (data in `~/.local/share/zeitly-dev`) and
+the test machine is elios (CachyOS, GNOME, GTK 4.24, libadwaita 1.10). The agent updated
+itself from 1d405c6 to 67d9dde and installed the new part `status-window`.
+
+| # | Scenario | Result |
+|---|---|---|
+| W1 | Window opens in the session | ✅ started like the notification button does (`systemd-run --user` → `status-dialog`), real data from the socket. Without a limit: "Heute ohne Zeitlimit." and today's apps. |
+| W2 | Remaining time, bar, reset | ✅ budget 480 min: "1:25 h", "395 von 480 Minuten genutzt", "wieder 8 Stunden ab 04:00". |
+| W3 | Request pending | ✅ request for 30 min (socket op `request`, the same call as the button): spinner row with the time sent. |
+| W4 | Denial and pause | ✅ "No" in the web UI: within 12 s the window shows the banner "Anfrage abgelehnt" and, before any click, "Bitte warte noch 10 Minuten, bevor du wieder fragst." with the controls disabled. |
+| W5 | Top bar menu | ✅ (read over D-Bus) label "1:25 h"; menu "Heute noch 1 h 25 min Bildschirmzeit", "wieder 8 Stunden ab 04:00", separator, "Mehr Zeit anfragen …" (disabled during the pause), "Bildschirmzeit öffnen". |
+
+![Request pending](screenshots/status-window-pending.png) ![Denied, pause](screenshots/status-window-denied.png)
+
+Findings:
+
+- **"Heute genutzt" lists autostart helpers** (Cachy-Update tray applet,
+  limine-snapper-notify, DiskUtilityNotify) with the whole session time, because they run
+  as their own app scopes. Already seen in round 1 (scenario 2); with the list now shown to
+  the child it needs fixing in usage detection.
+- The indicator process keeps running the old binary after a self-update until it is
+  restarted (here by hand); the new menu items only appear after that.
+- Not checked: clicking in the window itself (no screen access), the zenity fallback
+  without libadwaita, the locked grace phase.
+
 ## Open
 
 - 10: a second PC with the same person.
