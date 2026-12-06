@@ -3,6 +3,7 @@ package indicator
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/steviee/zeitly/internal/agent/sock"
 	"github.com/steviee/zeitly/internal/i18n"
@@ -35,9 +36,9 @@ func TestViewFor(t *testing.T) {
 	}
 	for _, c := range cases {
 		for _, l := range []i18n.Lang{i18n.EN, i18n.DE} {
-			want := View{Label: c.label, Info: c.en, CanRequest: c.canReq, Title: "Screen time", RequestLabel: "Ask for more time …"}
+			want := View{Label: c.label, Info: c.en, CanRequest: c.canReq, Title: "Screen time", RequestLabel: "Ask for more time …", OpenLabel: "Open screen time"}
 			if l == i18n.DE {
-				want.Info, want.Title, want.RequestLabel = c.de, "Bildschirmzeit", "Mehr Zeit anfragen …"
+				want.Info, want.Title, want.RequestLabel, want.OpenLabel = c.de, "Bildschirmzeit", "Mehr Zeit anfragen …", "Bildschirmzeit öffnen"
 			}
 			switch c.r.Verdict {
 			case "locked_manual":
@@ -49,5 +50,17 @@ func TestViewFor(t *testing.T) {
 				t.Errorf("%s %+v:\n got  %+v\n want %+v", l, c.r, got, want)
 			}
 		}
+	}
+}
+
+func TestViewForReset(t *testing.T) {
+	reset := time.Date(2026, 12, 7, 4, 0, 0, 0, time.Local)
+	r := sock.Response{Managed: true, RemainingMin: 25, Verdict: "allowed"}
+	r.NextBudgetMin, r.ResetAt = 120, reset.Unix()
+	if got := ViewFor(i18n.DE, r, nil).Reset; got != "wieder 2 Stunden ab 04:00" {
+		t.Errorf("de: %q", got)
+	}
+	if got := ViewFor(i18n.EN, r, nil).Reset; got != "back to 2 hours at 04:00" {
+		t.Errorf("en: %q", got)
 	}
 }

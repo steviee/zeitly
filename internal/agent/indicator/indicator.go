@@ -17,15 +17,18 @@ import (
 )
 
 const (
-	itemPath   = dbus.ObjectPath("/StatusNotifierItem")
-	menuPath   = dbus.ObjectPath("/MenuBar")
-	itemIface  = "org.kde.StatusNotifierItem"
-	menuIface  = "com.canonical.dbusmenu"
-	watchName  = "org.kde.StatusNotifierWatcher"
-	watchPath  = dbus.ObjectPath("/StatusNotifierWatcher")
-	iconName   = "alarm-symbolic"
-	menuInfoID = 1
-	menuReqID  = 2
+	itemPath    = dbus.ObjectPath("/StatusNotifierItem")
+	menuPath    = dbus.ObjectPath("/MenuBar")
+	itemIface   = "org.kde.StatusNotifierItem"
+	menuIface   = "com.canonical.dbusmenu"
+	watchName   = "org.kde.StatusNotifierWatcher"
+	watchPath   = dbus.ObjectPath("/StatusNotifierWatcher")
+	iconName    = "alarm-symbolic"
+	menuInfoID  = 1
+	menuReqID   = 2
+	menuResetID = 3
+	menuSepID   = 4
+	menuOpenID  = 5
 )
 
 // View is what the indicator currently shows. All texts are already in the
@@ -36,6 +39,8 @@ type View struct {
 	CanRequest   bool   // menu item "Ask for more time …" enabled
 	Title        string // item title and tooltip heading, e.g. "Screen time"
 	RequestLabel string // label of the request menu item
+	Reset        string // second, dimmed menu line, e.g. "back to 2 hours at 04:00"; empty: none
+	OpenLabel    string // label of the menu item that opens the status window
 }
 
 // Indicator is a StatusNotifierItem on the session bus.
@@ -44,6 +49,7 @@ type Indicator struct {
 	name      string
 	props     *prop.Properties
 	onRequest func()
+	onOpen    func()
 
 	mu       sync.Mutex
 	view     View
@@ -51,16 +57,17 @@ type Indicator struct {
 }
 
 // New connects to the session bus and exports item and menu. onRequest is
-// called for "Ask for more time …" (in a goroutine). lang sets the texts
-// until the first Show.
-func New(lang i18n.Lang, onRequest func()) (*Indicator, error) {
+// called for "Ask for more time …", onOpen for "Open screen time" (both in
+// a goroutine). lang sets the texts until the first Show.
+func New(lang i18n.Lang, onRequest, onOpen func()) (*Indicator, error) {
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return nil, err
 	}
-	in := &Indicator{conn: conn, onRequest: onRequest, revision: 1,
+	in := &Indicator{conn: conn, onRequest: onRequest, onOpen: onOpen, revision: 1,
 		name: fmt.Sprintf("org.kde.StatusNotifierItem-%d-1", os.Getpid()),
-		view: View{Title: lang.T("agent.indicator.title"), RequestLabel: lang.T("agent.indicator.request")}}
+		view: View{Title: lang.T("agent.indicator.title"), RequestLabel: lang.T("agent.indicator.request"),
+			OpenLabel: lang.T("agent.indicator.open")}}
 	if err := in.export(); err != nil {
 		conn.Close()
 		return nil, err
@@ -218,12 +225,24 @@ func (in *Indicator) items() (uint32, []menuItem) {
 	if info == "" {
 		info = v.Title
 	}
-	return rev, []menuItem{
-		{ID: menuInfoID, Props: map[string]dbus.Variant{
-			"label": dbus.MakeVariant(info), "enabled": dbus.MakeVariant(false)}, Children: []dbus.Variant{}},
-		{ID: menuReqID, Props: map[string]dbus.Variant{
-			"label": dbus.MakeVariant(v.RequestLabel), "enabled": dbus.MakeVariant(v.CanRequest)}, Children: []dbus.Variant{}},
+	item := func(id int32, props ...any) menuItem {
+		it := menuItem{ID: id, Props: map[string]dbus.Variant{}, Children: []dbus.Variant{}}
+		for i := 0; i+1 < len(props); i += 2 {
+			it.Props[props[i].(string)] = dbus.MakeVariant(props[i+1])
+		}
+		return it
 	}
+	items := []menuItem{item(menuInfoID, "label", info, "enabled", false)}
+	if v.Reset != "" {
+		items = append(items, item(menuResetID, "label", v.Reset, "enabled", false))
+	}
+	items = append(items,
+		item(menuSepID, "type", "separator"),
+		item(menuReqID, "label", v.RequestLabel, "enabled", v.CanRequest))
+	if v.OpenLabel != "" {
+		items = append(items, item(menuOpenID, "label", v.OpenLabel, "enabled", true))
+	}
+	return rev, items
 }
 
 func (m menuMethods) GetLayout(parentID int32, depth int32, names []string) (uint32, menuItem, *dbus.Error) {
@@ -264,6 +283,9 @@ func (m menuMethods) GetProperty(id int32, name string) (dbus.Variant, *dbus.Err
 }
 
 func (m menuMethods) Event(id int32, event string, data dbus.Variant, ts uint32) *dbus.Error {
+	if id == menuOpenID && event == "clicked" && m.in.onOpen != nil {
+		go m.in.onOpen()
+	}
 	if id == menuReqID && event == "clicked" && m.in.onRequest != nil {
 		m.in.mu.Lock()
 		ok := m.in.view.CanRequest

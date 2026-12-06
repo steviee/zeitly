@@ -435,8 +435,12 @@ func (l *Loop) act(now time.Time, a enforce.Action, v budget.Verdict) []func() {
 	return nil
 }
 
-// requestFlow shows the request dialog and sends the request.
+// requestFlow opens the status window at the request, or, where it is not
+// installed, shows the request dialog and sends the request.
 func (l *Loop) requestFlow(uid int, lang i18n.Lang) {
+	if ok, _ := l.Runner.OpenWindow(uid, l.BinaryPath, true); ok {
+		return
+	}
 	min, reason, ok, err := l.Runner.RequestDialog(uid, lang)
 	if err != nil || !ok {
 		return

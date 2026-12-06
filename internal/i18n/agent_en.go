@@ -87,6 +87,7 @@ func init() {
 		"agent.indicator.remaining":       "%s of screen time left today",
 		"agent.indicator.request_open":    "Request on its way",
 		"agent.indicator.request_offline": "Requests not possible right now",
+		"agent.indicator.open":            "Open screen time",
 
 		// Login denials (shown by GDM, login and SSH).
 		"agent.pam.budget":  "No screen time left for today. Back at %s.",
@@ -97,5 +98,26 @@ func init() {
 		// Status launcher zeitly.desktop.
 		"agent.desktop.name":    "zeitly",
 		"agent.desktop.comment": "Show screen time and ask for more time",
+	})
+}
+
+// Status window (status-window spec). Formatted by the window script, which
+// knows %s, %d and %%.
+func init() {
+	register(EN, map[string]string{
+		"agent.window.left":           "left today",
+		"agent.window.reset":          "back to %s at %s",
+		"agent.window.used":           "%d of %d minutes used",
+		"agent.window.request.title":  "Ask for more time",
+		"agent.window.request.amount": "How much?",
+		"agent.window.request.reason": "Reason (optional)",
+		"agent.window.request.send":   "Send request",
+		"agent.window.pending.title":  "Request for %d minutes on its way",
+		"agent.window.pending.body":   "You'll hear back shortly. Sent at %s.",
+		"agent.window.apps.title":     "Used today",
+		"agent.window.apps.none":      "Nothing used yet today.",
+		"agent.window.locked.body":    "Back at %s. You can still ask for more time, otherwise the session ends in %d min.",
+		"agent.window.offline":        "zeitly can't be reached right now. Ask your parents directly.",
+		"agent.window.ok":             "OK",
 	})
 }

@@ -28,6 +28,10 @@ type UserRunner interface {
 	Notify(uid int, a enforce.Action) (clickedRequest bool, err error)
 	RequestDialog(uid int, lang i18n.Lang) (minutes int, reason string, ok bool, err error)
 	Info(uid int, lang i18n.Lang, title, body string) error
+	// OpenWindow starts the status window in the session and returns at
+	// once; ok is false if the window is not installed here (the caller
+	// then uses RequestDialog). With request it opens at the request.
+	OpenWindow(uid int, binary string, request bool) (ok bool, err error)
 	// EnsureIndicator keeps the status indicator running in the session.
 	EnsureIndicator(uid int, binary string) error
 }

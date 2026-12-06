@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"sync"
 	"syscall"
@@ -44,16 +45,14 @@ func runIndicator() {
 		lang = statusdialog.LangOf(r, lang)
 	}
 	poke := make(chan struct{}, 1)
-	ind, err := indicator.New(lang, func() {
-		mu.Lock()
-		l := lang
-		mu.Unlock()
-		statusdialog.Ask(dialogDeps(), l)
+	// After the window closes, refresh at once (a request may be open now).
+	refresh := func() {
 		select {
 		case poke <- struct{}{}:
 		default:
 		}
-	})
+	}
+	ind, err := indicator.New(lang, func() { openWindow(true); refresh() }, func() { openWindow(false); refresh() })
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "zeitly indicator:", err)
 		os.Exit(1)
@@ -95,4 +94,20 @@ func runIndicator() {
 		case <-tick.C:
 		}
 	}
+}
+
+// openWindow runs "zeitly-agent status-dialog" (the status window, or zenity
+// where the window is not available) and waits until it is closed.
+func openWindow(request bool) {
+	self, err := os.Executable()
+	if err != nil {
+		return
+	}
+	args := []string{"status-dialog"}
+	if request {
+		args = append(args, "--request")
+	}
+	cmd := exec.Command(self, args...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	_ = cmd.Run()
 }

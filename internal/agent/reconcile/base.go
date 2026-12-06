@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/steviee/zeitly/internal/agent/window"
 	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/protocol"
 )
@@ -21,13 +22,13 @@ func Parts(d protocol.DesiredState) []Part {
 	if d.ServerSSHPubKey != "" && d.SSHUser != "" {
 		parts = append(parts, sshKeyPart{user: d.SSHUser, key: strings.TrimSpace(d.ServerSSHPubKey)})
 	}
-	parts = append(parts, statusLauncher(), indicatorPart{})
+	parts = append(parts, statusLauncher(), statusWindow(), indicatorPart{})
 	return append(parts, switchParts(d)...)
 }
 
 // allParts returns one instance of every known part (for Remove).
 func allParts() []Part {
-	return append([]Part{agentUnit(), pamPart{}, pacmanHook(), sshKeyPart{}, statusLauncher(), indicatorPart{}}, allSwitchParts()...)
+	return append([]Part{agentUnit(), pamPart{}, pacmanHook(), sshKeyPart{}, statusLauncher(), statusWindow(), indicatorPart{}}, allSwitchParts()...)
 }
 
 // --- Files with fixed content -------------------------------------------
@@ -155,6 +156,18 @@ func statusLauncher() filePart {
 		path:    "usr/share/applications/zeitly.desktop",
 		mode:    0o644,
 		content: DesktopContent(),
+	}
+}
+
+// statusWindow is the GJS script of the status window (status-window
+// spec); the launcher, the indicator and the notifications start it through
+// "zeitly-agent status-dialog".
+func statusWindow() filePart {
+	return filePart{
+		name:    "status-window",
+		path:    strings.TrimPrefix(window.Path, "/"),
+		mode:    0o644,
+		content: window.Script,
 	}
 }
 

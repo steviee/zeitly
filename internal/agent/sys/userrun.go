@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/steviee/zeitly/internal/agent/window"
 	"github.com/steviee/zeitly/internal/enforce"
 	"github.com/steviee/zeitly/internal/i18n"
 )
@@ -299,6 +300,30 @@ func (r *ExecRunner) EnsureIndicator(uid int, binary string) error {
 		return fmt.Errorf("starting status indicator: %w", err)
 	}
 	return nil
+}
+
+// OpenWindow starts "zeitly-agent status-dialog" as a transient user
+// service, so the window lives in the session and not in the agent's
+// service (an agent restart does not close it).
+func (r *ExecRunner) OpenWindow(uid int, binary string, request bool) (bool, error) {
+	if !window.Available() {
+		return false, nil
+	}
+	u, err := user.LookupId(strconv.Itoa(uid))
+	if err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	argv := []string{"systemd-run", "--user", "--machine=" + u.Username + "@", "--collect", "--quiet",
+		"--description=zeitly status window", binary, "status-dialog"}
+	if request {
+		argv = append(argv, "--request")
+	}
+	if _, _, err := run(ctx, argv); err != nil {
+		return false, fmt.Errorf("starting status window: %w", err)
+	}
+	return true, nil
 }
 
 // parseStrv reads a GVariant string list such as "['a', 'b']" or "@as []".

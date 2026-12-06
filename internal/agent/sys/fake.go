@@ -66,6 +66,8 @@ type FakeRunner struct {
 
 	Indicators   []int
 	IndicatorErr error
+	WindowOK     bool  // OpenWindow reports the window as installed
+	Windows      []int // accounts OpenWindow was called for
 	Click        bool
 	Dialog       struct {
 		Minutes int
@@ -102,4 +104,12 @@ func (f *FakeRunner) EnsureIndicator(uid int, binary string) error {
 	defer f.mu.Unlock()
 	f.Indicators = append(f.Indicators, uid)
 	return f.IndicatorErr
+}
+
+// OpenWindow records the account; ok is WindowOK.
+func (f *FakeRunner) OpenWindow(uid int, binary string, request bool) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Windows = append(f.Windows, uid)
+	return f.WindowOK, nil
 }

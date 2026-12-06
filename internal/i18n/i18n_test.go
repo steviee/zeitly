@@ -75,3 +75,13 @@ func TestCatalogsComplete(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogFillsGapsWithEnglish(t *testing.T) {
+	c := DE.Catalog("agent.window.")
+	if c["agent.window.request.send"] != "Anfrage senden" || len(c) != len(EN.Catalog("agent.window.")) {
+		t.Fatalf("catalog: %v", c)
+	}
+	if _, ok := c["agent.status.ask"]; ok {
+		t.Fatal("key outside the prefix")
+	}
+}

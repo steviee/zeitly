@@ -158,3 +158,17 @@ func (l Lang) Name() string {
 		return "English"
 	}
 }
+
+// Catalog returns every text whose key starts with prefix, in language l
+// with English filling gaps, for programs outside Go (the status window).
+func (l Lang) Catalog(prefix string) map[string]string {
+	out := map[string]string{}
+	for _, lang := range []Lang{EN, l} {
+		for k, v := range catalogs[lang] {
+			if strings.HasPrefix(k, prefix) {
+				out[k] = v
+			}
+		}
+	}
+	return out
+}

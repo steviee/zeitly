@@ -186,6 +186,7 @@ func init() {
 		"web.part.pacman-hook":      "pacman hook",
 		"web.part.server-ssh-key":   "Server SSH key",
 		"web.part.status-launcher":  "Status launcher",
+		"web.part.status-window":    "Status window",
 		"web.part.polkit-network":   "Lock network",
 		"web.part.no-admin":         "No admin",
 		"web.part.sudo-updates":     "Updates allowed",

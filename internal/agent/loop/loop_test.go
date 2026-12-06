@@ -410,6 +410,24 @@ func TestLoopRequestFlow(t *testing.T) {
 	}
 }
 
+// TestLoopRequestOpensWindow: where the status window is installed, the
+// notification button opens it instead of the zenity dialog.
+func TestLoopRequestOpensWindow(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 49))
+	h.client.err = nil
+	h.client.resp = protocol.SyncResponse{ServerTime: t0.Unix(), Rules: []protocol.AccountRules{limited(1000, 60, 49)}}
+	Now = func() time.Time { return t0.Add(time.Minute) }
+	defer func() { Now = time.Now }()
+	h.l.Tick(t0)
+	h.active(1000, "3")
+	h.runner.Click, h.runner.WindowOK = true, true
+	h.runner.Dialog.Minutes, h.runner.Dialog.OK = 30, true
+	h.l.Tick(t0.Add(time.Minute))
+	if len(h.runner.Windows) != 1 || h.runner.Windows[0] != 1000 || len(h.client.requests) != 0 {
+		t.Fatalf("windows=%v requests=%+v", h.runner.Windows, h.client.requests)
+	}
+}
+
 func TestLoopRequestErrors(t *testing.T) {
 	lock := limited(1001, 60, 0)
 	lock.ManualLock = true

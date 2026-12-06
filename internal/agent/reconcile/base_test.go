@@ -188,7 +188,7 @@ func TestBaseParts(t *testing.T) {
 	for _, p := range Parts(d) {
 		names = append(names, p.Name())
 	}
-	if got := strings.Join(names, ","); got != "agent-unit,pam,pacman-hook,server-ssh-key,status-launcher,appindicator" {
+	if got := strings.Join(names, ","); got != "agent-unit,pam,pacman-hook,server-ssh-key,status-launcher,status-window,appindicator" {
 		t.Errorf("parts: %s", got)
 	}
 	d.ServerSSHPubKey = ""

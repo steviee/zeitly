@@ -73,6 +73,7 @@ func init() {
 		"agent.indicator.remaining":       "Heute noch %s Bildschirmzeit",
 		"agent.indicator.request_open":    "Anfrage ist unterwegs",
 		"agent.indicator.request_offline": "Anfragen gerade nicht möglich",
+		"agent.indicator.open":            "Bildschirmzeit öffnen",
 
 		"agent.pam.budget":  "Keine Bildschirmzeit mehr für heute. Wieder ab %s.",
 		"agent.pam.manual":  "Von deinen Eltern gesperrt.",
@@ -81,5 +82,25 @@ func init() {
 
 		"agent.desktop.name":    "zeitly",
 		"agent.desktop.comment": "Bildschirmzeit anzeigen und mehr Zeit anfragen",
+	})
+}
+
+// Statusfenster (Spezifikation status-window).
+func init() {
+	register(DE, map[string]string{
+		"agent.window.left":           "heute noch übrig",
+		"agent.window.reset":          "wieder %s ab %s",
+		"agent.window.used":           "%d von %d Minuten genutzt",
+		"agent.window.request.title":  "Mehr Zeit anfragen",
+		"agent.window.request.amount": "Wie viel?",
+		"agent.window.request.reason": "Grund (optional)",
+		"agent.window.request.send":   "Anfrage senden",
+		"agent.window.pending.title":  "Anfrage über %d Minuten ist unterwegs",
+		"agent.window.pending.body":   "Du bekommst gleich Bescheid. Gesendet um %s.",
+		"agent.window.apps.title":     "Heute genutzt",
+		"agent.window.apps.none":      "Heute noch nichts genutzt.",
+		"agent.window.locked.body":    "Wieder ab %s. Du kannst noch mehr Zeit anfragen, sonst endet die Sitzung in %d min.",
+		"agent.window.offline":        "zeitly ist gerade nicht erreichbar. Frag deine Eltern direkt.",
+		"agent.window.ok":             "OK",
 	})
 }

@@ -212,7 +212,7 @@ func TestPartsWithSwitches(t *testing.T) {
 	for _, p := range Parts(d) {
 		names = append(names, p.Name())
 	}
-	if got := strings.Join(names, ","); got != "agent-unit,pam,pacman-hook,status-launcher,appindicator,polkit-network,no-admin,sudo-updates,auto-updates" {
+	if got := strings.Join(names, ","); got != "agent-unit,pam,pacman-hook,status-launcher,status-window,appindicator,polkit-network,no-admin,sudo-updates,auto-updates" {
 		t.Errorf("got %s", got)
 	}
 }

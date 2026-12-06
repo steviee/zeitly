@@ -1,6 +1,6 @@
 // Command zeitly-agent measures and limits screen time on one machine.
 //
-// Subcommands: run | pam-check | status-dialog | indicator | reconcile |
+// Subcommands: run | pam-check | status-dialog [--request] | indicator | reconcile |
 // uninstall | --version
 package main
 
@@ -30,7 +30,7 @@ func main() {
 	case "pam-check":
 		os.Exit(pamCheck())
 	case "status-dialog":
-		statusDialog()
+		statusDialog(os.Args[2:])
 	case "indicator":
 		runIndicator()
 	case "run":
@@ -45,7 +45,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: zeitly-agent run | pam-check | status-dialog | indicator | reconcile | uninstall | --version")
+	fmt.Fprintln(os.Stderr, "usage: zeitly-agent run | pam-check | status-dialog [--request] | indicator | reconcile | uninstall | --version")
 	os.Exit(2)
 }
 

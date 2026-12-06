@@ -2,6 +2,7 @@ package indicator
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/steviee/zeitly/internal/agent/sock"
 	"github.com/steviee/zeitly/internal/i18n"
@@ -10,7 +11,8 @@ import (
 // ViewFor turns the agent's answer into what the indicator shows, in
 // language l.
 func ViewFor(l i18n.Lang, r sock.Response, err error) View {
-	v := View{Title: l.T("agent.indicator.title"), RequestLabel: l.T("agent.indicator.request")}
+	v := View{Title: l.T("agent.indicator.title"), RequestLabel: l.T("agent.indicator.request"),
+		OpenLabel: l.T("agent.indicator.open")}
 	if err != nil {
 		v.Info = l.T("agent.indicator.unreachable")
 		return v
@@ -27,6 +29,9 @@ func ViewFor(l i18n.Lang, r sock.Response, err error) View {
 		return v
 	}
 	v.Label = Label(r.RemainingMin)
+	if r.NextBudgetMin > 0 && r.ResetAt > 0 {
+		v.Reset = l.T("agent.window.reset", duration(l, r.NextBudgetMin), time.Unix(r.ResetAt, 0).Format("15:04"))
+	}
 	v.CanRequest = !r.RequestOpen && !r.RequestBlocked && !r.Offline
 	v.Info = l.T("agent.indicator.remaining", duration(l, r.RemainingMin))
 	switch {
