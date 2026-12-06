@@ -1,6 +1,6 @@
 # zeitly – Status window instead of zenity
 
-Date: 2026-12-06 · Status: draft, open questions in section 8 · Extends
+Date: 2026-12-06 · Status: decided (section 8) · Extends
 [more-time-and-status-indicator](2026-12-01-more-time-and-status-indicator.md)
 
 UI copy is quoted in German, the language of the mockup; the English texts follow the
@@ -28,7 +28,7 @@ Rendered with GTK 4.24 and libadwaita 1.10 in elijah's session on elios
 1. **Ask**: remaining time, today's budget as a bar, request with 15/30/60 and an optional
    reason, today's apps.
 2. **Pending**: spinner with "Anfrage über 30 Minuten ist unterwegs", time sent, optional
-   "Anfrage zurückziehen" (question 8.2).
+   no withdraw button (decision 8.2; the mockup still shows one).
 3. **Approved**: banner "+30 Minuten genehmigt", remaining time and bar updated.
 4. **Blocked**: the reason is shown *before* asking ("Bitte warte noch 8 Minuten …"),
    controls disabled.
@@ -78,7 +78,7 @@ back to the zenity dialogs of today, so nothing is lost.
 |---|---|
 | `used_min`, `budget_min` | bar "95 von 120 Minuten genutzt" (budget including today's grants) |
 | `reset_at`, `next_budget_min` | "ab 04:00 wieder 2 h" |
-| `apps` (name, icon, minutes, top 5) | "Heute genutzt" (question 8.1) |
+| `apps` (name, icon, minutes, top 5) | "Heute genutzt" (decision 8.1) |
 | `request` (minutes, sent_at) | pending state |
 | `blocked_reason` (code as from the server) | blocked state before the first click |
 | `choices` | the minute buttons (today fixed 15/30/60) |
@@ -103,10 +103,10 @@ failed request.
 4. Acceptance on elios in elijah's session: every state from section 2 reached for real,
    decision via web UI and ntfy shows up in the open window.
 
-## 8. Open questions
+## 8. Decisions (the maintainer, 2026-12-06)
 
-1. **Show today's apps to the child?** Helps them understand where the time went; parents
-   might prefer to keep it to themselves. Recommendation: yes, top 5, on by default.
-2. **Withdraw an open request?** Needs a new API call and an ntfy update ("Anfrage
-   zurückgezogen"). Recommendation: not now, the spinner state just has no button.
-3. **Light/dark:** follows the system (the mockup shows elios' dark theme). No own theme.
+| # | Question | Decision |
+|---|---|---|
+| 1 | Show today's apps to the child? | **Yes**, top 5 |
+| 2 | Withdraw an open request? | **Not for now** |
+| 3 | Light/dark | follows the system, no own theme |
