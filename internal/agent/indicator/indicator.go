@@ -83,6 +83,44 @@ func New(lang i18n.Lang, onRequest, onOpen func()) (*Indicator, error) {
 // Close drops the connection (the indicator disappears).
 func (in *Indicator) Close() { in.conn.Close() }
 
+// Lost is closed when the connection to the session bus is gone, for
+// example because the user's bus was restarted after a logout while the
+// user manager kept running. The indicator can no longer be seen then and
+// has to start over on the new bus.
+func (in *Indicator) Lost() <-chan struct{} { return in.conn.Context().Done() }
+
+// WatcherChanged signals when the watcher (the AppIndicator extension in
+// GNOME Shell) appears or goes away, so that the item can register again
+// right away instead of at the next periodic Register. If the signal
+// cannot be subscribed, the channel never fires and the periodic Register
+// still covers it.
+func (in *Indicator) WatcherChanged() <-chan struct{} {
+	out := make(chan struct{}, 1)
+	err := in.conn.AddMatchSignal(
+		dbus.WithMatchSender("org.freedesktop.DBus"),
+		dbus.WithMatchInterface("org.freedesktop.DBus"),
+		dbus.WithMatchMember("NameOwnerChanged"),
+		dbus.WithMatchArg(0, watchName),
+	)
+	if err != nil {
+		return out
+	}
+	sigs := make(chan *dbus.Signal, 4)
+	in.conn.Signal(sigs)
+	go func() {
+		for s := range sigs {
+			if s.Name != "org.freedesktop.DBus.NameOwnerChanged" || len(s.Body) == 0 || s.Body[0] != watchName {
+				continue
+			}
+			select {
+			case out <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	return out
+}
+
 func (in *Indicator) export() error {
 	in.props = prop.New(in.conn, itemPath, prop.Map{itemIface: {
 		"Category":           {Value: "ApplicationStatus", Emit: prop.EmitFalse},

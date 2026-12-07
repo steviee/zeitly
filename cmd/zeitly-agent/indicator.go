@@ -58,6 +58,7 @@ func runIndicator() {
 		os.Exit(1)
 	}
 	defer ind.Close()
+	watcher := ind.WatcherChanged()
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
@@ -90,6 +91,15 @@ func runIndicator() {
 		select {
 		case <-sig:
 			return
+		case <-ind.Lost():
+			// The session bus went away (logout while the user manager
+			// stays): exit with an error so that systemd starts the
+			// indicator again on the new bus (Restart=on-failure).
+			fmt.Fprintln(os.Stderr, "zeitly indicator: session bus connection lost")
+			os.Exit(1)
+		case <-watcher:
+			// GNOME Shell (re)started: register again right away.
+			lastReg = time.Time{}
 		case <-poke:
 		case <-tick.C:
 		}
