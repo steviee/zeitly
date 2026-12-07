@@ -64,3 +64,25 @@ func TestViewForReset(t *testing.T) {
 		t.Errorf("en: %q", got)
 	}
 }
+
+func TestViewForWindows(t *testing.T) {
+	at := time.Date(2026, 12, 7, 19, 50, 0, 0, time.Local)
+	now = func() time.Time { return at }
+	defer func() { now = time.Now }()
+
+	r := sock.Response{Managed: true, RemainingMin: 10, Verdict: "allowed"}
+	r.WindowEnd, r.NextBudgetMin, r.ResetAt = at.Add(10*time.Minute).Unix(), 120, at.Unix()
+	if got := ViewFor(i18n.DE, r, nil).Reset; got != "Nutzungszeit bis 20:00" {
+		t.Errorf("until: %q", got)
+	}
+
+	locked := sock.Response{Managed: true, Verdict: "locked_window"}
+	locked.WindowNext = time.Date(2026, 12, 8, 7, 0, 0, 0, time.Local).Unix()
+	v := ViewFor(i18n.DE, locked, nil)
+	if v.Label != "gesperrt" || v.Info != "Nutzungszeit vorbei, wieder ab morgen 07:00" || !v.CanRequest {
+		t.Errorf("locked de: %+v", v)
+	}
+	if v := ViewFor(i18n.EN, locked, nil); v.Info != "Screen time is over, back tomorrow at 07:00" {
+		t.Errorf("locked en: %+v", v)
+	}
+}

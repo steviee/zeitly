@@ -114,9 +114,10 @@ func (s *Store) ListRequests(open bool, now time.Time, limit int) ([]Request, er
 }
 
 // DecideRequest decides an open request. On approval, minutes are credited
-// for the day starting at dayStart. All of the request's action tokens are
+// for the day starting at dayStart, and windowUntil (if set) opens the
+// time windows until then. All of the request's action tokens are
 // invalidated. If the request is no longer open, it returns ErrNotFound.
-func (s *Store) DecideRequest(id int64, approve bool, minutes int, by string, dayStart, now time.Time) (Request, error) {
+func (s *Store) DecideRequest(id int64, approve bool, minutes int, by string, dayStart, now time.Time, windowUntil *time.Time) (Request, error) {
 	if err := s.expire(now); err != nil {
 		return Request{}, err
 	}
@@ -130,8 +131,8 @@ func (s *Store) DecideRequest(id int64, approve bool, minutes int, by string, da
 		status, granted := RequestDenied, 0
 		if approve {
 			status, granted = RequestApproved, minutes
-			if _, err := tx.Exec(`INSERT INTO "grant"(person_id, day_start, minutes, reason, by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-				personID, dayStart.Unix(), minutes, GrantRequestPrefix+reason, by, now.Unix()); err != nil {
+			if _, err := tx.Exec(`INSERT INTO "grant"(person_id, day_start, minutes, reason, by, created_at, window_until) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				personID, dayStart.Unix(), minutes, GrantRequestPrefix+reason, by, now.Unix(), nullTime(windowUntil)); err != nil {
 				return err
 			}
 		}

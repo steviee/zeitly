@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"sort"
 	"testing"
+	"time"
 )
 
 func TestParse(t *testing.T) {
@@ -83,5 +84,27 @@ func TestCatalogFillsGapsWithEnglish(t *testing.T) {
 	}
 	if _, ok := c["agent.status.ask"]; ok {
 		t.Fatal("key outside the prefix")
+	}
+}
+
+func TestWhen(t *testing.T) {
+	loc, _ := time.LoadLocation("Europe/Berlin")
+	now := time.Date(2026, 12, 7, 21, 0, 0, 0, loc) // Monday
+	cases := []struct {
+		at     time.Time
+		de, en string
+	}{
+		{time.Date(2026, 12, 7, 22, 0, 0, 0, loc), "ab 22:00", "at 22:00"},
+		{time.Date(2026, 12, 8, 7, 0, 0, 0, loc), "ab morgen 07:00", "tomorrow at 07:00"},
+		{time.Date(2026, 12, 11, 7, 0, 0, 0, loc), "ab Freitag 07:00", "on Friday at 07:00"},
+		{time.Date(2026, 12, 13, 7, 0, 0, 0, loc), "ab Sonntag 07:00", "on Sunday at 07:00"},
+	}
+	for _, c := range cases {
+		if got := DE.When(now, c.at); got != c.de {
+			t.Errorf("de %s: %q", c.at, got)
+		}
+		if got := EN.When(now, c.at); got != c.en {
+			t.Errorf("en %s: %q", c.at, got)
+		}
 	}
 }

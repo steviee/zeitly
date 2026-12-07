@@ -9,9 +9,15 @@ import (
 
 // PamMessage is the text the login screen shows when verdict v denies a
 // login, in the language of the account trying to log in. nextReset is the
-// start of the next zeitly day ("Back at 04:00.").
-func PamMessage(l i18n.Lang, v budget.Verdict, nextReset time.Time) string {
+// start of the next zeitly day ("Back at 04:00."), nextOpen the next time
+// window start (zero if none in sight).
+func PamMessage(l i18n.Lang, v budget.Verdict, now, nextReset, nextOpen time.Time) string {
 	switch v {
+	case budget.LockedWindow:
+		if nextOpen.IsZero() {
+			return l.T("agent.pam.window_none")
+		}
+		return l.T("agent.pam.window", l.When(now, nextOpen))
 	case budget.LockedManual:
 		return l.T("agent.pam.manual")
 	case budget.LockedNetwork:
@@ -33,7 +39,8 @@ func PamDecision(now time.Time, user string, uid int, s *State, l i18n.Lang) (al
 	if !v.Locked() {
 		return true, ""
 	}
-	return false, PamMessage(l, v, budget.NextDayStart(now, r.ResetHHMM))
+	next := budget.Windows(now, r.Windows, r.WindowExtUntil).Next
+	return false, PamMessage(l, v, now, budget.NextDayStart(now, r.ResetHHMM), next)
 }
 
 // PamCheckDeps are the dependencies of the pam-check subcommand.

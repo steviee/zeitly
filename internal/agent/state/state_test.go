@@ -264,6 +264,8 @@ func TestPamCheck(t *testing.T) {
 // TestPamMessageLanguages: every denial reason has a text in both languages.
 func TestPamMessageLanguages(t *testing.T) {
 	next := at("2026-12-02 04:00")
+	now := at("2026-12-01 21:00")  // a Tuesday
+	open := at("2026-12-04 07:00") // Friday
 	cases := []struct {
 		v      budget.Verdict
 		en, de string
@@ -271,12 +273,13 @@ func TestPamMessageLanguages(t *testing.T) {
 		{budget.LockedBudget, "No screen time left for today. Back at 04:00.", "Keine Bildschirmzeit mehr für heute. Wieder ab 04:00."},
 		{budget.LockedManual, "Locked by your parents.", "Von deinen Eltern gesperrt."},
 		{budget.LockedNetwork, "No network connection. You can sign in again once the network is back.", "Keine Netzwerkverbindung. Anmeldung erst wieder mit Netzwerk."},
+		{budget.LockedWindow, "Screen time is over for now. Back on Friday at 07:00.", "Nutzungszeit vorbei. Wieder ab Freitag 07:00."},
 	}
 	for _, c := range cases {
-		if got := PamMessage(i18n.EN, c.v, next); got != c.en {
+		if got := PamMessage(i18n.EN, c.v, now, next, open); got != c.en {
 			t.Errorf("%v en: %q", c.v, got)
 		}
-		if got := PamMessage(i18n.DE, c.v, next); got != c.de {
+		if got := PamMessage(i18n.DE, c.v, now, next, open); got != c.de {
 			t.Errorf("%v de: %q", c.v, got)
 		}
 	}

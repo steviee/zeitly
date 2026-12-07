@@ -93,6 +93,20 @@ type AccountRules struct {
 	// TopApps is the person's usage today per app (all devices), most
 	// first, at most TopAppsMax entries.
 	TopApps []AppMinutes `json:"top_apps,omitempty"`
+	// Windows are the person's time windows for the whole week; days
+	// without windows are allowed all day. Empty: no windows at all.
+	Windows []Window `json:"windows,omitempty"`
+	// WindowExtUntil opens the windows until this time (Unix seconds,
+	// 0 = none): a grant after or near the window end extends it.
+	WindowExtUntil int64 `json:"window_ext_until,omitempty"`
+}
+
+// Window is a time window [From, To) on one weekday, in minutes after
+// local midnight.
+type Window struct {
+	Weekday int `json:"weekday"` // 0 = Sunday, as time.Weekday
+	From    int `json:"from"`    // 0..1439
+	To      int `json:"to"`      // 1..1440
 }
 
 // TopAppsMax is the number of apps the server sends in AccountRules.TopApps.

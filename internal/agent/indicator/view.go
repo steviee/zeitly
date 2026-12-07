@@ -8,6 +8,9 @@ import (
 	"github.com/steviee/zeitly/internal/i18n"
 )
 
+// now is the clock for "Back …" phrases; replaceable in tests.
+var now = time.Now
+
 // ViewFor turns the agent's answer into what the indicator shows, in
 // language l.
 func ViewFor(l i18n.Lang, r sock.Response, err error) View {
@@ -24,12 +27,25 @@ func ViewFor(l i18n.Lang, r sock.Response, err error) View {
 	case r.Verdict == "locked_network":
 		v.Label, v.Info = l.T("agent.indicator.offline"), l.T("agent.indicator.offline_info")
 		return v
+	case r.Verdict == "locked_window":
+		v.Label = l.T("agent.indicator.locked")
+		v.Info = l.T("agent.lock.window.title")
+		if r.WindowNext > 0 {
+			v.Info = l.T("agent.indicator.window_info", l.When(now(), time.Unix(r.WindowNext, 0)))
+		}
+		v.CanRequest = !r.RequestOpen && !r.RequestBlocked && !r.Offline
+		if r.RequestOpen {
+			v.Info += " · " + l.T("agent.indicator.request_open")
+		}
+		return v
 	case r.Unlimited:
 		v.Info = l.T("agent.indicator.unlimited")
 		return v
 	}
 	v.Label = Label(r.RemainingMin)
-	if r.NextBudgetMin > 0 && r.ResetAt > 0 {
+	if r.WindowEnd > 0 {
+		v.Reset = l.T("agent.window.until", time.Unix(r.WindowEnd, 0).Format("15:04"))
+	} else if r.NextBudgetMin > 0 && r.ResetAt > 0 {
 		v.Reset = l.T("agent.window.reset", duration(l, r.NextBudgetMin), time.Unix(r.ResetAt, 0).Format("15:04"))
 	}
 	v.CanRequest = !r.RequestOpen && !r.RequestBlocked && !r.Offline

@@ -14,6 +14,8 @@ func init() {
 
 		"agent.warn.title": "Noch %s Bildschirmzeit",
 		"agent.warn.body":  "Danach wird die Sitzung gesperrt.",
+		// Time windows: the window ends before the budget.
+		"agent.warn.window.title": "Nutzungszeit endet um %s (noch %s)",
 
 		"agent.net.title":     "Keine Netzwerkverbindung",
 		"agent.net.countdown": "Sperre in %s.",
@@ -24,6 +26,20 @@ func init() {
 		"agent.lock.manual.body":  "Von deinen Eltern gesperrt.",
 		"agent.lock.network.body": "Die Sitzung wurde gesperrt.",
 		"agent.lock.can_request":  "Du kannst noch mehr Zeit anfragen.",
+		"agent.lock.window.title": "Nutzungszeit vorbei",
+		"agent.lock.window.body":  "Wieder %s.",
+		"agent.lock.window.none":  "Gerade keine Nutzungszeit.",
+
+		"agent.when.today":    "ab %s",
+		"agent.when.tomorrow": "ab morgen %s",
+		"agent.when.weekday":  "ab %s %s",
+		"agent.weekday.0":     "Sonntag",
+		"agent.weekday.1":     "Montag",
+		"agent.weekday.2":     "Dienstag",
+		"agent.weekday.3":     "Mittwoch",
+		"agent.weekday.4":     "Donnerstag",
+		"agent.weekday.5":     "Freitag",
+		"agent.weekday.6":     "Samstag",
 
 		"agent.login.remaining": "Heute noch %s Bildschirmzeit",
 
@@ -41,6 +57,7 @@ func init() {
 
 		"agent.status.not_managed":          "Dieses Konto wird von zeitly nicht verwaltet.",
 		"agent.status.locked_manual":        "Von deinen Eltern gesperrt.",
+		"agent.status.locked_window":        "Nutzungszeit vorbei. Wieder %s.",
 		"agent.status.offline":              "Keine Netzwerkverbindung.",
 		"agent.status.unlimited":            "Heute ohne Zeitlimit.",
 		"agent.status.remaining.one":        "Heute noch %d Minute Bildschirmzeit.",
@@ -67,6 +84,7 @@ func init() {
 		"agent.indicator.unreachable":     "zeitly ist gerade nicht erreichbar",
 		"agent.indicator.locked":          "gesperrt",
 		"agent.indicator.locked_info":     "Von deinen Eltern gesperrt",
+		"agent.indicator.window_info":     "Nutzungszeit vorbei, wieder %s",
 		"agent.indicator.offline":         "kein Netz",
 		"agent.indicator.offline_info":    "Keine Netzwerkverbindung",
 		"agent.indicator.unlimited":       "Heute ohne Zeitlimit",
@@ -75,10 +93,12 @@ func init() {
 		"agent.indicator.request_offline": "Anfragen gerade nicht möglich",
 		"agent.indicator.open":            "Bildschirmzeit öffnen",
 
-		"agent.pam.budget":  "Keine Bildschirmzeit mehr für heute. Wieder ab %s.",
-		"agent.pam.manual":  "Von deinen Eltern gesperrt.",
-		"agent.pam.network": "Keine Netzwerkverbindung. Anmeldung erst wieder mit Netzwerk.",
-		"agent.pam.generic": "Anmeldung von zeitly gesperrt.",
+		"agent.pam.budget":      "Keine Bildschirmzeit mehr für heute. Wieder ab %s.",
+		"agent.pam.manual":      "Von deinen Eltern gesperrt.",
+		"agent.pam.window":      "Nutzungszeit vorbei. Wieder %s.",
+		"agent.pam.window_none": "Gerade keine Nutzungszeit.",
+		"agent.pam.network":     "Keine Netzwerkverbindung. Anmeldung erst wieder mit Netzwerk.",
+		"agent.pam.generic":     "Anmeldung von zeitly gesperrt.",
 
 		"agent.desktop.name":    "zeitly",
 		"agent.desktop.comment": "Bildschirmzeit anzeigen und mehr Zeit anfragen",
@@ -88,19 +108,21 @@ func init() {
 // Statusfenster (Spezifikation status-window).
 func init() {
 	register(DE, map[string]string{
-		"agent.window.left":           "heute noch übrig",
-		"agent.window.reset":          "wieder %s ab %s",
-		"agent.window.used":           "%d von %d Minuten genutzt",
-		"agent.window.request.title":  "Mehr Zeit anfragen",
-		"agent.window.request.amount": "Wie viel?",
-		"agent.window.request.reason": "Grund (optional)",
-		"agent.window.request.send":   "Anfrage senden",
-		"agent.window.pending.title":  "Anfrage über %d Minuten ist unterwegs",
-		"agent.window.pending.body":   "Du bekommst gleich Bescheid. Gesendet um %s.",
-		"agent.window.apps.title":     "Heute genutzt",
-		"agent.window.apps.none":      "Heute noch nichts genutzt.",
-		"agent.window.locked.body":    "Wieder ab %s. Du kannst noch mehr Zeit anfragen, sonst endet die Sitzung in %d min.",
-		"agent.window.offline":        "zeitly ist gerade nicht erreichbar. Frag deine Eltern direkt.",
-		"agent.window.ok":             "OK",
+		"agent.window.left":               "heute noch übrig",
+		"agent.window.reset":              "wieder %s ab %s",
+		"agent.window.until":              "Nutzungszeit bis %s",
+		"agent.window.locked_window.body": "Wieder %s. Du kannst noch mehr Zeit anfragen, sonst endet die Sitzung in %d min.",
+		"agent.window.used":               "%d von %d Minuten genutzt",
+		"agent.window.request.title":      "Mehr Zeit anfragen",
+		"agent.window.request.amount":     "Wie viel?",
+		"agent.window.request.reason":     "Grund (optional)",
+		"agent.window.request.send":       "Anfrage senden",
+		"agent.window.pending.title":      "Anfrage über %d Minuten ist unterwegs",
+		"agent.window.pending.body":       "Du bekommst gleich Bescheid. Gesendet um %s.",
+		"agent.window.apps.title":         "Heute genutzt",
+		"agent.window.apps.none":          "Heute noch nichts genutzt.",
+		"agent.window.locked.body":        "Wieder ab %s. Du kannst noch mehr Zeit anfragen, sonst endet die Sitzung in %d min.",
+		"agent.window.offline":            "zeitly ist gerade nicht erreichbar. Frag deine Eltern direkt.",
+		"agent.window.ok":                 "OK",
 	})
 }

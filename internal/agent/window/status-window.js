@@ -88,6 +88,20 @@ function clock(unix) {
     return GLib.DateTime.new_from_unix_local(unix).format('%H:%M');
 }
 
+// when mirrors i18n.Lang.When: "ab 14:00" / "ab morgen 07:00" /
+// "ab Montag 07:00" for the next window start.
+function when(unix) {
+    const t = GLib.DateTime.new_from_unix_local(unix);
+    const n = GLib.DateTime.new_now_local();
+    const today = GLib.DateTime.new_local(n.get_year(), n.get_month(), n.get_day_of_month(), 0, 0, 0);
+    const days = Math.floor(t.difference(today) / GLib.TIME_SPAN_DAY);
+    if (days < 1)
+        return T('agent.when.today', clock(unix));
+    if (days < 2)
+        return T('agent.when.tomorrow', clock(unix));
+    return T('agent.when.weekday', T(`agent.weekday.${t.get_day_of_week() % 7}`), clock(unix));
+}
+
 // errorText mirrors statusdialog.RequestErrorText for the codes of the
 // agent and the server.
 function errorText(code) {
@@ -352,6 +366,14 @@ class StatusWindow {
         case 'locked_network':
             this.showNotice('network-offline-symbolic', T('agent.status.offline'));
             return;
+        case 'locked_window': {
+            const left = r.grace_until ? Math.max(Math.ceil((r.grace_until - now) / 60), 0) : 0;
+            this.showNotice('system-lock-screen-symbolic', T('agent.lock.window.title'),
+                r.window_next ? T('agent.window.locked_window.body', when(r.window_next), left)
+                    : T('agent.lock.window.none'));
+            canAsk = true;
+            break;
+        }
         case 'locked_budget': {
             const left = r.grace_until ? Math.max(Math.ceil((r.grace_until - now) / 60), 0) : 0;
             this.showNotice('system-lock-screen-symbolic', T('agent.lock.budget.title'),
@@ -366,7 +388,9 @@ class StatusWindow {
             }
             this.hero.visible = true;
             this.big.label = label(r.remaining_min ?? 0);
-            this.sub.label = r.next_budget_min
+            this.sub.label = r.window_end
+                ? `${T('agent.window.left')} · ${T('agent.window.until', clock(r.window_end))}`
+                : r.next_budget_min
                 ? `${T('agent.window.left')} · ${T('agent.window.reset', duration(r.next_budget_min), clock(r.reset_at))}`
                 : T('agent.window.left');
             this.bar.visible = this.usedLabel.visible = !!r.budget_min;
