@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -193,15 +194,22 @@ func TestLoginThroughProxy(t *testing.T) {
 		s.Guard = &Guard{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
 		s.SetupCode = "code1"
 	})
-	loggedInOn(t, c, "code1")
-	// Without the cookie jar: each request carries exactly the cookies given.
+	// Without a cookie jar: each request carries exactly the cookies given.
 	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	do := func(method, path, body string, cookies []*http.Cookie) *http.Response {
-		r, _ := http.NewRequest(method, c.srv.URL+path, strings.NewReader(body))
+	do := func(method, path string, body any, cookies []*http.Cookie) *http.Response {
+		var rd *strings.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rd = strings.NewReader(string(b))
+		} else {
+			rd = strings.NewReader("")
+		}
+		r, _ := http.NewRequest(method, c.srv.URL+path, rd)
 		r.Header.Set("X-Forwarded-For", "198.51.100.9")
 		r.Header.Set("X-Forwarded-Proto", "https")
-		if body != "" {
-			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		if body != nil {
+			r.Header.Set("Content-Type", "application/json")
 		}
 		for _, ck := range cookies {
 			r.AddCookie(ck)
@@ -213,23 +221,15 @@ func TestLoginThroughProxy(t *testing.T) {
 		resp.Body.Close()
 		return resp
 	}
-	resp := do(http.MethodGet, "/login", "", nil)
+	if resp := do(http.MethodPost, "/api/v1/auth/setup", map[string]string{"name": "mama", "password": "geheim123"}, nil); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("setup from outside without the code: %d", resp.StatusCode)
+	}
+	resp := do(http.MethodPost, "/api/v1/auth/setup", map[string]string{"name": "mama", "password": "geheim123", "code": "code1"}, nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup with code: %d", resp.StatusCode)
+	}
 	if resp.Header.Get("Strict-Transport-Security") == "" {
 		t.Error("no HSTS over https")
-	}
-	var csrf *http.Cookie
-	for _, ck := range resp.Cookies() {
-		if ck.Name == "__Host-"+csrfCookie && ck.Secure {
-			csrf = ck
-		}
-	}
-	if csrf == nil {
-		t.Fatalf("csrf cookie: %v", resp.Cookies())
-	}
-	form := url.Values{"csrf": {csrf.Value}, "name": {"mama"}, "password": {"geheim123"}}
-	resp = do(http.MethodPost, "/login", form.Encode(), []*http.Cookie{csrf})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("login: %d", resp.StatusCode)
 	}
 	var sess *http.Cookie
 	for _, ck := range resp.Cookies() {
@@ -238,48 +238,45 @@ func TestLoginThroughProxy(t *testing.T) {
 		}
 	}
 	if sess == nil || !sess.Secure || !sess.HttpOnly || sess.Path != "/" {
-		t.Fatalf("session cookie: %+v", sess)
+		t.Fatalf("session cookie: %+v", resp.Cookies())
 	}
-	if resp := do(http.MethodGet, "/devices", "", []*http.Cookie{sess}); resp.StatusCode != http.StatusOK {
+	if resp := do(http.MethodGet, "/api/v1/me", nil, []*http.Cookie{sess}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("with session: %d", resp.StatusCode)
 	}
 	// A cookie without the prefix is not accepted over https.
 	plain := &http.Cookie{Name: sessionCookie, Value: sess.Value}
-	if resp := do(http.MethodGet, "/devices", "", []*http.Cookie{plain}); resp.StatusCode != http.StatusSeeOther {
+	if resp := do(http.MethodGet, "/api/v1/me", nil, []*http.Cookie{plain}); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("plain cookie over https: %d", resp.StatusCode)
 	}
 }
 
-// loggedInOn runs the setup on c with the setup code.
-func loggedInOn(t *testing.T, c *client, code string) {
-	t.Helper()
-	resp, _ := c.post("/setup", url.Values{"csrf": {c.csrf("/setup?code=" + code)}, "code": {code}, "name": {"mama"}, "password": {"geheim123"}, "password2": {"geheim123"}})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("setup: %d", resp.StatusCode)
-	}
-}
-
 func TestLoginThrottled(t *testing.T) {
-	c := loggedIn(t)
+	c := apiClient(t, nil)
+	c.call("POST", "/api/v1/auth/logout", map[string]any{}, nil)
 	for i := 0; i < throttleFree; i++ {
-		resp, _ := c.post("/login", url.Values{"csrf": {c.csrf("/login")}, "name": {"mama"}, "password": {"falsch123"}})
-		if resp.StatusCode != http.StatusUnauthorized {
+		if resp := c.call("POST", "/api/v1/auth/login", credentials{Name: "mama", Password: "falsch123"}, nil); resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("attempt %d: %d", i, resp.StatusCode)
 		}
 	}
-	resp, body := c.post("/login", url.Values{"csrf": {c.csrf("/login")}, "name": {"mama"}, "password": {"geheim123"}})
-	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" || !strings.Contains(body, "wait") {
-		t.Fatalf("throttled: %d %q", resp.StatusCode, resp.Header.Get("Retry-After"))
+	var e apiError
+	resp := c.call("POST", "/api/v1/auth/login", credentials{Name: "mama", Password: "geheim123"}, &e)
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" || e.Error != "throttled" {
+		t.Fatalf("throttled: %d %q %+v", resp.StatusCode, resp.Header.Get("Retry-After"), e)
 	}
 }
 
 func TestSetupOnlyFromHome(t *testing.T) {
-	c := newClientWith(t, func(s *Server) {
-		s.Guard = &Guard{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
-		s.SetupCode = "abc123"
-	})
-	get := func(path, xff string) int {
-		r, _ := http.NewRequest(http.MethodGet, c.srv.URL+path, nil)
+	newC := func() *client {
+		return newClientWith(t, func(s *Server) {
+			s.Guard = &Guard{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
+			s.SetupCode = "abc123"
+		})
+	}
+	setup := func(c *client, code, xff string) int {
+		b, _ := json.Marshal(map[string]string{"name": "mama", "password": "geheim123", "code": code})
+		r, _ := http.NewRequest(http.MethodPost, c.srv.URL+"/api/v1/auth/setup", strings.NewReader(string(b)))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
 		r.Header.Set("X-Forwarded-For", xff)
 		resp, err := c.http.Do(r)
 		if err != nil {
@@ -288,16 +285,16 @@ func TestSetupOnlyFromHome(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	if code := get("/setup", "203.0.113.7"); code != http.StatusForbidden {
+	if code := setup(newC(), "", "203.0.113.7"); code != http.StatusForbidden {
 		t.Errorf("from the internet: %d", code)
 	}
-	if code := get("/setup?code=wrong", "203.0.113.7"); code != http.StatusForbidden {
+	if code := setup(newC(), "wrong", "203.0.113.7"); code != http.StatusForbidden {
 		t.Errorf("wrong code: %d", code)
 	}
-	if code := get("/setup?code=abc123", "203.0.113.7"); code != http.StatusOK {
+	if code := setup(newC(), "abc123", "203.0.113.7"); code != http.StatusCreated {
 		t.Errorf("with code: %d", code)
 	}
-	if code := get("/setup", "192.168.2.40"); code != http.StatusOK {
+	if code := setup(newC(), "", "192.168.2.40"); code != http.StatusCreated {
 		t.Errorf("from home: %d", code)
 	}
 }

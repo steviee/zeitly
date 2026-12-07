@@ -1,6 +1,6 @@
 # zeitly – Parent app as a PWA, Web Push instead of ntfy
 
-Date: 2026-12-07 · Status: in progress (phases 0–3a built) · Planned together with
+Date: 2026-12-07 · Status: in progress (phases 0–3a and 5 built) · Planned together with
 [time windows](2026-12-07-time-windows.md) · Replaces the ntfy part of
 [more-time-and-status-indicator](2026-12-01-more-time-and-status-indicator.md)
 
@@ -337,9 +337,9 @@ erlauben") and „Zeitplan von … kopieren". The old Go template UI gets no win
 | 0 | Hardening for the public UI: throttling, trusted proxy, secure cookies, HSTS, setup only from LAN/with code. Ships first, on its own, because the UI is already public. **Done:** PR 3, merged and deployed on 2026-12-07. | ½ day |
 | 1 | Time windows: model, protocol, budget, agent (windows spec 4–7). **Done:** PR 4 (and the template UI for windows in PR 5). | 1 day |
 | 2 | `/api/v1` with tests and OpenAPI, SSE events. **Built:** [`docs/api/openapi.yaml`](../api/openapi.yaml); the add-computer wizard lives under `/api/v1/wizard`. | 1½ days |
-| 3 | PWA: shell, sign-in (password, passkeys), Heute, Anfragen, person page incl. Zeitplan, Geräte, Einstellungen, i18n. Split in two: **3a built** in [`web/`](../../web), served at `/app/` beside the old UI: everything with password sign-in, installable (manifest, icons with the whole wordmark, offline shell). **3b next:** passkeys and invites for a second parent. | 3–4 days |
+| 3 | PWA: shell, sign-in (password, passkeys), Heute, Anfragen, person page incl. Zeitplan, Geräte, Einstellungen, i18n. Split in two: **3a built** in [`web/`](../../web), first served at `/app/` beside the old UI: everything with password sign-in, installable (manifest, icons with the whole wordmark, offline shell). **3b next:** passkeys and invites for a second parent. | 3–4 days |
 | 4 | Web Push, push settings, ntfy removed | 1–1½ days |
-| 5 | Old template UI removed and the app moved from `/app/` to `/` (Stephan, 2026-12-07: the app is reached directly at `/`; `/app/…` then redirects there, and the manifest's `id`, `start_url` and `scope` change with it, so installed copies keep working), README, screenshots, acceptance round on elios and two phones (iPhone home-screen app, Android Chrome) | 1 day |
+| 5 | Old template UI removed and the app moved from `/app/` to `/` (Stephan, 2026-12-07: the app is reached directly at `/`), README, screenshots, acceptance round on elios and two phones (iPhone home-screen app, Android Chrome). **Built**, ahead of 3b and 4: `/app/…` answers with a 301 to the same path at `/`; `/app/service-worker.js` serves a worker that unregisters itself and reloads its pages, so a copy installed at `/app/` lands on `/`. The manifest's `start_url` and `scope` are `/`; its `id` stays `/app/`, so browsers treat it as the same installed app. The acceptance round on phones is still open. | 1 day |
 
 About 8–10 working days in total. Each phase ends deployed on the VPS and checked on
 elios; each phase is its own PR.
