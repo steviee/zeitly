@@ -81,6 +81,7 @@ func run() {
 		Sessions:   logind,
 		Link:       &sysad.NetLink{},
 		Runner:     runner,
+		Idle:       sysad.GNOMEIdle{},
 		Client:     client,
 		Env:        hostEnv(),
 		State:      st,

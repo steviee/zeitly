@@ -104,7 +104,7 @@ talk about screen time, not for locking down an adversary.
   ([OpenAPI](docs/api/openapi.yaml), with live updates over server-sent events), the API
   for the agents (HTTPS with a pinned self-signed certificate) and a SQLite database.
 - **zeitly-agent** runs on every PC. It counts minutes per account and app from the
-  systemd scopes GNOME starts apps in (idle and locked screens don't count), enforces
+  systemd scopes GNOME starts apps in (locked screens and 3 minutes without input don't count), enforces
   the budget even without network, and refuses logins for locked accounts via PAM —
   while other accounts can still log in.
 - **Adding a PC** is done from the app over SSH: zeitly checks the machine, lists its
@@ -162,8 +162,10 @@ zeitly raises the bar; it doesn't make a PC tamper-proof.
   `wheel` and keeps it that way; without it the UI warns you.
 - **Booting from a USB stick bypasses zeitly.** A BIOS/UEFI password and a locked boot
   order help.
-- **"Running", not "in front".** zeitly measures time in an active, non-idle session.
-  Idle or locked screens don't count; a game left running in an active session does.
+- **"Running", not "in front".** zeitly measures time in an active, unlocked session.
+  After 3 minutes without keyboard or mouse the time stops, whatever the kid set in
+  GNOME. Apps that keep the screen awake keep it running: a video, and a game left open
+  that does so (most do).
 - **Server down:** agents keep counting with the last known state and sync later. If a
   kid uses two PCs at the same time during that window, the budget can be exceeded by
   that time.

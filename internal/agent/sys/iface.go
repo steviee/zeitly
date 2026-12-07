@@ -3,6 +3,8 @@
 package sys
 
 import (
+	"time"
+
 	"github.com/steviee/zeitly/internal/enforce"
 	"github.com/steviee/zeitly/internal/i18n"
 )
@@ -12,6 +14,14 @@ type Sessions interface {
 	List() ([]enforce.Session, error) // only sessions with Class=user
 	Lock(id string) error
 	Terminate(id string) error
+}
+
+// Idle asks the account's desktop how long nobody has touched it.
+type Idle interface {
+	// Idle returns the time since the last keyboard or mouse input and
+	// whether an app (a video, a game) currently asks the desktop not to
+	// go idle.
+	Idle(uid int) (since time.Duration, inhibited bool, err error)
 }
 
 // Link reports whether the machine has a network connection.

@@ -35,6 +35,10 @@ const (
 	SyncTimeout    = 20 * time.Second
 	RequestTimeout = 10 * time.Second
 	UpdateRetry    = 10 * time.Minute
+	// IdleAfter is how long without keyboard or mouse a session stops
+	// counting, unless an app (a video, a game) keeps the desktop awake.
+	// It is the agent's own and does not follow the account's settings.
+	IdleAfter = 3 * time.Minute
 )
 
 // Client is the connection to the server.
@@ -59,7 +63,8 @@ type Loop struct {
 	Sessions   sys.Sessions
 	Link       sys.Link
 	Runner     sys.UserRunner
-	Client     Client // nil: no server configured
+	Idle       sys.Idle // nil: only logind's IdleHint
+	Client     Client   // nil: no server configured
 	Env        reconcile.Env
 	State      *state.State
 	Dir        string // state directory; empty: do not save
@@ -91,6 +96,7 @@ type Loop struct {
 	lastPartErr   map[string]string
 	skewed        bool
 	listErr       string
+	idleErr       string // last error of Idle, logged once
 	uninstalled   bool
 	decisions     map[int]decision // last decision per account, for the status window
 }
@@ -347,16 +353,37 @@ func (l *Loop) listSessions(now time.Time) []enforce.Session {
 	return sessions
 }
 
+// away reports whether nobody has used the account's desktop for
+// IdleAfter. If the desktop can't be asked, the minute counts, as before.
+func (l *Loop) away(uid int) bool {
+	if l.Idle == nil {
+		return false
+	}
+	since, inhibited, err := l.Idle.Idle(uid)
+	if err != nil {
+		if msg := err.Error(); msg != l.idleErr {
+			l.idleErr = msg
+			log.Printf("idle time of %d: %v", uid, err)
+		}
+		return false
+	}
+	l.idleErr = ""
+	return since >= IdleAfter && !inhibited
+}
+
 // measure counts the minute for every managed account with an active,
-// non-idle session.
+// unlocked session that is in use.
 func (l *Loop) measure(now time.Time, sessions []enforce.Session) {
 	counted := map[int]bool{}
 	var homes map[int]string
 	for _, s := range sessions {
-		if !s.Active || s.Idle || counted[s.UID] {
+		if !s.Active || s.Idle || s.Locked || counted[s.UID] {
 			continue
 		}
 		if _, ok := l.managed(s.UID, now); !ok {
+			continue
+		}
+		if s.Graphical && l.away(s.UID) {
 			continue
 		}
 		counted[s.UID] = true
