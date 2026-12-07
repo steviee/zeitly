@@ -20,6 +20,10 @@ const TerminateAfter = 2 * time.Minute
 // running game) ends.
 const TerminateAfterRequest = 5 * time.Minute
 
+// RelockAfter is how long after a lock an unlocked session is taken as
+// unlocked by the user (and not as a lock screen that is still coming up).
+const RelockAfter = 3 * time.Second
+
 var (
 	budgetThresholds = []int{1, 5, 10} // ascending
 	netThresholds    = []int{1, 5, 15} // ascending
@@ -27,10 +31,12 @@ var (
 
 // Session is a logind session.
 type Session struct {
-	ID     string
-	UID    int
-	Active bool
-	Idle   bool
+	ID        string
+	UID       int
+	Active    bool
+	Idle      bool
+	Graphical bool // Wayland or X11, i.e. it has a lock screen
+	Locked    bool // logind LockedHint: the lock screen is up
 }
 
 // ActionKind is the kind of an action.
@@ -40,6 +46,7 @@ const (
 	Notify ActionKind = iota
 	Lock
 	Terminate
+	Relock // lock again: the session was unlocked during the grace period
 )
 
 func (k ActionKind) String() string {
@@ -50,6 +57,8 @@ func (k ActionKind) String() string {
 		return "lock"
 	case Terminate:
 		return "terminate"
+	case Relock:
+		return "relock"
 	}
 	return "unknown"
 }
@@ -205,6 +214,8 @@ func (e *Enforcer) locked(in Input, mem *Memory, sessions []Session) []Action {
 			newLock = true
 		case in.Now.Sub(time.Unix(at, 0)) >= terminateAfter(in):
 			acts = append(acts, Action{Kind: Terminate, UID: in.UID, SessionID: s.ID})
+		case unlocked(s, at, in.Now):
+			acts = append(acts, Action{Kind: Relock, UID: in.UID, SessionID: s.ID})
 		}
 	}
 	for id := range mem.LockedSessions {
@@ -223,6 +234,36 @@ func (e *Enforcer) locked(in Input, mem *Memory, sessions []Session) []Action {
 		acts = append(acts, Action{Kind: Notify, UID: in.UID, Title: title, Body: body, RequestButton: req, Lang: in.Lang})
 	}
 	return acts
+}
+
+// Relock returns a Relock action for every graphical session of the
+// account that was locked and has been unlocked since, while the account is
+// still locked. GNOME's lock screen unlocks even when the PAM account check
+// refuses, so without this the grace period before terminating would be
+// free screen time. The agent calls it more often than Step (every few
+// seconds); it changes no memory.
+func (e *Enforcer) Relock(in Input) []Action {
+	mem := e.m[in.UID]
+	if mem == nil || mem.LockedAt == 0 || !in.Verdict.Locked() {
+		return nil
+	}
+	var acts []Action
+	for _, s := range in.Sessions {
+		if s.UID != in.UID {
+			continue
+		}
+		at, ok := mem.LockedSessions[s.ID]
+		if ok && in.Now.Sub(time.Unix(at, 0)) < terminateAfter(in) && unlocked(s, at, in.Now) {
+			acts = append(acts, Action{Kind: Relock, UID: in.UID, SessionID: s.ID})
+		}
+	}
+	return acts
+}
+
+// unlocked reports whether a graphical session that was locked at "at"
+// shows no lock screen any more.
+func unlocked(s Session, at int64, now time.Time) bool {
+	return s.Graphical && !s.Locked && now.Sub(time.Unix(at, 0)) >= RelockAfter
 }
 
 func terminateAfter(in Input) time.Duration {

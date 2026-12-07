@@ -114,6 +114,7 @@ func run() {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+				l.Guard(time.Now())
 				l.QuickSync(time.Now())
 			}
 		}

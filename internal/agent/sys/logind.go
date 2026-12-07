@@ -50,9 +50,14 @@ func (l *Logind) List() ([]enforce.Session, error) {
 		}
 		active, _ := obj.GetProperty(logindSession + ".Active")
 		idle, _ := obj.GetProperty(logindSession + ".IdleHint")
+		typ, _ := obj.GetProperty(logindSession + ".Type")
+		locked, _ := obj.GetProperty(logindSession + ".LockedHint")
 		a, _ := active.Value().(bool)
 		i, _ := idle.Value().(bool)
-		out = append(out, enforce.Session{ID: s.ID, UID: int(s.UID), Active: a, Idle: i})
+		t, _ := typ.Value().(string)
+		lk, _ := locked.Value().(bool)
+		out = append(out, enforce.Session{ID: s.ID, UID: int(s.UID), Active: a, Idle: i,
+			Graphical: t == "wayland" || t == "x11", Locked: lk})
 	}
 	return out, nil
 }

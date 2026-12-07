@@ -207,8 +207,55 @@ func (l *Loop) sync(now time.Time, req protocol.SyncRequest, nEvents int, upTo i
 }
 
 // QuickEvery is the interval of the quick syncs while a request is open
-// (more-time spec 6.6).
+// (more-time spec 6.6) and of Guard.
 const QuickEvery = 5 * time.Second
+
+// Guard locks sessions again that were unlocked while their account is
+// locked (GNOME's lock screen unlocks even when the PAM account check
+// refuses). The caller calls it every QuickEvery; it only looks at the
+// sessions while some account is in its grace period after a lock.
+func (l *Loop) Guard(now time.Time) {
+	l.mu.Lock()
+	l.init()
+	if l.uninstalled || !l.started || !l.anyLocked() {
+		l.mu.Unlock()
+		return
+	}
+	sessions, err := l.Sessions.List()
+	if err != nil {
+		l.mu.Unlock()
+		return
+	}
+	var later []func()
+	acted := false
+	for _, uid := range l.uids() {
+		ev, ok := l.evaluate(now, uid)
+		if !ok {
+			continue
+		}
+		in := enforce.Input{Now: now, UID: uid, Verdict: ev.verdict, Sessions: sessions, RequestOpen: ev.rules.RequestOpen}
+		for _, a := range l.enf.Relock(in) {
+			later = append(later, l.act(now, a, ev.verdict)...)
+			acted = true
+		}
+	}
+	if acted {
+		l.save() // the events
+	}
+	l.mu.Unlock()
+	for _, f := range later {
+		l.async(f)
+	}
+}
+
+func (l *Loop) anyLocked() bool {
+	for _, m := range l.enf.Memory() {
+		if m.LockedAt != 0 {
+			return true
+		}
+	}
+	return false
+}
 
 // QuickSync syncs when a request is open for some account. It sends no
 // minutes and events but fetches rules and decisions. The caller calls it
@@ -419,6 +466,13 @@ func (l *Loop) act(now time.Time, a enforce.Action, v budget.Verdict) []func() {
 		}
 		l.State.AddEvent(protocol.EventLocked, now, map[string]string{
 			"uid": strconv.Itoa(a.UID), "session": a.SessionID, "reason": v.String(),
+		})
+	case enforce.Relock:
+		if err := l.Sessions.Lock(a.SessionID); err != nil {
+			l.State.AddEvent(protocol.EventAgentError, now, map[string]string{"detail": "relock: " + err.Error()})
+		}
+		l.State.AddEvent(protocol.EventLocked, now, map[string]string{
+			"uid": strconv.Itoa(a.UID), "session": a.SessionID, "reason": v.String(), "again": "1",
 		})
 	case enforce.Terminate:
 		if err := l.Sessions.Terminate(a.SessionID); err != nil {
