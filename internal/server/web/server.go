@@ -29,6 +29,11 @@ type Server struct {
 	// Wizard is the "Add computer" wizard; nil: disabled.
 	Wizard *Wizard
 	SSHKey string // the server's authorized_keys line
+	// OnChange is called after a logged-in parent or an ntfy action link
+	// may have changed something (any successful request but GET and HEAD
+	// in the UI, every successful request under Extra), so the agents can
+	// fetch it right away. nil: nothing.
+	OnChange func()
 	// pages holds the parsed templates per language and page name. Each
 	// language gets its own set so that the template functions (t, dur,
 	// eventText, …) are bound to it at parse time.
@@ -55,7 +60,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("GET /lang/{lang}", s.setLang)
 	for p, h := range s.Extra {
-		mux.Handle(p, h)
+		mux.Handle(p, s.changes(h, true))
 	}
 
 	prot := http.NewServeMux()
@@ -64,10 +69,37 @@ func (s *Server) Handler() http.Handler {
 	if s.Wizard != nil {
 		s.Wizard.routes(s, prot)
 	}
-	mux.Handle("/", s.RequireAdmin(prot))
+	mux.Handle("/", s.RequireAdmin(s.changes(prot, false)))
 	s.mux = mux
 	return securityHeaders(mux)
 }
+
+// changes calls OnChange after a successful request that may have changed
+// something: every method but GET and HEAD, or every method with always.
+func (s *Server) changes(next http.Handler, always bool) http.Handler {
+	if s.OnChange == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		if rec.status < 400 && (always || (r.Method != http.MethodGet && r.Method != http.MethodHead)) {
+			s.OnChange()
+		}
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

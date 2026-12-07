@@ -103,9 +103,10 @@ func run() error {
 	agentAPI.Notifier = &notify.FromSettings{Store: st, PublicURL: publicURL, HTTP: &http.Client{Timeout: 15 * time.Second}}
 
 	ui := &web.Server{
-		Store:  st,
-		SSHKey: sshLine,
-		Extra:  map[string]http.Handler{"/a/": notify.NewActionHandler(st)},
+		Store:    st,
+		SSHKey:   sshLine,
+		OnChange: hub.Kick,
+		Extra:    map[string]http.Handler{"/a/": notify.NewActionHandler(st)},
 	}
 	if agentURL != "" {
 		ui.Wizard = &web.Wizard{Signer: signer, HostKeys: provision.NewHostKeys(data), AgentURL: agentURL, CertSHA256: fp, BinDir: binDir}
@@ -116,7 +117,7 @@ func run() error {
 		}
 	}
 
-	httpSrv := &http.Server{Addr: httpAddr, Handler: hub.AfterChange(ui.Handler()), ReadHeaderTimeout: 10 * time.Second}
+	httpSrv := &http.Server{Addr: httpAddr, Handler: ui.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	apiSrv := &http.Server{
 		Addr: httpsAddr, Handler: agentAPI, ReadHeaderTimeout: 10 * time.Second,
 		TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},

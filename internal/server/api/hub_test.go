@@ -37,28 +37,6 @@ func TestHubWait(t *testing.T) {
 	h.Kick() // after Close: no panic
 }
 
-func TestAfterChangeKicks(t *testing.T) {
-	h := NewHub()
-	gen, _ := h.Wait(context.Background(), -1, 0)
-	ui := h.AfterChange(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	for _, c := range []struct {
-		method, path string
-		kick         bool
-	}{
-		{http.MethodGet, "/", false},
-		{http.MethodGet, "/person/1", false},
-		{http.MethodPost, "/person/1/grant", true},
-		{http.MethodGet, "/a/sometoken", true},
-	} {
-		ui.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(c.method, c.path, nil))
-		g, changed := h.Wait(context.Background(), gen, 0)
-		if changed != c.kick {
-			t.Errorf("%s %s: changed=%v", c.method, c.path, changed)
-		}
-		gen = g
-	}
-}
-
 func TestWaitEndpoint(t *testing.T) {
 	e := newEnv(t)
 	e.h.Hub = NewHub()

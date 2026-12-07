@@ -25,12 +25,21 @@ type client struct {
 
 func newClient(t *testing.T) *client {
 	t.Helper()
+	return newClientWith(t, nil)
+}
+
+// newClientWith is newClient with a hook to adjust the server.
+func newClientWith(t *testing.T, adjust func(*Server)) *client {
+	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "z.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
 	s := &Server{Store: st, Now: func() time.Time { return testNow }}
+	if adjust != nil {
+		adjust(s)
+	}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
