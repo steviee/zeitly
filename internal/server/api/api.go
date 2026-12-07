@@ -47,6 +47,10 @@ type Handler struct {
 	Notifier  Notifier // nil: no notification
 	SSHPubKey string   // the server's authorized_keys line
 	Hub       *Hub     // nil: no push to waiting agents
+	// Reported is called after an agent sync or a new request stored
+	// something the parents see (usage, status, events). It must not kick
+	// Hub: that would wake every agent on every sync. nil: nothing.
+	Reported func()
 
 	mux     *http.ServeMux
 	binMu   sync.Mutex
@@ -79,6 +83,12 @@ func NewHandler(s *store.Store, binDir string, now func() time.Time) *Handler {
 	h.mux.HandleFunc("GET /api/agent/binary/{version}", h.auth(h.binary))
 	h.mux.HandleFunc("GET /api/agent/wait", h.auth(h.wait))
 	return h
+}
+
+func (h *Handler) reported() {
+	if h.Reported != nil {
+		h.Reported()
+	}
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
@@ -136,6 +146,7 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request, d store.Device) {
 		internal(w, err)
 		return
 	}
+	h.reported()
 	resp, ids, err := h.response(d.ID, now)
 	if err != nil {
 		internal(w, err)
@@ -240,6 +251,7 @@ func (h *Handler) request(w http.ResponseWriter, r *http.Request, d store.Device
 		internal(w, err)
 		return
 	}
+	h.reported()
 	if h.Notifier != nil {
 		if err := h.Notifier.Request(q, p.Name, d.Hostname); err != nil {
 			// The request stays and shows up in the UI.

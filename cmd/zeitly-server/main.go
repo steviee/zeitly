@@ -106,12 +106,15 @@ func run() error {
 	agentAPI.SSHPubKey = sshLine
 	hub := api.NewHub()
 	agentAPI.Hub = hub
+	live := api.NewHub() // wakes the parent app's event streams
+	agentAPI.Reported = live.Kick
 	agentAPI.Notifier = &notify.FromSettings{Store: st, PublicURL: publicURL, HTTP: &http.Client{Timeout: 15 * time.Second}}
 
 	ui := &web.Server{
 		Store:    st,
 		SSHKey:   sshLine,
 		OnChange: hub.Kick,
+		Live:     live,
 		Extra:    map[string]http.Handler{"/a/": notify.NewActionHandler(st)},
 	}
 	proxies, err := web.ParseProxies(os.Getenv("ZEITLY_TRUSTED_PROXY"))
@@ -157,7 +160,8 @@ func run() error {
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	hub.Close() // release the agents' long polls
+	hub.Close()  // release the agents' long polls
+	live.Close() // end the parent app's event streams
 	_ = httpSrv.Shutdown(sctx)
 	_ = apiSrv.Shutdown(sctx)
 	return nil
