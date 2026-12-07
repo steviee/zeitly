@@ -388,3 +388,60 @@ func TestNoLanguageIsEnglish(t *testing.T) {
 		t.Errorf("got %+v", acts)
 	}
 }
+
+// GNOME's lock screen ignores a refused PAM account check and unlocks
+// anyway. During the grace period an unlocked graphical session is locked
+// again; text sessions (no lock screen) are left alone.
+func TestUnlockedSessionIsLockedAgain(t *testing.T) {
+	e := New(nil)
+	i := in(t0, budget.LockedBudget, 0)
+	gui := Session{ID: "2", UID: 1000, Active: true, Graphical: true, Locked: true}
+	tty := Session{ID: "7", UID: 1000, Active: true}
+	i.Sessions = []Session{gui, tty}
+	if acts := e.Step(i); count(acts, Lock) != 2 {
+		t.Fatalf("first lock: %+v", acts)
+	}
+	// Unlocked right away: GNOME may not have set LockedHint yet.
+	i.Now = t0.Add(RelockAfter - time.Second)
+	gui.Locked = false
+	i.Sessions = []Session{gui, tty}
+	if acts := e.Relock(i); len(acts) != 0 {
+		t.Errorf("too early: %+v", acts)
+	}
+	i.Now = t0.Add(10 * time.Second)
+	acts := e.Relock(i)
+	if len(acts) != 1 || acts[0].Kind != Relock || acts[0].SessionID != "2" || acts[0].UID != 1000 {
+		t.Fatalf("relock: %+v", acts)
+	}
+	// The minute tick does the same, without a second notification.
+	i.Now = t0.Add(time.Minute)
+	acts = e.Step(i)
+	if count(acts, Relock) != 1 || count(acts, Notify) != 0 || len(acts) != 1 {
+		t.Errorf("step relock: %+v", acts)
+	}
+	// Locked again: nothing to do.
+	gui.Locked = true
+	i.Sessions = []Session{gui, tty}
+	if acts := e.Relock(i); len(acts) != 0 {
+		t.Errorf("locked: %+v", acts)
+	}
+	// The grace period still counts from the first lock.
+	i.Now = t0.Add(TerminateAfter)
+	if acts := e.Step(i); count(acts, Terminate) != 2 {
+		t.Errorf("terminate: %+v", acts)
+	}
+}
+
+func TestRelockOnlyWhileLocked(t *testing.T) {
+	e := New(nil)
+	i := in(t0, budget.Allowed, 30)
+	i.Sessions = []Session{{ID: "2", UID: 1000, Active: true, Graphical: true}}
+	if acts := e.Relock(i); len(acts) != 0 {
+		t.Errorf("allowed: %+v", acts)
+	}
+	// Locked verdict but the lock was never carried out (no Step yet).
+	i.Verdict = budget.LockedBudget
+	if acts := e.Relock(i); len(acts) != 0 {
+		t.Errorf("before first lock: %+v", acts)
+	}
+}

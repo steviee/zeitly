@@ -661,3 +661,32 @@ func TestLoopPamDecisionLanguage(t *testing.T) {
 		t.Error("unmanaged account must be allowed")
 	}
 }
+
+// GNOME unlocks even when the PAM account check refuses: Guard locks such a
+// session again within seconds, not only at the next minute tick.
+func TestGuardRelocksUnlockedSession(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 60))
+	h.sessions.Sessions = []enforce.Session{{ID: "3", UID: 1000, Active: true, Graphical: true}}
+	h.l.Guard(t0) // before the first tick: nothing
+	if len(h.sessions.Locked) != 0 {
+		t.Fatalf("guard before tick: %v", h.sessions.Locked)
+	}
+	h.l.Tick(t0)
+	if strings.Join(h.sessions.Locked, ",") != "3" {
+		t.Fatalf("lock: %v", h.sessions.Locked)
+	}
+	// The fake does not set Locked, so the session counts as unlocked.
+	h.l.Guard(t0.Add(time.Second))
+	if len(h.sessions.Locked) != 1 {
+		t.Errorf("relocked too early: %v", h.sessions.Locked)
+	}
+	h.l.Guard(t0.Add(5 * time.Second))
+	if strings.Join(h.sessions.Locked, ",") != "3,3" {
+		t.Errorf("relock: %v", h.sessions.Locked)
+	}
+	h.sessions.Sessions[0].Locked = true
+	h.l.Guard(t0.Add(10 * time.Second))
+	if len(h.sessions.Locked) != 2 {
+		t.Errorf("relocked a locked session: %v", h.sessions.Locked)
+	}
+}
