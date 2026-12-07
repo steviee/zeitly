@@ -5,7 +5,7 @@
 <p>{{t "web.setup.intro"}}</p>
 {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 <form method="post" action="/setup">
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">{{if .Code}}<input type="hidden" name="code" value="{{.Code}}">{{end}}
   <label>{{t "web.name"}} <input name="name" value="{{.Name}}" autocomplete="username" required></label>
   <label>{{t "web.password"}} <input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
   <label>{{t "web.setup.password2"}} <input type="password" name="password2" autocomplete="new-password" minlength="8" required></label>

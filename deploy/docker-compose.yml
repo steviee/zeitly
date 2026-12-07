@@ -17,6 +17,9 @@ services:
     environment:
       ZEITLY_PUBLIC_URL: "${ZEITLY_PUBLIC_URL:-http://zeitly.lan:8080}"
       ZEITLY_AGENT_URL: "${ZEITLY_AGENT_URL:-https://zeitly.lan:8443}"
+      # Reverse proxy in front of the web UI (IP or CIDR, comma-separated),
+      # e.g. ZEITLY_TRUSTED_PROXY=192.168.1.5 in deploy/.env.
+      ZEITLY_TRUSTED_PROXY: "${ZEITLY_TRUSTED_PROXY:-}"
       TZ: "Europe/Berlin"
     volumes:
       - zeitly-data:/data

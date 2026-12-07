@@ -9,6 +9,9 @@
 //	ZEITLY_PUBLIC_URL   address of the web UI on the home network, for ntfy buttons
 //	ZEITLY_AGENT_URL    address of the agent API, written to the agent configuration
 //	ZEITLY_BIN          directory with zeitly-agent-<version> (default /opt/zeitly/bin)
+//	ZEITLY_TRUSTED_PROXY IPs/CIDRs of reverse proxies (comma-separated) whose
+//	                    X-Forwarded-For/-Proto are believed; needed when the
+//	                    web UI is published through a proxy
 //	TZ                  time zone of the day boundaries (default Europe/Berlin)
 //
 // The web UI follows each browser's language (cookie or Accept-Language).
@@ -18,11 +21,14 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -108,6 +114,18 @@ func run() error {
 		OnChange: hub.Kick,
 		Extra:    map[string]http.Handler{"/a/": notify.NewActionHandler(st)},
 	}
+	proxies, err := web.ParseProxies(os.Getenv("ZEITLY_TRUSTED_PROXY"))
+	if err != nil {
+		return fmt.Errorf("ZEITLY_TRUSTED_PROXY: %w", err)
+	}
+	ui.Guard = &web.Guard{TrustedProxies: proxies}
+	if u, err := url.Parse(publicURL); err == nil && u.Host != "" {
+		ui.Guard.PublicURL = u
+	}
+	if n, err := st.AdminCount(); err == nil && n == 0 {
+		ui.SetupCode = setupCode()
+		log.Printf("no parent login yet: set up from the home network, or open /setup?code=%s", ui.SetupCode)
+	}
 	if agentURL != "" {
 		ui.Wizard = &web.Wizard{Signer: signer, HostKeys: provision.NewHostKeys(data), AgentURL: agentURL, CertSHA256: fp, BinDir: binDir}
 	}
@@ -159,4 +177,14 @@ func compactLoop(ctx context.Context, st *store.Store) {
 		case <-t.C:
 		}
 	}
+}
+
+// setupCode returns a random code that allows the first setup from outside
+// the home network.
+func setupCode() string {
+	b := make([]byte, 12)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
 }

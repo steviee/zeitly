@@ -111,11 +111,18 @@ the web UI follows your browser or the switcher in the footer
    - `ZEITLY_PUBLIC_URL` — the web UI as seen from your home network, e.g.
      `http://zeitly.lan:8080` (the buttons in push messages link here),
    - `ZEITLY_AGENT_URL` — the agent API, e.g. `https://zeitly.lan:8443`.
+
+   If the web UI is published through a reverse proxy (HTTPS from outside), also set
+   `ZEITLY_TRUSTED_PROXY` to the proxy's IP. zeitly then uses the real client address
+   for login throttling, sets `Secure` `__Host-` cookies and HSTS over HTTPS, and allows
+   the first setup only from the home network. Publish only port 8080; the agent API
+   (8443) stays inside the home network.
 2. Start it:
    ```bash
    docker compose -f deploy/docker-compose.yml up -d --build
    ```
-3. Open `http://zeitly.lan:8080` and create the first parent login.
+3. Open `http://zeitly.lan:8080` from the home network and create the first parent
+   login. (From outside, the server log shows a one-time `/setup?code=…` link.)
 4. **Computers → Add computer:** zeitly shows its SSH public key. Add it to
    `~/.ssh/authorized_keys` of `root` (or a sudo user) on the PC, enter the host name,
    assign accounts to kids, done. New accounts on a PC show up later as "New account – not assigned yet".
@@ -128,8 +135,8 @@ agent reverts all its changes and deletes itself. Via SSH:
 `/usr/lib/zeitly/zeitly-agent uninstall`.
 
 Without Docker: `make all`, place the agent binary as `<bin>/zeitly-agent-<version>`, and
-start `bin/zeitly-server` with `ZEITLY_DATA`, `ZEITLY_BIN`, `ZEITLY_PUBLIC_URL` and
-`ZEITLY_AGENT_URL`.
+start `bin/zeitly-server` with `ZEITLY_DATA`, `ZEITLY_BIN`, `ZEITLY_PUBLIC_URL`,
+`ZEITLY_AGENT_URL` and, behind a proxy, `ZEITLY_TRUSTED_PROXY`.
 
 ## Limits
 
