@@ -1,5 +1,7 @@
 # Start: docker compose -f deploy/docker-compose.yml up -d --build
-# Adjust the two addresses to your own server first.
+# Set the two addresses for your own server first, either here or in deploy/.env:
+#   ZEITLY_PUBLIC_URL=http://192.168.1.10:8080
+#   ZEITLY_AGENT_URL=https://192.168.1.10:8443
 services:
   zeitly:
     build:
@@ -13,8 +15,8 @@ services:
       - "8080:8080" # web UI and ntfy actions (HTTP, home network only)
       - "8443:8443" # agent API (HTTPS, pinned certificate)
     environment:
-      ZEITLY_PUBLIC_URL: "http://zeitly.lan:8080"
-      ZEITLY_AGENT_URL: "https://zeitly.lan:8443"
+      ZEITLY_PUBLIC_URL: "${ZEITLY_PUBLIC_URL:-http://zeitly.lan:8080}"
+      ZEITLY_AGENT_URL: "${ZEITLY_AGENT_URL:-https://zeitly.lan:8443}"
       TZ: "Europe/Berlin"
     volumes:
       - zeitly-data:/data

@@ -2,3 +2,4 @@ bin/
 .claude/settings.local.json
 .claude/worktrees/
 .scratch/
+deploy/.env

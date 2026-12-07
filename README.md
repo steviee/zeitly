@@ -106,7 +106,8 @@ the web UI follows your browser or the switcher in the footer
 **Requirements:** a machine for the server with Docker (any OS), and PCs running
 **CachyOS or Arch Linux with GNOME** (Wayland, GDM, systemd, NetworkManager).
 
-1. Set the two addresses in [`deploy/docker-compose.yml`](deploy/docker-compose.yml):
+1. Set the two addresses in a file `deploy/.env` (or directly in
+   [`deploy/docker-compose.yml`](deploy/docker-compose.yml)):
    - `ZEITLY_PUBLIC_URL` — the web UI as seen from your home network, e.g.
      `http://zeitly.lan:8080` (the buttons in push messages link here),
    - `ZEITLY_AGENT_URL` — the agent API, e.g. `https://zeitly.lan:8443`.
