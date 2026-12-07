@@ -142,13 +142,7 @@ func (s *Server) personStatus(l i18n.Lang, p store.Person, now time.Time) (perso
 	budgetOnly.Windows = nil
 	rem, unlimited := budget.Remaining(now, budgetOnly, 0)
 	ps.Left, ps.Unlimited = rem, unlimited
-	if len(rules.Windows) > 0 {
-		var ext time.Time
-		if rules.WindowExtUntil > 0 {
-			ext = time.Unix(rules.WindowExtUntil, 0)
-		}
-		ps.Windows = windowState(l, now, rules.Windows, ext)
-	}
+	ps.Windows = limitNote(l, now, rules, rem, unlimited)
 	lock, err := s.Store.ActiveLock(p.ID, now)
 	if err != nil {
 		return ps, err

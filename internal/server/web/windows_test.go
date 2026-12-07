@@ -75,7 +75,15 @@ func TestWindowsUI(t *testing.T) {
 	}
 
 	// The overview shows the state line.
-	if _, body := c.get("/"); !strings.Contains(body, "Outside the time windows") && !strings.Contains(body, "In a time window until") {
-		t.Fatal("overview without window line")
+	// Tuesday 15:00, window 15:00–19:00, 90 minutes of budget left:
+	// the budget runs out first.
+	if _, body := c.get("/"); !strings.Contains(body, "the daily budget runs out at 16:30, before the time window ends at 19:00") {
+		t.Fatal("overview without the limit note")
+	}
+
+	// Remove all windows.
+	resp, _ = c.post("/persons/"+id+"/windows/clear", url.Values{"csrf": {c.csrf("/")}})
+	if ws, _ := c.st.Windows(p); resp.StatusCode != http.StatusSeeOther || len(ws) != 0 {
+		t.Fatalf("clear: %d %v", resp.StatusCode, ws)
 	}
 }
