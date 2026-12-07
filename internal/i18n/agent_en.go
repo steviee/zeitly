@@ -20,6 +20,9 @@ func init() {
 		// Warnings before the lock (10/5/1 minutes left).
 		"agent.warn.title": "%s of screen time left",
 		"agent.warn.body":  "After that, your session will be locked.",
+		// Time windows: the window ends before the budget. Args: clock time,
+		// spelled-out minutes.
+		"agent.warn.window.title": "Screen time ends at %s (%s left)",
 
 		// Network loss.
 		"agent.net.title":     "No network connection",
@@ -28,6 +31,23 @@ func init() {
 		// Lock notices.
 		"agent.lock.budget.title": "Screen time is up for today",
 		"agent.lock.budget.body":  "Back at %s.",
+		// Locked outside the time windows. %s is a When phrase
+		// ("at 14:00", "tomorrow at 07:00", "on Monday at 07:00").
+		"agent.lock.window.title": "Screen time is over for now",
+		"agent.lock.window.body":  "Back %s.",
+		"agent.lock.window.none":  "No screen time right now.",
+
+		// When phrases for the next window start (see Lang.When).
+		"agent.when.today":        "at %s",
+		"agent.when.tomorrow":     "tomorrow at %s",
+		"agent.when.weekday":      "on %s at %s",
+		"agent.weekday.0":         "Sunday",
+		"agent.weekday.1":         "Monday",
+		"agent.weekday.2":         "Tuesday",
+		"agent.weekday.3":         "Wednesday",
+		"agent.weekday.4":         "Thursday",
+		"agent.weekday.5":         "Friday",
+		"agent.weekday.6":         "Saturday",
 		"agent.lock.manual.title": "Locked",
 		"agent.lock.manual.body":  "Locked by your parents.",
 		"agent.lock.network.body": "Your session has been locked.",
@@ -53,6 +73,7 @@ func init() {
 		// Status dialog of the zeitly launcher.
 		"agent.status.not_managed":          "This account is not managed by zeitly.",
 		"agent.status.locked_manual":        "Locked by your parents.",
+		"agent.status.locked_window":        "Screen time is over for now. Back %s.",
 		"agent.status.offline":              "No network connection.",
 		"agent.status.unlimited":            "No time limit today.",
 		"agent.status.remaining.one":        "%d minute of screen time left today.",
@@ -81,6 +102,7 @@ func init() {
 		"agent.indicator.unreachable":     "zeitly can't be reached right now",
 		"agent.indicator.locked":          "locked",
 		"agent.indicator.locked_info":     "Locked by your parents",
+		"agent.indicator.window_info":     "Screen time is over, back %s",
 		"agent.indicator.offline":         "offline",
 		"agent.indicator.offline_info":    "No network connection",
 		"agent.indicator.unlimited":       "No time limit today",
@@ -90,10 +112,12 @@ func init() {
 		"agent.indicator.open":            "Open screen time",
 
 		// Login denials (shown by GDM, login and SSH).
-		"agent.pam.budget":  "No screen time left for today. Back at %s.",
-		"agent.pam.manual":  "Locked by your parents.",
-		"agent.pam.network": "No network connection. You can sign in again once the network is back.",
-		"agent.pam.generic": "Sign-in blocked by zeitly.",
+		"agent.pam.budget":      "No screen time left for today. Back at %s.",
+		"agent.pam.window":      "Screen time is over for now. Back %s.",
+		"agent.pam.window_none": "No screen time right now.",
+		"agent.pam.manual":      "Locked by your parents.",
+		"agent.pam.network":     "No network connection. You can sign in again once the network is back.",
+		"agent.pam.generic":     "Sign-in blocked by zeitly.",
 
 		// Status launcher zeitly.desktop.
 		"agent.desktop.name":    "zeitly",
@@ -105,19 +129,21 @@ func init() {
 // knows %s, %d and %%.
 func init() {
 	register(EN, map[string]string{
-		"agent.window.left":           "left today",
-		"agent.window.reset":          "back to %s at %s",
-		"agent.window.used":           "%d of %d minutes used",
-		"agent.window.request.title":  "Ask for more time",
-		"agent.window.request.amount": "How much?",
-		"agent.window.request.reason": "Reason (optional)",
-		"agent.window.request.send":   "Send request",
-		"agent.window.pending.title":  "Request for %d minutes on its way",
-		"agent.window.pending.body":   "You'll hear back shortly. Sent at %s.",
-		"agent.window.apps.title":     "Used today",
-		"agent.window.apps.none":      "Nothing used yet today.",
-		"agent.window.locked.body":    "Back at %s. You can still ask for more time, otherwise the session ends in %d min.",
-		"agent.window.offline":        "zeitly can't be reached right now. Ask your parents directly.",
-		"agent.window.ok":             "OK",
+		"agent.window.left":               "left today",
+		"agent.window.reset":              "back to %s at %s",
+		"agent.window.until":              "screen time until %s",
+		"agent.window.locked_window.body": "Back %s. You can still ask for more time, otherwise the session ends in %d min.",
+		"agent.window.used":               "%d of %d minutes used",
+		"agent.window.request.title":      "Ask for more time",
+		"agent.window.request.amount":     "How much?",
+		"agent.window.request.reason":     "Reason (optional)",
+		"agent.window.request.send":       "Send request",
+		"agent.window.pending.title":      "Request for %d minutes on its way",
+		"agent.window.pending.body":       "You'll hear back shortly. Sent at %s.",
+		"agent.window.apps.title":         "Used today",
+		"agent.window.apps.none":          "Nothing used yet today.",
+		"agent.window.locked.body":        "Back at %s. You can still ask for more time, otherwise the session ends in %d min.",
+		"agent.window.offline":            "zeitly can't be reached right now. Ask your parents directly.",
+		"agent.window.ok":                 "OK",
 	})
 }

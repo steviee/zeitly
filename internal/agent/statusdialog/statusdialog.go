@@ -5,6 +5,7 @@ package statusdialog
 
 import (
 	"strings"
+	"time"
 
 	"github.com/steviee/zeitly/internal/agent/sock"
 	"github.com/steviee/zeitly/internal/i18n"
@@ -40,6 +41,12 @@ func StatusText(l i18n.Lang, r sock.Response) (text string, canRequest bool) {
 		return l.T("agent.status.locked_manual"), false
 	case r.Verdict == "locked_network":
 		return l.T("agent.status.offline"), false
+	case r.Verdict == "locked_window":
+		text := l.T("agent.lock.window.none")
+		if r.WindowNext > 0 {
+			text = l.T("agent.status.locked_window", l.When(time.Now(), time.Unix(r.WindowNext, 0)))
+		}
+		return text, !r.RequestOpen && !r.RequestBlocked && !r.Offline
 	case r.Unlimited:
 		return l.T("agent.status.unlimited"), false
 	case r.RequestOpen:

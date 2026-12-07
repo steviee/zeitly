@@ -134,6 +134,7 @@ func TestStatusTexts(t *testing.T) {
 		{sock.Response{Managed: false}, "This account is not managed by zeitly.", "Dieses Konto wird von zeitly nicht verwaltet."},
 		{sock.Response{Managed: true, Verdict: "locked_manual"}, "Locked by your parents.", "Von deinen Eltern gesperrt."},
 		{sock.Response{Managed: true, Verdict: "locked_network"}, "No network connection.", "Keine Netzwerkverbindung."},
+		{sock.Response{Managed: true, Verdict: "locked_window"}, "No screen time right now.", "Gerade keine Nutzungszeit."},
 		{sock.Response{Managed: true, RemainingMin: 1}, "1 minute of screen time left today.", "Heute noch 1 Minute Bildschirmzeit."},
 		{sock.Response{Managed: true, RemainingMin: 5, RequestOpen: true},
 			"5 minutes of screen time left today. Your request is on its way.",

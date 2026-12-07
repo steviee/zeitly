@@ -135,7 +135,7 @@ func (s *Server) personStatus(p store.Person, now time.Time) (personStatus, erro
 		return ps, err
 	}
 	ps.Used, ps.Granted = rules.UsedMin, rules.GrantedMin
-	rem, unlimited := budget.Remaining(rules, 0)
+	rem, unlimited := budget.Remaining(now, rules, 0)
 	ps.Left, ps.Unlimited = rem, unlimited
 	lock, err := s.Store.ActiveLock(p.ID, now)
 	if err != nil {
@@ -254,8 +254,17 @@ func (s *Server) grant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	if err := s.Store.AddGrant(id, budget.DayStart(now, p.ResetHHMM), m, store.GrantManual, by(r)); err != nil {
+	until, err := api.GrantWindow(s.Store, id, now, m)
+	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if err := s.Store.AddGrant(id, budget.DayStart(now, p.ResetHHMM), m, store.GrantManual, by(r), until); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if until != nil {
+		s.back(w, r, l.T("web.flash.granted_window", m, p.Name, until.Format("15:04")))
 		return
 	}
 	s.back(w, r, l.T("web.flash.granted", m, p.Name))
@@ -719,7 +728,14 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	if _, err := s.Store.DecideRequest(id, approve, minutes, by(r), budget.DayStart(now, p.ResetHHMM), now); errors.Is(err, store.ErrNotFound) {
+	var until *time.Time
+	if approve {
+		if until, err = api.GrantWindow(s.Store, p.ID, now, minutes); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if _, err := s.Store.DecideRequest(id, approve, minutes, by(r), budget.DayStart(now, p.ResetHHMM), now, until); errors.Is(err, store.ErrNotFound) {
 		s.back(w, r, l.T("web.flash.already_decided"))
 		return
 	} else if err != nil {
@@ -729,6 +745,9 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 	msg := l.T("web.flash.denied", p.Name)
 	if approve {
 		msg = l.T("web.flash.approved", minutes, p.Name)
+		if until != nil {
+			msg = l.T("web.flash.approved_window", minutes, p.Name, until.Format("15:04"))
+		}
 	}
 	s.back(w, r, msg)
 }

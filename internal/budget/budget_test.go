@@ -50,15 +50,15 @@ func TestDayStart(t *testing.T) {
 
 func TestRemaining(t *testing.T) {
 	r := protocol.AccountRules{Managed: true, DailyBudgetMin: intp(180), GrantedMin: 30, UsedMin: 200}
-	if m, u := Remaining(r, 5); m != 5 || u {
+	if m, u := Remaining(at("2026-12-01 12:00"), r, 5); m != 5 || u {
 		t.Errorf("got %d,%v want 5,false", m, u)
 	}
 	r.UsedMin = 300
-	if m, u := Remaining(r, 0); m != 0 || u {
+	if m, u := Remaining(at("2026-12-01 12:00"), r, 0); m != 0 || u {
 		t.Errorf("never negative: got %d,%v", m, u)
 	}
 	r.DailyBudgetMin = nil
-	if _, u := Remaining(r, 0); !u {
+	if _, u := Remaining(at("2026-12-01 12:00"), r, 0); !u {
 		t.Errorf("nil budget must be unlimited")
 	}
 }

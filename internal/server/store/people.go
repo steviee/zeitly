@@ -135,9 +135,10 @@ const (
 )
 
 // AddGrant credits a person with minutes for the day starting at dayStart.
-func (s *Store) AddGrant(personID int64, dayStart time.Time, minutes int, reason, by string) error {
-	_, err := s.db.Exec(`INSERT INTO "grant"(person_id, day_start, minutes, reason, by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		personID, dayStart.Unix(), minutes, reason, by, time.Now().Unix())
+// windowUntil, if set, also opens the time windows until then.
+func (s *Store) AddGrant(personID int64, dayStart time.Time, minutes int, reason, by string, windowUntil *time.Time) error {
+	_, err := s.db.Exec(`INSERT INTO "grant"(person_id, day_start, minutes, reason, by, created_at, window_until) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		personID, dayStart.Unix(), minutes, reason, by, time.Now().Unix(), nullTime(windowUntil))
 	return err
 }
 

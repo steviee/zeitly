@@ -66,7 +66,16 @@ func PersonRules(s *store.Store, personID int64, now time.Time) (protocol.Accoun
 	if err != nil {
 		return protocol.AccountRules{}, err
 	}
+	windows, err := s.Windows(p.ID)
+	if err != nil {
+		return protocol.AccountRules{}, err
+	}
+	ext, err := s.WindowUntil(p.ID, now)
+	if err != nil {
+		return protocol.AccountRules{}, err
+	}
 	r := protocol.AccountRules{
+		Windows:            windows,
 		RequestBlocked:     block != "",
 		RequestBlockReason: block,
 		Managed:            true,
@@ -78,6 +87,9 @@ func PersonRules(s *store.Store, personID int64, now time.Time) (protocol.Accoun
 		NetGraceSec:        p.NetGraceSec,
 		NetCountdownSec:    p.NetCountdownSec,
 		RequestOpen:        open != nil,
+	}
+	if !ext.IsZero() {
+		r.WindowExtUntil = ext.Unix()
 	}
 	if open != nil {
 		r.RequestMinutes, r.RequestSentAt = open.Minutes, open.CreatedAt.Unix()
@@ -176,4 +188,26 @@ func RequestBlock(s *store.Store, p store.Person, now time.Time) (string, error)
 		}
 	}
 	return "", nil
+}
+
+// GrantWindow says until when a grant of minutes at now also opens the
+// person's time windows (nil: it does not), see budget.GrantOpensWindow.
+func GrantWindow(s *store.Store, personID int64, now time.Time, minutes int) (*time.Time, error) {
+	ws, err := s.Windows(personID)
+	if err != nil || len(ws) == 0 {
+		return nil, err
+	}
+	ext, err := s.WindowUntil(personID, now)
+	if err != nil {
+		return nil, err
+	}
+	var extUnix int64
+	if !ext.IsZero() {
+		extUnix = ext.Unix()
+	}
+	until, ok := budget.GrantOpensWindow(now, ws, extUnix, minutes)
+	if !ok {
+		return nil, nil
+	}
+	return &until, nil
 }

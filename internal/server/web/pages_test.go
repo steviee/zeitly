@@ -211,3 +211,23 @@ func TestRequestSettings(t *testing.T) {
 		t.Fatal("not allowed again")
 	}
 }
+
+// A grant near the end of a time window also opens the window.
+func TestGrantOpensWindow(t *testing.T) {
+	c := loggedIn(t)
+	p, _ := seed(t, c)
+	end := testNow.Add(10 * time.Minute)
+	from := 0
+	to := end.Hour()*60 + end.Minute()
+	if err := c.st.SetWindows(p, int(testNow.Weekday()), []protocol.Window{{From: from, To: to}}); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ := c.post("/persons/"+strconv.FormatInt(p, 10)+"/grant", url.Values{"csrf": {c.csrf("/")}, "minutes": {"30"}, "back": {"/"}})
+	until, err := c.st.WindowUntil(p, testNow)
+	if err != nil || !until.Equal(testNow.Add(30*time.Minute)) {
+		t.Fatalf("window until %v, %v", until, err)
+	}
+	if loc, _ := url.QueryUnescape(resp.Header.Get("Location")); !strings.Contains(loc, "time window extended until "+until.Format("15:04")) {
+		t.Fatalf("flash does not mention the window: %s", loc)
+	}
+}

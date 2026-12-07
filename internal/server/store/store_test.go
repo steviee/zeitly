@@ -108,8 +108,8 @@ func TestDayBoundary(t *testing.T) {
 func TestGrantsAndLocks(t *testing.T) {
 	s := open(t)
 	p, _, _ := setup(t, s)
-	check(t, s.AddGrant(p, day, 15, "", "mama"))
-	check(t, s.AddGrant(p, day.AddDate(0, 0, -1), 30, "", "mama"))
+	check(t, s.AddGrant(p, day, 15, "", "mama", nil))
+	check(t, s.AddGrant(p, day.AddDate(0, 0, -1), 30, "", "mama", nil))
 	if _, g, _ := s.PersonDay(p, day); g != 15 {
 		t.Fatalf("granted=%d", g)
 	}
@@ -184,7 +184,7 @@ func TestRequestLifecycle(t *testing.T) {
 	if id, err := s.ActionToken("tok", now); err != nil || id != r.ID {
 		t.Fatalf("token: %d %v", id, err)
 	}
-	d := must[Request](t)(s.DecideRequest(r.ID, true, 15, "mama", day, now))
+	d := must[Request](t)(s.DecideRequest(r.ID, true, 15, "mama", day, now, nil))
 	if d.Status != RequestApproved || d.GrantedMin != 15 {
 		t.Fatalf("decided: %+v", d)
 	}
@@ -194,7 +194,7 @@ func TestRequestLifecycle(t *testing.T) {
 	if _, err := s.ActionToken("tok", now); err != ErrNotFound {
 		t.Fatalf("token after decision: %v", err)
 	}
-	if _, err := s.DecideRequest(r.ID, false, 0, "papa", day, now); err != ErrNotFound {
+	if _, err := s.DecideRequest(r.ID, false, 0, "papa", day, now, nil); err != ErrNotFound {
 		t.Fatalf("second decision: %v", err)
 	}
 	und := must[[]Request](t)(s.UndeliveredDecisions(a))

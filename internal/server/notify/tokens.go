@@ -13,6 +13,7 @@ import (
 
 	"github.com/steviee/zeitly/internal/budget"
 	"github.com/steviee/zeitly/internal/i18n"
+	"github.com/steviee/zeitly/internal/server/api"
 	"github.com/steviee/zeitly/internal/server/store"
 )
 
@@ -92,7 +93,15 @@ func (h *ActionHandler) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := h.Now()
-	_, err := h.Store.DecideRequest(q.ID, d != "no", minutes, "ntfy", budget.DayStart(now, p.ResetHHMM), now)
+	var until *time.Time
+	if d != "no" {
+		var err error
+		if until, err = api.GrantWindow(h.Store, p.ID, now, minutes); err != nil {
+			http.Error(w, l.T("ntfy.internal"), http.StatusInternalServerError)
+			return
+		}
+	}
+	_, err := h.Store.DecideRequest(q.ID, d != "no", minutes, "ntfy", budget.DayStart(now, p.ResetHHMM), now, until)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, l.T("ntfy.gone"), http.StatusGone)
 		return
@@ -104,6 +113,9 @@ func (h *ActionHandler) decide(w http.ResponseWriter, r *http.Request) {
 	text := l.T("ntfy.denied", p.Name)
 	if d != "no" {
 		text = l.T("ntfy.approved", minutes, p.Name)
+		if until != nil {
+			text = l.T("ntfy.approved_window", minutes, p.Name, until.Format("15:04"))
+		}
 	}
 	if r.Header.Get("Content-Type") == "application/x-www-form-urlencoded" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

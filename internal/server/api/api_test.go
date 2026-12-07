@@ -106,7 +106,7 @@ func TestSyncBuildsRules(t *testing.T) {
 	p.BudgetMin = &b
 	e.s.UpdatePerson(p)
 	day := time.Date(2026, 12, 1, 4, 0, 0, 0, time.Local)
-	e.s.AddGrant(e.person, day, 15, "", "mama")
+	e.s.AddGrant(e.person, day, 15, "", "mama", nil)
 	var mins []protocol.MinuteReport
 	for i := 0; i < 40; i++ {
 		mins = append(mins, protocol.MinuteReport{UID: 1000, Minute: day.Add(time.Duration(60+i) * time.Minute).Unix()})
@@ -208,7 +208,7 @@ func TestRequestFlow(t *testing.T) {
 		t.Fatal("RequestOpen missing")
 	}
 	open, _ := e.s.OpenRequest(e.person, now)
-	e.s.DecideRequest(open.ID, true, 30, "mama", time.Date(2026, 12, 1, 4, 0, 0, 0, time.Local), now)
+	e.s.DecideRequest(open.ID, true, 30, "mama", time.Date(2026, 12, 1, 4, 0, 0, 0, time.Local), now, nil)
 	resp := e.sync(t, protocol.SyncRequest{})
 	if len(resp.RequestUpdates) != 1 || resp.RequestUpdates[0] != (protocol.RequestUpdate{UID: 1000, Status: protocol.RequestApproved, Minutes: 30}) {
 		t.Fatalf("updates=%+v", resp.RequestUpdates)
@@ -298,7 +298,7 @@ func TestRequestLimits(t *testing.T) {
 		t.Fatalf("first: %d", rec.Code)
 	}
 	open, _ := e.s.OpenRequest(e.person, now)
-	e.s.DecideRequest(open.ID, false, 0, "mama", day, now.Add(-5*time.Minute))
+	e.s.DecideRequest(open.ID, false, 0, "mama", day, now.Add(-5*time.Minute), nil)
 	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "pause:11\n" {
 		t.Fatalf("pause: %d %q", rec.Code, rec.Body)
 	}
@@ -310,7 +310,7 @@ func TestRequestLimits(t *testing.T) {
 		t.Fatalf("after the pause: %d %s", rec.Code, rec.Body)
 	}
 	open, _ = e.s.OpenRequest(e.person, now.Add(11*time.Minute))
-	e.s.DecideRequest(open.ID, true, 15, "mama", day, now.Add(11*time.Minute))
+	e.s.DecideRequest(open.ID, true, 15, "mama", day, now.Add(11*time.Minute), nil)
 	if rec := ask(); rec.Code != http.StatusConflict || rec.Body.String() != "limit:2\n" {
 		t.Fatalf("limit: %d %q", rec.Code, rec.Body)
 	}
