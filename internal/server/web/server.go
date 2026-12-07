@@ -29,6 +29,13 @@ type Server struct {
 	// Wizard is the "Add computer" wizard; nil: disabled.
 	Wizard *Wizard
 	SSHKey string // the server's authorized_keys line
+	// Guard knows the reverse proxy and throttles logins; nil: a default
+	// without trusted proxies.
+	Guard *Guard
+	// SetupCode allows the first setup from outside the home network
+	// (printed in the server log while no parent exists). Empty: only
+	// from the home network.
+	SetupCode string
 	// OnChange is called after a logged-in parent or an ntfy action link
 	// may have changed something (any successful request but GET and HEAD
 	// in the UI, every successful request under Extra), so the agents can
@@ -51,6 +58,9 @@ func (s *Server) now() time.Time {
 // Handler builds all routes.
 func (s *Server) Handler() http.Handler {
 	s.parse()
+	if s.Guard == nil {
+		s.Guard = &Guard{}
+	}
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
@@ -71,7 +81,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.Handle("/", s.RequireAdmin(s.changes(prot, false)))
 	s.mux = mux
-	return securityHeaders(mux)
+	return s.securityHeaders(mux)
 }
 
 // changes calls OnChange after a successful request that may have changed
@@ -101,9 +111,12 @@ func (r *statusRecorder) WriteHeader(code int) {
 
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
-func securityHeaders(next http.Handler) http.Handler {
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		if s.Guard.IsHTTPS(r) {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
