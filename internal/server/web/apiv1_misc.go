@@ -68,30 +68,38 @@ func (s *Server) apiRequests(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// decideJSON is the body of a decision.
+type decideJSON struct {
+	Approve bool `json:"approve"`
+	Minutes int  `json:"minutes"` // with approve: 1–600
+}
+
 func (s *Server) apiDecide(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {
 		apiFail(w, r, http.StatusNotFound, "not_found")
 		return
 	}
-	var in struct {
-		Approve bool `json:"approve"`
-		Minutes int  `json:"minutes"` // with approve: 1–600
-	}
+	var in decideJSON
 	if !readJSON(w, r, &in) {
 		return
 	}
+	q, err := s.Store.GetRequest(id)
+	if err != nil {
+		s.apiNotFoundOr(w, r, err)
+		return
+	}
+	s.answerDecision(w, r, q, in, by(r))
+}
+
+// answerDecision decides request q and answers with the outcome.
+func (s *Server) answerDecision(w http.ResponseWriter, r *http.Request, q store.Request, in decideJSON, who string) {
 	if in.Approve && (in.Minutes < 1 || in.Minutes > 600) {
 		apiFail(w, r, http.StatusUnprocessableEntity, "out_of_range", "minutes", 1, 600)
 		return
 	}
 	if !in.Approve {
 		in.Minutes = 0
-	}
-	q, err := s.Store.GetRequest(id)
-	if err != nil {
-		s.apiNotFoundOr(w, r, err)
-		return
 	}
 	p, err := s.Store.GetPerson(q.PersonID)
 	if err != nil {
@@ -106,9 +114,9 @@ func (s *Server) apiDecide(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_, err = s.Store.DecideRequest(id, in.Approve, in.Minutes, by(r), budget.DayStart(now, p.ResetHHMM), now, until)
+	_, err = s.Store.DecideRequest(q.ID, in.Approve, in.Minutes, who, budget.DayStart(now, p.ResetHHMM), now, until)
 	if errors.Is(err, store.ErrNotFound) {
-		apiFail(w, r, http.StatusConflict, "already_decided")
+		s.alreadyDecided(w, r, q.ID)
 		return
 	} else if err != nil {
 		s.apiInternal(w, r, err)
@@ -124,6 +132,42 @@ func (s *Server) apiDecide(w http.ResponseWriter, r *http.Request) {
 		Status string `json:"status"`
 		grantJSON
 	}{"approved", grantJSON{Minutes: in.Minutes, WindowUntil: until}})
+}
+
+// alreadyDecided answers 409 and says who decided (review: parents must
+// see that the other parent was quicker).
+func (s *Server) alreadyDecided(w http.ResponseWriter, r *http.Request, id int64) {
+	l := requestLang(r)
+	q, err := s.Store.GetRequest(id)
+	if err != nil || q.Status == store.RequestOpen {
+		apiFail(w, r, http.StatusConflict, "already_decided")
+		return
+	}
+	var msg string
+	switch q.Status {
+	case store.RequestApproved:
+		msg = l.T("web.api.err.decided_approved", q.DecidedBy, q.GrantedMin)
+	case store.RequestDenied:
+		msg = l.T("web.api.err.decided_denied", q.DecidedBy)
+	default:
+		msg = l.T("web.api.err.already_decided")
+	}
+	writeJSON(w, http.StatusConflict, struct {
+		apiError
+		Request requestJSON `json:"request"`
+	}{apiError{Error: "already_decided", Message: msg}, s.oneRequestJSON(q)})
+}
+
+func (s *Server) oneRequestJSON(q store.Request) requestJSON {
+	v := requestJSON{ID: q.ID, PersonID: q.PersonID, DeviceID: q.DeviceID, Minutes: q.Minutes, Reason: q.Reason, Status: q.Status,
+		GrantedMin: q.GrantedMin, DecidedBy: q.DecidedBy, CreatedAt: q.CreatedAt, DecidedAt: q.DecidedAt}
+	if p, err := s.Store.GetPerson(q.PersonID); err == nil {
+		v.Person = p.Name
+	}
+	if d, err := s.Store.GetDevice(q.DeviceID); err == nil {
+		v.Device = d.Hostname
+	}
+	return v
 }
 
 // --- Devices ----------------------------------------------------------------------

@@ -176,8 +176,9 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
       grants ([spec](docs/specs/2026-12-07-time-windows.md)).
 - [ ] **Parent app as a PWA** with Web Push instead of ntfy, installable on phones
       ([spec](docs/specs/2026-12-07-pwa-and-web-push.md)). Done so far: the JSON API
-      `/api/v1` ([OpenAPI](docs/api/openapi.yaml)) with live updates, and signed-in
-      browsers that can be listed and signed out. Next: the app itself, then Web Push.
+      `/api/v1` ([OpenAPI](docs/api/openapi.yaml)) with live updates, answering a request
+      straight from a notification, a day's chronicle per kid, and signed-in browsers
+      that can be listed and signed out. Next: the app itself, then Web Push.
 - [ ] **zeitly on your phone, from anywhere — via Tailscale.** Answer requests and lock
       PCs while you're out, without opening a single port:
       - the server joins your tailnet itself (`tsnet`) and gets a real HTTPS certificate

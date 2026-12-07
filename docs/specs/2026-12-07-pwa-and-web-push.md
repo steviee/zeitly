@@ -98,9 +98,9 @@ Build and delivery:
 ## 4. Sign-in
 
 - **Passkeys first** (WebAuthn, Go library `go-webauthn/webauthn`): after the next
-  password login, the app offers „Passkey anlegen" (Face ID, fingerprint, Windows
-  Hello). Then sign-in is one tap. Supported in Safari since iOS 16 and in all current
-  browsers; needs HTTPS with a real certificate, which the proxy provides.
+  password login, the setup card (8.1) offers „Passkey anlegen" (Face ID,
+  fingerprint, Windows Hello). Then sign-in is one tap. Supported in Safari since iOS 16
+  and in all current browsers; needs HTTPS with a real certificate, which the proxy provides.
 - **Password stays** as fallback and for the first setup (argon2id as today), with the
   throttling from 2.1. Several passkeys per parent; list and delete them in settings.
 - RP ID is the public host name (`zeitly.deltacity.org`), taken from `ZEITLY_PUBLIC_URL`.
@@ -127,6 +127,9 @@ GET. Documented as OpenAPI 3.1 in `docs/api/openapi.yaml`, tested in Go.
 | `POST /api/v1/persons/{id}/schedule/copy` `{from}` | copy a schedule from another person |
 | `GET /api/v1/persons/{id}/usage?days=7\|30` | history and apps |
 | `GET /api/v1/requests`, `POST /api/v1/requests/{id}/decide` `{approve, minutes}` | requests |
+| `GET/POST /api/v1/action/{token}` | a request from a notification, decided without a session (8.3) |
+| `GET /api/v1/persons/{id}/timeline?day=` | the day's chronicle (8.3) |
+| `DELETE /api/v1/persons/{id}/grants/{gid}` | undo a grant within two minutes (8) |
 | `GET/PATCH/DELETE /api/v1/devices/{id}`, wizard endpoints | PCs (wizard as today, server-side SSH) |
 | `GET/PATCH /api/v1/settings`, app rules, parents, invites | settings |
 | `GET/DELETE /api/v1/sessions/{id}`, `/api/v1/passkeys/…` | sign-in management |
@@ -210,31 +213,57 @@ WCAG 2.2 AA, web.dev PWA checklist. In practice:
 
 - **Flat: two levels at most.** A bottom tab bar with four tabs, and person and device
   details as one scrolling page each:
-  1. **Heute**: one card per child: remaining time as a big number, a progress bar, the
-     window state („bis 20:00"), and the actions „+15", „+30", „Sperren" directly on the
-     card. Open requests on top, highlighted.
+  1. **Heute**: one card per child (see 8.3): one big number for the time left today,
+     a line saying when and why the day ends, a day bar, and the actions „+15", „+30",
+     „Sperren" directly on the card. Open requests on top, highlighted. A setup card
+     (8.1) sits above the children until it is done or dismissed.
   2. **Anfragen**: open requests with „+15/+30/+60/Nein", below the last 14 days.
   3. **Geräte**: PCs with online state and problems; „PC hinzufügen" (wizard).
-  4. **Einstellungen**: parents, passkeys, signed-in devices, notifications, app rules,
-     language, about/licence.
-  Person page: Heute → Zeitplan (windows) → Regeln → Verlauf (7/30 days, apps).
+  4. **Einstellungen** in four groups: **Konto** (passkeys, signed-in devices,
+     language), **Familie** (parents, invites), **Benachrichtigungen**, **Erweitert**
+     (app rules, server, about/licence).
+  Person page: Heute (with the day's chronicle, 8.3) → Zeitplan (windows) → Verlauf
+  (7/30 days, apps) → Regeln.
 - Badge on the „Anfragen" tab (and the app icon via the Badging API where supported).
 - Touch targets at least 44×44 pt, thumb-reachable primary actions at the bottom, safe
   areas (`env(safe-area-inset-*)`), light and dark mode from the system,
   `prefers-reduced-motion` respected, visible focus, labels on every icon button.
-- Destructive actions (delete person, uninstall agent) confirm in a sheet; frequent
-  actions (+15, lock) do not, but show an „Rückgängig" toast for 5 seconds where it can
-  be undone (unlock, revoke grant).
+- Destructive actions (delete person, uninstall agent) confirm in a sheet.
+- **„Sperren" never fires on one tap.** It opens a small sheet whose big first button is
+  „Jetzt sperren", with „30 Minuten" and „bis …" below: two taps, no typing. A lock
+  reaches the PC within a second, so an undo would come too late for the child.
+- **Grants** (+15/+30/+60) fire on one tap and show a „Rückgängig" toast for 10 seconds
+  that pauses while focused (WCAG 2.2.1); undo is `DELETE /api/v1/persons/{id}/grants/{gid}`,
+  accepted up to two minutes after the grant.
 - Offline: the app shell opens offline from the cache and shows the last loaded state
   with a banner „Offline, Stand 14:32"; actions are disabled until online (no queued
   grants that arrive hours later).
+- **Words:** the UI never says „Budget" or „Agent". The daily limit is „Zeit pro Tag",
+  the agent is „zeitly auf dem PC". Every child state has a word and an icon, colour
+  only on top (WCAG 1.4.1): „spielt gerade", „gesperrt", „Zeit aufgebraucht",
+  „außerhalb der Zeitfenster, ab 14:00", „PC aus", „nicht am PC".
 - Manifest: name „zeitly", `display: standalone`, theme colour teal, maskable icons.
   **Icons always use the full wordmark „zeitly_", never a lone „z"** (a standalone „Z"
   reads as a war-propaganda symbol). On the small home-screen icon the wordmark sits on
   two lines or uses a smaller size; no letter-only variant.
 - The desktop browser gets the same app with a wider layout (tab bar becomes a side bar).
 
-### 8.1 Offering the install
+### 8.1 Setting up: one card, three steps
+
+The first sign-in would otherwise stack three asks (passkey, install, notifications). One
+card on „Heute" lists them as steps that tick off, in an order that puts first what
+parents install the app for:
+
+- iPhone/iPad in Safari: 1 „Zum Home-Bildschirm" (needed for notifications), 2
+  „Benachrichtigungen einschalten" (only inside the installed app), 3 „Passkey anlegen".
+- Everywhere else: 1 „Benachrichtigungen einschalten", 2 „App installieren" (where the
+  browser offers it), 3 „Passkey anlegen".
+
+The card can be dismissed; the same steps stay reachable in Einstellungen. The
+passkey offer after a password login (section 4) is this card's step, not a separate
+dialog.
+
+### 8.2 Offering the install
 
 Yes, the site offers itself for the home screen, but the way differs by platform (state
 December 2026):
@@ -254,6 +283,39 @@ December 2026):
 - Inside the installed app the card is never shown. „Benachrichtigungen einschalten"
   appears only there on iOS, everywhere on other platforms.
 - Firefox for Android installs via its menu; the card shows the matching hint.
+
+### 8.3 From the UX review (2026-12-07)
+
+A review with a UX designer persona and a parent persona
+([review](https://claude.ai/artifact/B9WnLbZNBpYaSYUpfKZkSe)) added these rules:
+
+- **Answer from the notification in one step.** The notification opens
+  `/r/<token>`: a sheet with the request and „+15/+30/+60/Nein" that works **without a
+  session** through `GET/POST /api/v1/action/{token}` (the one-time token from the push
+  payload). This covers the iPhone, whose web app notifications have no action
+  buttons, and expired sessions. With a session the decision carries the parent's name,
+  otherwise „per Benachrichtigung".
+- **Who was quicker.** When the other parent decided first, the app says so: „Sandra
+  hat schon 30 Minuten genehmigt" (409 with the decision), and the follow-up push
+  closes the notification on every other device.
+- **One number on the child's card.** The big number is the smaller of time left and
+  time until the window ends (`ends_at`). Below it one line: „endet 16:30 durch das
+  Zeitfenster" or „… durch die Zeit pro Tag" (`ends_by`). The bar shows the day as a
+  timeline with that end as a mark, not a percentage of the daily time.
+- **The day's chronicle.** The person page shows what happened today in plain words,
+  newest first: „19:55 +30 Minuten von Papa, Zeitfenster bis 20:25 verlängert",
+  „20:25 Bildschirm gesperrt: außerhalb der Zeitfenster (elios)", spans of use,
+  requests with the child's words, who decided. `GET /api/v1/persons/{id}/timeline?day=`.
+- **Schedule sheet:** the days to apply a window to are chips (Mo … So) with the
+  shortcuts „Mo–Fr" and „Sa–So", instead of a checkbox „für alle Wochentage". „bis
+  Mitternacht" is a switch, not „24:00".
+
+Later, each in its own spec after phase 3:
+
+- **„Heute anders"** for holidays and exceptions: one day follows another weekday's
+  windows, or none, without editing the schedule.
+- **Short answers to the child** when declining („Erst nach dem Essen", „Morgen
+  wieder"), shown in the status window on the PC.
 
 ## 9. Interplay with time windows
 

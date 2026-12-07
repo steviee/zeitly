@@ -145,9 +145,13 @@ func (s *Server) apiHandler() http.Handler {
 	auth("PUT /api/v1/persons/{id}/schedule", s.apiPutSchedule)
 	auth("POST /api/v1/persons/{id}/schedule/copy", s.apiCopySchedule)
 	auth("GET /api/v1/persons/{id}/usage", s.apiUsage)
+	auth("GET /api/v1/persons/{id}/timeline", s.apiTimeline)
+	auth("DELETE /api/v1/persons/{id}/grants/{gid}", s.apiUndoGrant)
 
 	auth("GET /api/v1/requests", s.apiRequests)
 	auth("POST /api/v1/requests/{id}/decide", s.apiDecide)
+	open("GET /api/v1/action/{token}", s.apiActionRequest)
+	open("POST /api/v1/action/{token}", s.apiActionDecide)
 
 	auth("GET /api/v1/devices", s.apiDevices)
 	auth("GET /api/v1/devices/{id}", s.apiDevice)
