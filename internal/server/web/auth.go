@@ -7,17 +7,13 @@
 package web
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -71,7 +67,6 @@ func CheckPassword(hash, pw string) bool {
 
 const (
 	sessionCookie = "zeitly_session"
-	csrfCookie    = "zeitly_csrf"        // for forms before login
 	sessionTTL    = 30 * 24 * time.Hour  // unused for this long, a session ends
 	sessionMax    = 180 * 24 * time.Hour // and after this long in any case
 	sessionTouch  = time.Hour            // how often last use and expiry are written
@@ -135,48 +130,6 @@ func sameToken(a, b string) bool {
 	return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
-// RequireAdmin protects next: without any admin it redirects to the setup,
-// without a session to the login. POST needs the session's CSRF token.
-func (s *Server) RequireAdmin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if n, err := s.Store.AdminCount(); err != nil {
-			s.fail(w, r, err)
-			return
-		} else if n == 0 {
-			http.Redirect(w, r, "/setup", http.StatusSeeOther)
-			return
-		}
-		se, ok := s.session(r)
-		if !ok {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if !sameToken(r.FormValue("csrf"), se.CSRF) && !sameToken(r.Header.Get("X-CSRF-Token"), se.CSRF) {
-				http.Error(w, requestLang(r).T("web.err.form_expired"), http.StatusForbidden)
-				return
-			}
-		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, se)))
-	})
-}
-
-// anonCSRF returns the token for forms before login (cookie).
-func (s *Server) anonCSRF(w http.ResponseWriter, r *http.Request) string {
-	name := s.cookieName(r, csrfCookie)
-	if c, err := r.Cookie(name); err == nil && len(c.Value) == 32 {
-		return c.Value
-	}
-	t := randomHex(16)
-	http.SetCookie(w, &http.Cookie{Name: name, Value: t, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Guard.IsHTTPS(r)})
-	return t
-}
-
-func (s *Server) anonCSRFOK(r *http.Request) bool {
-	c, err := r.Cookie(s.cookieName(r, csrfCookie))
-	return err == nil && sameToken(r.FormValue("csrf"), c.Value)
-}
-
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, adminID int64) error {
 	tok := randomHex(32)
 	exp := s.now().Add(sessionTTL)
@@ -190,72 +143,6 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, adminID in
 	return nil
 }
 
-type authPage struct {
-	CSRF  string
-	Name  string
-	Error string
-	Code  string // setup code from the server log (setup from outside)
-}
-
-// setup creates the first parent login. It also stores the language of
-// this browser as the server language (push notifications), since the
-// person setting up zeitly is the one who will receive them.
-func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
-	l := requestLang(r)
-	if n, err := s.Store.AdminCount(); err != nil {
-		s.fail(w, r, err)
-		return
-	} else if n > 0 {
-		http.NotFound(w, r)
-		return
-	}
-	// Nobody on the internet may claim a fresh installation: the setup runs
-	// only from the home network, or with the code from the server log.
-	code := r.FormValue("code")
-	if !s.Guard.FromHomeNetwork(r) && !sameToken(code, s.SetupCode) {
-		http.Error(w, l.T("web.setup.home_only"), http.StatusForbidden)
-		return
-	}
-	page := authPage{CSRF: s.anonCSRF(w, r), Code: code}
-	if r.Method == http.MethodPost {
-		if !s.anonCSRFOK(r) {
-			http.Error(w, l.T("web.err.form_expired"), http.StatusForbidden)
-			return
-		}
-		page.Name = strings.TrimSpace(r.FormValue("name"))
-		pw := r.FormValue("password")
-		switch {
-		case page.Name == "":
-			page.Error = l.T("web.setup.name_missing")
-		case len(pw) < 8:
-			page.Error = l.T("web.setup.pw_short")
-		case pw != r.FormValue("password2"):
-			page.Error = l.T("web.setup.pw_mismatch")
-		default:
-			hash, err := HashPassword(pw)
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			id, err := s.Store.CreateAdmin(page.Name, hash)
-			if err == nil {
-				err = s.initLanguage(l)
-			}
-			if err == nil {
-				err = s.startSession(w, r, id)
-			}
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-			return
-		}
-		w.WriteHeader(http.StatusBadRequest)
-	}
-	s.render(w, r, "setup", page)
-}
-
 // initLanguage sets the server language unless one is already set (for
 // example by migration 003 or an earlier setup that was interrupted).
 func (s *Server) initLanguage(l i18n.Lang) error {
@@ -265,73 +152,6 @@ func (s *Server) initLanguage(l i18n.Lang) error {
 	return s.Store.SetSetting(store.SettingLanguage, string(l))
 }
 
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	if n, err := s.Store.AdminCount(); err == nil && n == 0 {
-		http.Redirect(w, r, "/setup", http.StatusSeeOther)
-		return
-	}
-	page := authPage{CSRF: s.anonCSRF(w, r)}
-	if r.Method == http.MethodPost {
-		l := requestLang(r)
-		if !s.anonCSRFOK(r) {
-			http.Error(w, l.T("web.err.form_expired"), http.StatusForbidden)
-			return
-		}
-		page.Name = strings.TrimSpace(r.FormValue("name"))
-		ip, ipOK := s.Guard.ClientIP(r)
-		if !ipOK {
-			proxyHeaderWarning.Do(func() {
-				log.Printf("web: request through the trusted proxy without X-Forwarded-For; all its clients share one login throttle")
-			})
-		}
-		keys := []string{"ip:" + ip.String(), "name:" + strings.ToLower(page.Name)}
-		if wait := s.Guard.Blocked(keys...); wait > 0 {
-			page.Error = l.T("web.login.throttled", int((wait+time.Second-1)/time.Second))
-			w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
-			w.WriteHeader(http.StatusTooManyRequests)
-			s.render(w, r, "login", page)
-			return
-		}
-		a, err := s.Store.AdminByName(page.Name)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			s.fail(w, r, err)
-			return
-		}
-		hash := dummyHash() // same run time as for a known name
-		if err == nil {
-			hash = a.PasswordHash
-		}
-		valid, ok := s.Guard.CheckPassword(r.Context(), func() bool { return CheckPassword(hash, r.FormValue("password")) })
-		if !ok {
-			http.Error(w, l.T("web.login.busy"), http.StatusServiceUnavailable)
-			return
-		}
-		if err == nil && valid {
-			s.Guard.Succeeded(keys...)
-			if err := s.startSession(w, r, a.ID); err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-			return
-		}
-		s.Guard.Failed(keys...)
-		log.Printf("web: failed login for %q from %s", page.Name, ip)
-		page.Error = l.T("web.login.failed")
-		w.WriteHeader(http.StatusUnauthorized)
-	}
-	s.render(w, r, "login", page)
-}
-
 var proxyHeaderWarning sync.Once
 
 var dummyHash = sync.OnceValue(func() string { h, _ := HashPassword("zeitly"); return h })
-
-func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	name := s.cookieName(r, sessionCookie)
-	if c, err := r.Cookie(name); err == nil {
-		_ = s.Store.DeleteSession(hashToken(c.Value))
-	}
-	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, Secure: s.Guard.IsHTTPS(r)})
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
-}

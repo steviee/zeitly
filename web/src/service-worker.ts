@@ -13,7 +13,7 @@ import { resolve } from '$app/paths';
 import { self as sw } from '$app/service-worker';
 
 const CACHE = `zeitly-${version}`;
-const ROOT = resolve('/'); // "/app/"
+const ROOT = resolve('/'); // "/"
 const at = (p: string) => ROOT + p.replace(/^\//, '');
 const SHELL = [...immutable, ...assets].map((f) => at(f.path)).concat(at('200.html'));
 
@@ -39,6 +39,8 @@ sw.addEventListener('fetch', (event) => {
 	const req = event.request;
 	const url = new URL(req.url);
 	if (req.method !== 'GET' || url.origin !== sw.location.origin || !url.pathname.startsWith(ROOT)) return;
+	// The API and the notification action links belong to the server.
+	if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/a/')) return;
 
 	// Pages: the network first (new versions), the cached shell when offline.
 	if (req.mode === 'navigate') {

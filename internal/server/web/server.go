@@ -1,13 +1,7 @@
 package web
 
 import (
-	"embed"
-	"fmt"
-	"html/template"
-	"io/fs"
-	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/steviee/zeitly/internal/i18n"
@@ -16,13 +10,7 @@ import (
 	"github.com/steviee/zeitly/internal/server/webapp"
 )
 
-//go:embed templates/*.html
-var templateFS embed.FS
-
-//go:embed static
-var staticFS embed.FS
-
-// Server is the web UI.
+// Server is the web side: the parent app and its JSON API.
 type Server struct {
 	Store *store.Store
 	Now   func() time.Time
@@ -40,18 +28,14 @@ type Server struct {
 	SetupCode string
 	// OnChange is called after a logged-in parent or an ntfy action link
 	// may have changed something (any successful request but GET and HEAD
-	// in the UI, every successful request under Extra), so the agents can
+	// in the API, every successful request under Extra), so the agents can
 	// fetch it right away. nil: nothing.
 	OnChange func()
 	// Live wakes the parent app's event streams (GET /api/v1/events). It is
 	// kicked together with OnChange and by whoever else changes what the
 	// app shows (agent syncs). nil: the stream only sends keep-alives.
 	Live *api.Hub
-	// pages holds the parsed templates per language and page name. Each
-	// language gets its own set so that the template functions (t, dur,
-	// eventText, …) are bound to it at parse time.
-	pages map[i18n.Lang]map[string]*template.Template
-	mux   *http.ServeMux
+	mux  *http.ServeMux
 }
 
 func (s *Server) now() time.Time {
@@ -61,35 +45,19 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
-// Handler builds all routes.
+// Handler builds all routes: the JSON API, the ntfy action links (Extra)
+// and the parent app for everything else.
 func (s *Server) Handler() http.Handler {
-	s.parse()
 	if s.Guard == nil {
 		s.Guard = &Guard{}
 	}
 	mux := http.NewServeMux()
-	static, _ := fs.Sub(staticFS, "static")
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
-	mux.HandleFunc("GET /setup", s.setup)
-	mux.HandleFunc("POST /setup", s.setup)
-	mux.HandleFunc("GET /login", s.login)
-	mux.HandleFunc("POST /login", s.login)
-	mux.HandleFunc("GET /lang/{lang}", s.setLang)
 	mux.Handle(apiPrefix, s.changes(s.apiHandler(), false))
-	app, _ := webapp.New(nil)
-	mux.Handle(webapp.Prefix+"/", app)
-	mux.Handle("GET "+webapp.Prefix, http.RedirectHandler(webapp.Prefix+"/", http.StatusFound))
 	for p, h := range s.Extra {
 		mux.Handle(p, s.changes(h, true))
 	}
-
-	prot := http.NewServeMux()
-	prot.HandleFunc("POST /logout", s.logout)
-	s.pageRoutes(prot)
-	if s.Wizard != nil {
-		s.Wizard.routes(s, prot)
-	}
-	mux.Handle("/", s.RequireAdmin(s.changes(prot, false)))
+	app, _ := webapp.New(nil)
+	mux.Handle("/", app)
 	s.mux = mux
 	return s.securityHeaders(mux)
 }
@@ -140,78 +108,6 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// funcs returns the template functions bound to language l.
-func funcs(l i18n.Lang) template.FuncMap {
-	return template.FuncMap{
-		// t translates a key; n picks the plural form for count n.
-		"t": l.T,
-		"n": l.N,
-		// th is t for catalog texts that contain markup (<code>, <strong>).
-		// Arguments are HTML-escaped, the catalog text itself is trusted.
-		"th": func(key string, args ...any) template.HTML { return template.HTML(l.T(key, escapeArgs(args)...)) },
-		// nh is n with the same escaping as th.
-		"nh": func(key string, n int, args ...any) template.HTML {
-			return template.HTML(l.N(key, n, escapeArgs(args)...))
-		},
-		"dur":     func(n int) string { return fmtMin(l, n) },
-		"clock":   func(t time.Time) string { return t.Format("15:04") },
-		"date":    func(t time.Time) string { return t.Format(l.T("web.fmt.date")) },
-		"weekday": func(t time.Time) string { return l.T(fmt.Sprintf("web.weekday.%d", t.Weekday())) },
-		"datetime": func(t time.Time) string {
-			if t.IsZero() {
-				return l.T("web.never")
-			}
-			return t.Format(l.T("web.fmt.datetime"))
-		},
-		"pct": func(n, max int) int {
-			if max <= 0 {
-				return 0
-			}
-			p := n * 100 / max
-			if p > 100 {
-				p = 100
-			}
-			return p
-		},
-		"deref": func(p *int) int {
-			if p == nil {
-				return 0
-			}
-			return *p
-		},
-		"derefID": func(p *int64) int64 {
-			if p == nil {
-				return 0
-			}
-			return *p
-		},
-		"join": strings.Join,
-		"add":  func(a, b int) int { return a + b },
-		"div": func(a, b int) int {
-			if b == 0 {
-				return 0
-			}
-			return a / b
-		},
-		"partLabel":  func(p string) string { return partName(l, p) },
-		"partState":  func(st string) string { return l.T("web.partstate." + st) },
-		"statusText": func(status string, until *time.Time) string { return statusText(l, status, until) },
-		"eventText":  func(e store.Event) string { return eventText(l, e) },
-		"personName": personName,
-	}
-}
-
-func escapeArgs(args []any) []any {
-	out := make([]any, len(args))
-	for i, a := range args {
-		if s, ok := a.(string); ok {
-			a = template.HTMLEscapeString(s)
-		}
-		out[i] = a
-	}
-	return out
-}
-
 // fmtMin formats minutes as "1 h 20 min".
 func fmtMin(l i18n.Lang, n int) string {
 	if n < 60 {
@@ -221,87 +117,4 @@ func fmtMin(l i18n.Lang, n int) string {
 		return l.T("server.dur.h", n/60)
 	}
 	return l.T("server.dur.hmin", n/60, n%60)
-}
-
-func (s *Server) parse() {
-	if s.pages != nil {
-		return
-	}
-	entries, err := fs.Glob(templateFS, "templates/*.html")
-	if err != nil {
-		panic(err)
-	}
-	s.pages = map[i18n.Lang]map[string]*template.Template{}
-	for _, l := range i18n.All {
-		s.pages[l] = map[string]*template.Template{}
-		for _, e := range entries {
-			name := strings.TrimSuffix(strings.TrimPrefix(e, "templates/"), ".html")
-			if name == "layout" {
-				continue
-			}
-			t := template.Must(template.New("layout.html").Funcs(funcs(l)).ParseFS(templateFS, "templates/layout.html", e))
-			s.pages[l][name] = t
-		}
-	}
-}
-
-// pageData wraps the data of every page.
-type pageData struct {
-	Title   string
-	Nav     string
-	CSRF    string
-	Admin   string
-	Flash   string
-	Partial bool
-	Lang    i18n.Lang   // language of this response, for <html lang>
-	Langs   []i18n.Lang // choices for the language switcher
-	Path    string      // current path, where the switcher returns to
-	Data    any
-}
-
-func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data any) {
-	s.parse()
-	l := requestLang(r)
-	t, ok := s.pages[l][name]
-	if !ok {
-		s.fail(w, r, fmt.Errorf("template %s is missing", name))
-		return
-	}
-	pd := pageData{Data: data, Nav: name, Flash: r.URL.Query().Get("ok"),
-		Title: l.T("web.title." + name), Lang: l, Langs: i18n.All, Path: r.URL.Path}
-	if se, ok := SessionFrom(r); ok {
-		pd.CSRF, pd.Admin = se.CSRF, se.AdminName
-	}
-	if a, ok := data.(authPage); ok {
-		pd.CSRF = a.CSRF
-	}
-	pd.Partial = r.URL.Query().Get("partial") == "1"
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Language", string(l))
-	w.Header().Add("Vary", "Accept-Language, Cookie")
-	tmpl := "layout.html"
-	if pd.Partial {
-		tmpl = "content"
-	}
-	if err := t.ExecuteTemplate(w, tmpl, pd); err != nil {
-		log.Printf("web: %s: %v", name, err)
-	}
-}
-
-func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
-	log.Printf("web: %v", err)
-	http.Error(w, requestLang(r).T("web.err.internal"), http.StatusInternalServerError)
-}
-
-// redirect sends the browser to to, with ok as the flash message. Flash
-// texts are translated by the caller, in the language of the request.
-func redirect(w http.ResponseWriter, r *http.Request, to, ok string) {
-	if ok != "" {
-		sep := "?"
-		if strings.Contains(to, "?") {
-			sep = "&"
-		}
-		to += sep + "ok=" + urlQueryEscape(ok)
-	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
 }
