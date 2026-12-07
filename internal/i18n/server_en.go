@@ -333,6 +333,12 @@ func init() {
 		"web.windows.err.time":      "Please give a start and an end for every window.",
 		"web.windows.err.order":     "The end must be after the start.",
 		"web.windows.err.overlap":   "The windows overlap.",
+		"web.windows.ends_window":   "Usable until %s today, when the time window ends.",
+		"web.windows.ends_budget":   "Used without a break, the daily budget runs out at %s, before the time window ends at %s.",
+		"web.windows.explain":       "Time windows and the daily budget both apply: the account is locked as soon as the budget is used up or no window is open. +15/+30/+60 after the window end also extend the window. Days without windows are allowed all day.",
+		"web.windows.clear":         "Remove all time windows",
+		"web.windows.clear_confirm": "Remove all time windows? Every day is then allowed all day; the daily budget still applies.",
+		"web.windows.cleared":       "All time windows removed",
 		"web.windows.err.copy":      "Please choose a person.",
 	})
 }

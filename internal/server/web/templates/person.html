@@ -6,6 +6,7 @@
   <h2>{{t "web.today"}}</h2>
   {{if .Unlimited}}<p>{{t "web.used_nolimit" (dur .Used)}}</p>
   {{else}}<p><strong>{{t "web.left" (dur .Left)}}</strong> · {{t "web.used" (dur .Used)}}{{if .Granted}}{{t "web.person.granted" .Granted}}{{end}}</p>{{end}}
+  {{if .Windows}}<p>{{.Windows}}</p>{{end}}
   <div class="actions">
     <form method="post" action="/persons/{{.ID}}/grant" class="buttons">
       <input type="hidden" name="csrf" value="{{$csrf}}"><input type="hidden" name="back" value="/persons/{{.ID}}">
@@ -28,6 +29,7 @@
 <section class="card">
   <h2>{{t "web.windows.title"}}</h2>
   <p>{{.State}}</p>
+  <p class="muted">{{t "web.windows.explain"}}</p>
   <ul class="apps">
   {{range .Days}}<li><span>{{.Name}}</span><span>{{if .Windows}}{{join .Windows ", "}}{{else}}<span class="muted">{{t "web.windows.all_day"}}</span>{{end}} · <a href="/persons/{{$id}}/windows/{{.Weekday}}">{{t "web.windows.edit"}}</a></span></li>{{end}}
   </ul>
@@ -37,6 +39,11 @@
     <label class="inline">{{t "web.windows.copy_from"}}
       <select name="from">{{range .}}<option value="{{.ID}}">{{.Name}}{{if .Free}} ({{t "web.windows.all_day"}}){{end}}</option>{{end}}</select></label>
     <button class="secondary">{{t "web.windows.copy"}}</button>
+  </form>
+  {{end}}
+  {{if .Any}}
+  <form method="post" action="/persons/{{$id}}/windows/clear" data-confirm="{{t "web.windows.clear_confirm"}}">
+    <input type="hidden" name="csrf" value="{{$csrf}}"><button class="danger">{{t "web.windows.clear"}}</button>
   </form>
   {{end}}
 </section>

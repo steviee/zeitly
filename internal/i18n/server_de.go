@@ -316,6 +316,12 @@ func init() {
 		"web.windows.err.time":      "Bitte bei jedem Fenster Beginn und Ende angeben.",
 		"web.windows.err.order":     "Das Ende muss nach dem Beginn liegen.",
 		"web.windows.err.overlap":   "Die Fenster überschneiden sich.",
+		"web.windows.ends_window":   "Heute nutzbar bis %s, dann endet das Zeitfenster.",
+		"web.windows.ends_budget":   "Bei durchgehender Nutzung ist das Tagesbudget um %s aufgebraucht, vor dem Ende des Zeitfensters um %s.",
+		"web.windows.explain":       "Zeitfenster und Tagesbudget gelten beide: Gesperrt wird, sobald das Budget aufgebraucht ist oder kein Fenster offen ist. +15/+30/+60 nach dem Fensterende verlängern auch das Fenster. Tage ohne Fenster sind ganztägig erlaubt.",
+		"web.windows.clear":         "Alle Zeitfenster entfernen",
+		"web.windows.clear_confirm": "Alle Zeitfenster entfernen? Danach ist jeder Tag ganztägig erlaubt, das Tagesbudget gilt weiter.",
+		"web.windows.cleared":       "Alle Zeitfenster entfernt",
 		"web.windows.err.copy":      "Bitte eine Person wählen.",
 	})
 }
