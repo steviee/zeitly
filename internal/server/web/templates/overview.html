@@ -30,6 +30,7 @@
       <div class="bar"><span style="width: {{pct .Used (add (deref .BudgetMin) .Granted)}}%"></span></div>
       <p><strong>{{t "web.left" (dur .Left)}}</strong> · {{t "web.overview.used_of" (dur .Used) (dur (add (deref .BudgetMin) .Granted))}}{{if .Granted}} {{t "web.overview.incl_granted" .Granted}}{{end}}</p>
     {{end}}
+    {{if .Windows}}<p class="muted">{{.Windows}}</p>{{end}}
     {{if .Device}}<p class="muted">{{t "web.overview.at_device" .Device}}{{if .Apps}}: {{join .Apps ", "}}{{end}}</p>{{end}}
     {{if not .Accounts}}<p class="muted">{{t "web.overview.no_account"}}</p>{{end}}
     <div class="actions">
