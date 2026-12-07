@@ -261,6 +261,44 @@ func TestLoopIdleNotCounted(t *testing.T) {
 	}
 }
 
+func TestLoopLockedNotCounted(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 0))
+	h.sessions.Sessions = []enforce.Session{{ID: "3", UID: 1000, Active: true, Graphical: true, Locked: true}}
+	h.l.Tick(t0)
+	if len(h.l.State.Pending) != 0 {
+		t.Fatalf("locked session counted: %+v", h.l.State.Pending)
+	}
+}
+
+// The agent's own idle threshold: the account's "Blank screen: Never"
+// does not keep the minutes running, a playing video does.
+func TestLoopAwayNotCounted(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		since     time.Duration
+		inhibited bool
+		err       error
+		counted   bool
+	}{
+		{"used", 30 * time.Second, false, nil, true},
+		{"just under", IdleAfter - time.Second, false, nil, true},
+		{"away", IdleAfter, false, nil, false},
+		{"away for long", time.Hour, false, nil, false},
+		{"video playing", time.Hour, true, nil, true},
+		{"desktop not asked", time.Hour, false, errors.New("no bus"), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, limited(1000, 60, 0))
+			h.l.Idle = &sys.FakeIdle{Since: map[int]time.Duration{1000: c.since}, Inhibited: map[int]bool{1000: c.inhibited}, Err: c.err}
+			h.sessions.Sessions = []enforce.Session{{ID: "3", UID: 1000, Active: true, Graphical: true}}
+			h.l.Tick(t0)
+			if got := len(h.l.State.Pending) == 1; got != c.counted {
+				t.Fatalf("counted %v, want %v", got, c.counted)
+			}
+		})
+	}
+}
+
 func TestLoopUnmanagedNotCounted(t *testing.T) {
 	h := newHarness(t, protocol.AccountRules{UID: 1001, Managed: false})
 	h.active(1001, "5")

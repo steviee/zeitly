@@ -140,3 +140,12 @@ func TestNotifyAppNameNeverDesktopName(t *testing.T) {
 		}
 	}
 }
+
+func TestParseIdletime(t *testing.T) {
+	if ms, err := parseIdletime("(uint64 184213,)\n"); err != nil || ms != 184213 {
+		t.Fatalf("got %d, %v", ms, err)
+	}
+	if _, err := parseIdletime("Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown"); err == nil {
+		t.Fatal("garbage accepted")
+	}
+}

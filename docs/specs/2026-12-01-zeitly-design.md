@@ -116,10 +116,15 @@ A static Go binary `/usr/lib/zeitly/zeitly-agent`, run as the systemd service
 
 Every minute, for managed accounts only:
 
-- **Total time:** A minute counts if the account has a logind session with `Active=yes`
-  and `IdleHint=no`. So a background session after fast user switching does not count,
-  nor does a locked or idle screen. Games and videos usually prevent idle themselves and
-  therefore keep counting, which is intended.
+- **Total time:** A minute counts if the account has a logind session with `Active=yes`,
+  `IdleHint=no` and `LockedHint=no`, and someone used it in the last 3 minutes. So a
+  background session after fast user switching does not count, nor does a locked or idle
+  screen. The 3 minutes are the agent's own: it asks Mutter for the time since the last
+  keyboard or mouse input (`org.gnome.Mutter.IdleMonitor.GetIdletime`) and doesn't rely on
+  the account's "Blank screen" setting, which a kid can set to "Never" (Stephan,
+  2026-12-07). Apps that keep the desktop awake (gnome-session's idle inhibitor: videos,
+  most games) keep counting, which is intended. If the desktop can't be asked, the minute
+  counts as before.
 - **Per app:** The agent reads the account's app scopes from
   `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/`. Confirmed on
   kid-pc: `app-gnome-<desktop-id>-<pid>.scope`, `app-flatpak-<app-id>-<n>.scope`,

@@ -2,6 +2,7 @@ package sys
 
 import (
 	"sync"
+	"time"
 
 	"github.com/steviee/zeitly/internal/enforce"
 	"github.com/steviee/zeitly/internal/i18n"
@@ -40,6 +41,20 @@ func (f *FakeSessions) Terminate(id string) error {
 	}
 	f.Sessions = keep
 	return nil
+}
+
+// FakeIdle is a test double for Idle.
+type FakeIdle struct {
+	mu        sync.Mutex
+	Since     map[int]time.Duration
+	Inhibited map[int]bool
+	Err       error
+}
+
+func (f *FakeIdle) Idle(uid int) (time.Duration, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Since[uid], f.Inhibited[uid], f.Err
 }
 
 // FakeLink is a test double for Link.
