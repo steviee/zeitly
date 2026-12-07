@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/steviee/zeitly/internal/i18n"
+	"github.com/steviee/zeitly/internal/server/api"
 	"github.com/steviee/zeitly/internal/server/store"
 )
 
@@ -41,6 +42,10 @@ type Server struct {
 	// in the UI, every successful request under Extra), so the agents can
 	// fetch it right away. nil: nothing.
 	OnChange func()
+	// Live wakes the parent app's event streams (GET /api/v1/events). It is
+	// kicked together with OnChange and by whoever else changes what the
+	// app shows (agent syncs). nil: the stream only sends keep-alives.
+	Live *api.Hub
 	// pages holds the parsed templates per language and page name. Each
 	// language gets its own set so that the template functions (t, dur,
 	// eventText, …) are bound to it at parse time.
@@ -69,6 +74,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.login)
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("GET /lang/{lang}", s.setLang)
+	mux.Handle(apiPrefix, s.changes(s.apiHandler(), false))
 	for p, h := range s.Extra {
 		mux.Handle(p, s.changes(h, true))
 	}
@@ -87,14 +93,19 @@ func (s *Server) Handler() http.Handler {
 // changes calls OnChange after a successful request that may have changed
 // something: every method but GET and HEAD, or every method with always.
 func (s *Server) changes(next http.Handler, always bool) http.Handler {
-	if s.OnChange == nil {
+	if s.OnChange == nil && s.Live == nil {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		if rec.status < 400 && (always || (r.Method != http.MethodGet && r.Method != http.MethodHead)) {
-			s.OnChange()
+			if s.OnChange != nil {
+				s.OnChange()
+			}
+			if s.Live != nil {
+				s.Live.Kick()
+			}
 		}
 	})
 }

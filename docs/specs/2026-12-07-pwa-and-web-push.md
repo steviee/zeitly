@@ -1,6 +1,6 @@
 # zeitly – Parent app as a PWA, Web Push instead of ntfy
 
-Date: 2026-12-07 · Status: planned, not built · Planned together with
+Date: 2026-12-07 · Status: in progress (phases 0–2 built) · Planned together with
 [time windows](2026-12-07-time-windows.md) · Replaces the ntfy part of
 [more-time-and-status-indicator](2026-12-01-more-time-and-status-indicator.md)
 
@@ -268,8 +268,8 @@ erlauben") and „Zeitplan von … kopieren". The old Go template UI gets no win
 | Phase | Content | Estimate |
 |---|---|---|
 | 0 | Hardening for the public UI: throttling, trusted proxy, secure cookies, HSTS, setup only from LAN/with code. Ships first, on its own, because the UI is already public. **Done:** PR 3, merged and deployed on 2026-12-07. | ½ day |
-| 1 | Time windows: model, protocol, budget, agent (windows spec 4–7) | 1 day |
-| 2 | `/api/v1` with tests and OpenAPI, SSE events | 1½ days |
+| 1 | Time windows: model, protocol, budget, agent (windows spec 4–7). **Done:** PR 4 (and the template UI for windows in PR 5). | 1 day |
+| 2 | `/api/v1` with tests and OpenAPI, SSE events. **Built:** [`docs/api/openapi.yaml`](../api/openapi.yaml); the add-computer wizard lives under `/api/v1/wizard`. | 1½ days |
 | 3 | PWA: shell, sign-in (password, passkeys), Heute, Anfragen, person page incl. Zeitplan, Geräte, Einstellungen, i18n | 3–4 days |
 | 4 | Web Push, push settings, ntfy removed | 1–1½ days |
 | 5 | Old template UI removed, README, screenshots, acceptance round on elios and two phones (iPhone home-screen app, Android Chrome) | 1 day |

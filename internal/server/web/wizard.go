@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -194,6 +195,32 @@ func (s *Server) wizardInstall(w http.ResponseWriter, r *http.Request) {
 			assign[a.UID] = &id
 		}
 	}
+	_, err = s.installAgent(st, bin, assign)
+	var ie installError
+	if errors.As(err, &ie) {
+		page := wizardPage{Host: st.Host, User: st.User, Error: l.T("web.wizard.err_install", ie.Error())}
+		w.WriteHeader(http.StatusBadGateway)
+		s.wizardStart(w, r, page)
+		return
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/wizard/"+st.ID+"/wait", "")
+}
+
+// installError is a failed installation on the computer (as opposed to a
+// failure of the server itself).
+type installError struct{ err error }
+
+func (e installError) Error() string { return e.err.Error() }
+func (e installError) Unwrap() error { return e.err }
+
+// installAgent registers the device, assigns its accounts and installs the
+// agent over the wizard's SSH connection, which it then closes. On success
+// st.DeviceID and st.Started are set.
+func (s *Server) installAgent(st *wizardState, bin []byte, assign map[int]*int64) (int64, error) {
+	z := s.Wizard
 	token := randomHex(32)
 	hostname := st.Facts.Hostname
 	if hostname == "" {
@@ -209,8 +236,7 @@ func (s *Server) wizardInstall(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return 0, err
 	}
 	err = provision.Install(st.Runner, provision.InstallParams{
 		AgentBinary: bin,
@@ -220,13 +246,10 @@ func (s *Server) wizardInstall(w http.ResponseWriter, r *http.Request) {
 	st.Runner = nil
 	if err != nil {
 		_ = s.Store.DeleteDevice(devID)
-		page := wizardPage{Host: st.Host, User: st.User, Error: l.T("web.wizard.err_install", err.Error())}
-		w.WriteHeader(http.StatusBadGateway)
-		s.wizardStart(w, r, page)
-		return
+		return 0, installError{err}
 	}
 	st.DeviceID, st.Started = devID, time.Now()
-	redirect(w, r, "/wizard/"+st.ID+"/wait", "")
+	return devID, nil
 }
 
 func (s *Server) wizardWait(w http.ResponseWriter, r *http.Request) {

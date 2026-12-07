@@ -1,0 +1,908 @@
+openapi: 3.1.0
+info:
+  title: zeitly parent API
+  version: "1"
+  description: |
+    The JSON API behind the zeitly parent app (PWA spec, section 5). It is
+    served by the zeitly server on the same origin as the app.
+
+    **Sign-in.** `POST /auth/login` (or `/auth/setup` on first start) sets an
+    HttpOnly session cookie. Sessions last 30 days from their last use and at
+    most 180 days. Every other route answers `401 unauthorized` without one.
+
+    **CSRF.** Every request that changes something must send a JSON body
+    with `Content-Type: application/json` (a `DELETE` may have no body).
+    A present `Origin` must name this server, a present `Sec-Fetch-Site`
+    must be `same-origin` or `none`. Anything else gets `403 cross_origin`.
+
+    **Errors** have the body `{"error": "<code>", "message": "<sentence>"}`.
+    The code is stable; the message is in the request's language (cookie
+    `zeitly_lang`, then `Accept-Language`).
+
+    **Live updates.** `GET /events` is a server-sent event stream that says
+    `change` whenever what the app shows may have changed (a parent's
+    action, an agent's report); the app then fetches again.
+
+    Times are RFC 3339. Weekdays count from 0 = Sunday. Clock times are
+    `"HH:MM"`, `"24:00"` meaning midnight at the end of the day.
+servers:
+  - url: /api/v1
+
+tags:
+  - name: auth
+  - name: persons
+  - name: requests
+  - name: devices
+  - name: settings
+
+paths:
+  /auth:
+    get:
+      tags: [auth]
+      summary: Sign-in state (no session needed)
+      security: []
+      responses:
+        "200":
+          description: State
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  setup_needed: { type: boolean, description: No parent login exists yet }
+                  setup_here: { type: boolean, description: Setup works without a code from this network }
+                  signed_in: { type: boolean }
+                  language: { type: string, example: de }
+  /auth/setup:
+    post:
+      tags: [auth]
+      summary: Create the first parent login and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/Credentials"
+                - type: object
+                  properties:
+                    code: { type: string, description: Setup code from the server log (outside the home network) }
+      responses:
+        "201": { description: Created and signed in }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "204": { description: Signed in, cookie set }
+        "401": { $ref: "#/components/responses/Error" }
+        "429":
+          description: Too many failed attempts; `Retry-After` says how long to wait
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Sign out this browser
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "204": { description: Signed out }
+
+  /me:
+    get:
+      tags: [auth]
+      summary: The signed-in parent
+      responses:
+        "200":
+          description: Parent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+                  language: { type: string, description: This browser's language }
+                  server_language: { type: string, description: Language of notifications }
+                  languages: { type: array, items: { type: string } }
+                  can_add_devices: { type: boolean, description: The add-computer wizard is set up }
+    patch:
+      tags: [auth]
+      summary: Set this browser's language
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language]
+              properties:
+                language: { type: string, example: en }
+      responses:
+        "204": { description: Saved }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /overview:
+    get:
+      tags: [persons]
+      summary: Everything the start screen shows
+      responses:
+        "200":
+          description: Overview
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  persons: { type: array, items: { $ref: "#/components/schemas/Person" } }
+                  requests: { type: array, items: { $ref: "#/components/schemas/Request" }, description: Open requests }
+                  problems: { type: array, items: { $ref: "#/components/schemas/Device" }, description: Computers offline or with errors }
+
+  /events:
+    get:
+      tags: [auth]
+      summary: Live updates (server-sent events)
+      description: |
+        Events: `hello` once at the start, `change` when the app should
+        fetch again, `signed_out` before the stream ends because the session
+        ended. A comment line `: ping` keeps the connection alive every 25 s.
+        Every `data` is `{}`.
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /persons:
+    get:
+      tags: [persons]
+      summary: All kids with today's state
+      responses:
+        "200":
+          description: Kids
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Person" } }
+    post:
+      tags: [persons]
+      summary: Add a kid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonDetail" }
+        "422": { $ref: "#/components/responses/Error" }
+  /persons/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      tags: [persons]
+      summary: One kid with rules and accounts
+      responses:
+        "200":
+          description: Kid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonDetail" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [persons]
+      summary: Change a kid's rules
+      description: Every field is optional; a missing one stays. `budget_min` null removes the daily limit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Rules" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonDetail" }
+        "400": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [persons]
+      summary: Remove a kid (their accounts become unmanaged)
+      responses:
+        "204": { description: Removed }
+  /persons/{id}/grant:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [persons]
+      summary: Give extra minutes today
+      description: Near or after the end of a time window the window is extended by the same minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              properties:
+                minutes: { type: integer, minimum: 1, maximum: 600 }
+      responses:
+        "200":
+          description: Granted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Grant" }
+        "422": { $ref: "#/components/responses/Error" }
+  /persons/{id}/lock:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [persons]
+      summary: Lock now
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                until: { type: [string, "null"], format: date-time, description: null or missing locks until unlocked }
+      responses:
+        "204": { description: Locked }
+        "422": { $ref: "#/components/responses/Error" }
+  /persons/{id}/unlock:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [persons]
+      summary: Lift a manual lock
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "204": { description: Unlocked }
+  /persons/{id}/requests-off:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [persons]
+      summary: Turn "no more requests today" on or off
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [off]
+              properties:
+                off: { type: boolean }
+      responses:
+        "204": { description: Saved }
+  /persons/{id}/schedule:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      tags: [persons]
+      summary: The weekly time windows
+      responses:
+        "200":
+          description: Schedule
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Schedule" }
+    put:
+      tags: [persons]
+      summary: Replace the weekly time windows
+      description: A day without windows is allowed all day. Windows of a day must not overlap; touching is fine.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Schedule" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Schedule" }
+        "422": { $ref: "#/components/responses/Error" }
+  /persons/{id}/schedule/copy:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [persons]
+      summary: Replace the schedule with another kid's
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from]
+              properties:
+                from: { type: integer, description: The other kid's id }
+      responses:
+        "200":
+          description: Copied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Schedule" }
+        "404": { $ref: "#/components/responses/Error" }
+  /persons/{id}/usage:
+    parameters:
+      - { $ref: "#/components/parameters/ID" }
+      - name: days
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 90, default: 7 }
+    get:
+      tags: [persons]
+      summary: Minutes per day and per app
+      responses:
+        "200":
+          description: Usage
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days:
+                    type: array
+                    description: Oldest first, today last
+                    items:
+                      type: object
+                      properties:
+                        start: { type: string, format: date-time }
+                        minutes: { type: integer }
+                  apps:
+                    type: array
+                    description: Most used first, at most 20
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string }
+                        name: { type: string }
+                        minutes: { type: integer }
+
+  /requests:
+    get:
+      tags: [requests]
+      summary: Requests for more time
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [open, done], default: open }
+      responses:
+        "200":
+          description: Requests (open ones up to 50, decided ones up to 100, newest first)
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Request" } }
+  /requests/{id}/decide:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [requests]
+      summary: Approve or deny a request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approve]
+              properties:
+                approve: { type: boolean }
+                minutes: { type: integer, minimum: 1, maximum: 600, description: Needed with approve }
+      responses:
+        "200":
+          description: Decided
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [approved, denied] }
+                  minutes: { type: integer }
+                  window_until: { type: string, format: date-time }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /devices:
+    get:
+      tags: [devices]
+      summary: All computers
+      responses:
+        "200":
+          description: Computers
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Device" } }
+  /devices/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      tags: [devices]
+      summary: One computer with accounts and recent events
+      responses:
+        "200":
+          description: Computer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceDetail" }
+    patch:
+      tags: [devices]
+      summary: Change updates and account assignments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                auto_updates: { type: boolean }
+                accounts: { type: array, items: { $ref: "#/components/schemas/Assign" } }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceDetail" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [devices]
+      summary: Forget a computer (the agent stays installed)
+      responses:
+        "204": { description: Removed }
+  /devices/{id}/uninstall:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      tags: [devices]
+      summary: Tell the agent to undo its changes and remove itself
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "202": { description: Sent with the next sync }
+
+  /wizard:
+    post:
+      tags: [devices]
+      summary: "Add a computer, step 1: connect over SSH and check it"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host]
+              properties:
+                host: { type: string }
+                user: { type: string, default: root }
+                sudo_password: { type: string, description: Only kept in memory until the install }
+      responses:
+        "201":
+          description: Connected; the run lives 15 minutes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wizard" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /wizard/{wid}:
+    parameters:
+      - name: wid
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [devices]
+      summary: "Step 3: poll until the agent has reported in"
+      responses:
+        "200":
+          description: Run
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wizard" }
+        "410": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [devices]
+      summary: "Step 2: assign accounts and install the agent"
+      description: Accounts not listed stay unmanaged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                accounts: { type: array, items: { $ref: "#/components/schemas/Assign" } }
+      responses:
+        "202":
+          description: Installed, waiting for the first report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wizard" }
+        "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /settings:
+    get:
+      tags: [settings]
+      summary: Server settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+    patch:
+      tags: [settings]
+      summary: Change server settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ntfy_url: { type: string }
+                ntfy_topic: { type: string }
+                ntfy_token: { type: string, description: Empty removes it }
+                public_url: { type: string }
+                language: { type: string }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "422": { $ref: "#/components/responses/Error" }
+  /parents:
+    get:
+      tags: [settings]
+      summary: Parent logins
+      responses:
+        "200":
+          description: Parents
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Parent" } }
+    post:
+      tags: [settings]
+      summary: Add a parent login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Parent" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /parents/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    delete:
+      tags: [settings]
+      summary: Remove a parent login (not your own); ends its sessions
+      responses:
+        "204": { description: Removed }
+        "409": { $ref: "#/components/responses/Error" }
+  /app-rules:
+    get:
+      tags: [settings]
+      summary: App recognition rules
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  built_in: { type: array, items: { $ref: "#/components/schemas/AppRule" } }
+                  custom: { type: array, items: { $ref: "#/components/schemas/AppRule" } }
+    post:
+      tags: [settings]
+      summary: Add an app rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppRule" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppRule" }
+        "422": { $ref: "#/components/responses/Error" }
+  /app-rules/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    delete:
+      tags: [settings]
+      summary: Remove an app rule
+      responses:
+        "204": { description: Removed }
+  /sessions:
+    get:
+      tags: [auth]
+      summary: Your signed-in browsers
+      responses:
+        "200":
+          description: Sessions, most recently used first
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Session" } }
+  /sessions/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    delete:
+      tags: [auth]
+      summary: Sign a browser out
+      responses:
+        "204": { description: Signed out }
+        "404": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: zeitly_session
+      description: Named `__Host-zeitly_session` over HTTPS.
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          description: Stable code
+          enum: [account, already_decided, already_set_up, bad_json, busy, cross_origin, internal, language, login_failed,
+            name_missing, not_found, out_of_range, parent_exists, password_short, person, reset, rule_invalid, rule_missing,
+            self_delete, setup_home_only, state, throttled, unauthorized, until_past, window_order, window_overlap,
+            window_time, wizard_check, wizard_connect, wizard_done, wizard_expired, wizard_input, wizard_install, wizard_off]
+        message: { type: string, description: A sentence in the request's language }
+    Credentials:
+      type: object
+      required: [name, password]
+      properties:
+        name: { type: string }
+        password: { type: string, minLength: 8 }
+    Person:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        accounts: { type: integer, description: Number of computer accounts }
+        today: { $ref: "#/components/schemas/Today" }
+    Today:
+      type: object
+      properties:
+        status: { type: string, enum: [active, locked, used_up, idle, offline] }
+        used_min: { type: integer }
+        granted_min: { type: integer, description: Extra minutes given today }
+        budget_min: { type: [integer, "null"], description: null means no daily limit }
+        left_min: { type: [integer, "null"], description: Budget left; null without a limit }
+        locked: { type: boolean, description: Locked by hand }
+        lock_until: { type: string, format: date-time }
+        requests_off: { type: boolean }
+        device: { type: string, description: Where the kid is active right now }
+        apps: { type: array, items: { type: string } }
+        window:
+          type: object
+          properties:
+            has_windows: { type: boolean }
+            open: { type: boolean, description: Inside a window, an extension or a day without windows }
+            end: { type: string, format: date-time, description: The current window ends then }
+            next: { type: string, format: date-time, description: Outside, the next window starts then }
+        ends_at: { type: string, format: date-time, description: When today's screen time ends if used without a break }
+        ends_by: { type: string, enum: [budget, window] }
+        note: { type: string, description: The same as a sentence }
+    Rules:
+      type: object
+      properties:
+        name: { type: string }
+        budget_min: { type: [integer, "null"], minimum: 0, maximum: 1440 }
+        reset: { type: string, example: "04:00", description: When the day starts }
+        net_lock: { type: boolean, description: Lock when the computer loses the network }
+        no_admin: { type: boolean, description: Remove admin rights from the kid's accounts }
+        updates_allowed: { type: boolean }
+        net_grace_min: { type: integer, minimum: 0, maximum: 120 }
+        net_countdown_min: { type: integer, minimum: 1, maximum: 240 }
+        request_daily_max: { type: integer, minimum: 0, maximum: 20, description: 0 means no limit }
+        request_cooldown_min: { type: integer, minimum: 0, maximum: 240 }
+    PersonDetail:
+      allOf:
+        - $ref: "#/components/schemas/Person"
+        - type: object
+          properties:
+            rules: { $ref: "#/components/schemas/Rules" }
+            account_list:
+              type: array
+              items:
+                type: object
+                properties:
+                  device_id: { type: integer }
+                  device: { type: string }
+                  uid: { type: integer }
+                  username: { type: string }
+            admin_warning: { type: boolean, description: The kid's accounts may have admin rights }
+    Grant:
+      type: object
+      properties:
+        minutes: { type: integer }
+        window_until: { type: string, format: date-time, description: The grant also extended the time window until then }
+    Schedule:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          description: Index 0 = Sunday
+          items:
+            type: array
+            items:
+              type: object
+              required: [from, to]
+              properties:
+                from: { type: string, example: "14:00" }
+                to: { type: string, example: "20:00" }
+    Request:
+      type: object
+      properties:
+        id: { type: integer }
+        person_id: { type: integer }
+        person: { type: string }
+        device_id: { type: integer }
+        device: { type: string }
+        minutes: { type: integer }
+        reason: { type: string }
+        status: { type: string, enum: [open, approved, denied, expired] }
+        granted_min: { type: integer }
+        decided_by: { type: string }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: string, format: date-time }
+    Device:
+      type: object
+      properties:
+        id: { type: integer }
+        hostname: { type: string }
+        ssh_host: { type: string }
+        ssh_user: { type: string }
+        agent_version: { type: string }
+        last_seen: { type: [string, "null"], format: date-time }
+        online: { type: boolean }
+        auto_updates: { type: boolean }
+        part_state: { type: string, enum: [ok, repaired, error, unknown] }
+        parts:
+          type: array
+          items:
+            type: object
+            properties:
+              part: { type: string }
+              state: { type: string }
+              detail: { type: string }
+        uninstall_pending: { type: boolean }
+    DeviceDetail:
+      allOf:
+        - $ref: "#/components/schemas/Device"
+        - type: object
+          properties:
+            accounts:
+              type: array
+              items:
+                type: object
+                properties:
+                  uid: { type: integer }
+                  username: { type: string }
+                  person_id: { type: [integer, "null"] }
+                  decided: { type: boolean, description: false while nobody chose for a new account }
+            events:
+              type: array
+              description: Newest first, at most 50
+              items:
+                type: object
+                properties:
+                  at: { type: string, format: date-time }
+                  kind: { type: string }
+                  text: { type: string, description: In the request's language }
+                  data: { type: object, additionalProperties: { type: string } }
+    Assign:
+      type: object
+      required: [uid]
+      properties:
+        uid: { type: integer }
+        person_id: { type: [integer, "null"], description: null leaves the account unmanaged }
+        new_person: { type: string, description: Create a kid of this name and assign it instead }
+    Wizard:
+      type: object
+      properties:
+        id: { type: string }
+        host: { type: string }
+        user: { type: string }
+        hostname: { type: string }
+        missing: { type: array, items: { type: string }, description: Prerequisites the installer adds }
+        accounts:
+          type: array
+          items:
+            type: object
+            properties:
+              uid: { type: integer }
+              username: { type: string }
+              suggest: { type: string, description: A kid's name made from the user name }
+        device_id: { type: integer }
+        reported: { type: boolean }
+        timed_out: { type: boolean, description: No report two minutes after the install }
+        device: { $ref: "#/components/schemas/Device" }
+    Settings:
+      type: object
+      properties:
+        ntfy_url: { type: string }
+        ntfy_topic: { type: string }
+        ntfy_token_set: { type: boolean, description: The token itself is never sent back }
+        public_url: { type: string }
+        language: { type: string, description: Language of notifications }
+        languages: { type: array, items: { type: string } }
+        ssh_key: { type: string, description: The server's authorized_keys line }
+    Parent:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        self: { type: boolean }
+    AppRule:
+      type: object
+      required: [key, name, cmdline_regex]
+      properties:
+        id: { type: integer, description: Missing for built-in rules }
+        key: { type: string }
+        name: { type: string }
+        scope_prefix: { type: string }
+        cmdline_regex: { type: string }
+    Session:
+      type: object
+      properties:
+        id: { type: integer }
+        created: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        expires: { type: string, format: date-time }
+        user_agent: { type: string }
+        current: { type: boolean }
+
+security:
+  - session: []
