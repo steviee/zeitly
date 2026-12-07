@@ -73,7 +73,7 @@
 	"lock.hint": "The computer locks right away. Your kid sees that you locked it.",
 	"lock.now": "Lock now",
 	"lock.title": "Lock {0}",
-	"lock.until": "Until",
+	"lock.until": "Lock until",
 	"lock.until_label": "Lock until (time)",
 	"login.name": "Name",
 	"login.password": "Password",

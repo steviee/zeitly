@@ -208,6 +208,11 @@ Per parent and per device (phone, laptop) in settings: on/off per row.
 
 ## 8. App structure and UX
 
+Every screen is made for phones first (Stephan, 2026-12-07): it works one-handed at
+320 px width, tap targets are at least 44 px, yes/no settings are switches whose whole
+row toggles, long forms keep their save button in reach, and nothing scrolls sideways.
+Wide screens get the same screens with a side bar.
+
 Guidelines followed: Apple Human Interface Guidelines and Material 3 for mobile layout,
 WCAG 2.2 AA, web.dev PWA checklist. In practice:
 
@@ -334,7 +339,7 @@ erlauben") and „Zeitplan von … kopieren". The old Go template UI gets no win
 | 2 | `/api/v1` with tests and OpenAPI, SSE events. **Built:** [`docs/api/openapi.yaml`](../api/openapi.yaml); the add-computer wizard lives under `/api/v1/wizard`. | 1½ days |
 | 3 | PWA: shell, sign-in (password, passkeys), Heute, Anfragen, person page incl. Zeitplan, Geräte, Einstellungen, i18n. Split in two: **3a built** in [`web/`](../../web), served at `/app/` beside the old UI: everything with password sign-in, installable (manifest, icons with the whole wordmark, offline shell). **3b next:** passkeys and invites for a second parent. | 3–4 days |
 | 4 | Web Push, push settings, ntfy removed | 1–1½ days |
-| 5 | Old template UI removed, README, screenshots, acceptance round on elios and two phones (iPhone home-screen app, Android Chrome) | 1 day |
+| 5 | Old template UI removed and the app moved from `/app/` to `/` (Stephan, 2026-12-07: the app is reached directly at `/`; `/app/…` then redirects there, and the manifest's `id`, `start_url` and `scope` change with it, so installed copies keep working), README, screenshots, acceptance round on elios and two phones (iPhone home-screen app, Android Chrome) | 1 day |
 
 About 8–10 working days in total. Each phase ends deployed on the VPS and checked on
 elios; each phase is its own PR.

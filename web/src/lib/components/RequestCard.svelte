@@ -53,6 +53,8 @@
 		min-height: 2.75rem;
 	}
 	.answers button:not(.asked):not(.secondary) {
-		background: color-mix(in srgb, var(--accent) 70%, var(--card));
+		background: transparent;
+		color: var(--accent);
+		box-shadow: inset 0 0 0 2px var(--accent);
 	}
 </style>

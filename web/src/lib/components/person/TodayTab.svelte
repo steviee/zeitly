@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { get, post, type PersonDetail, type TimelineEntry } from '../../api.ts';
+	import { get, post, type PersonDetail, type Request, type TimelineEntry } from '../../api.ts';
 	import { grant, unlock } from '../../actions.ts';
 	import { dur, hm, locale, t } from '../../i18n.svelte.ts';
 	import { live } from '../../state.svelte.ts';
@@ -9,6 +9,7 @@
 	import DayBar from '../DayBar.svelte';
 	import Icon from '../Icon.svelte';
 	import LockSheet from '../LockSheet.svelte';
+	import RequestCard from '../RequestCard.svelte';
 
 	let { person, changed }: { person: PersonDetail; changed: () => void } = $props();
 
@@ -16,6 +17,15 @@
 	let lockOpen = $state(false);
 	let dayOffset = $state(0); // 0 today, 1 yesterday, …
 	let entries = $state<TimelineEntry[] | null>(null);
+	let requests = $state<Request[]>([]);
+
+	// The kid's open requests, answerable right here too.
+	$effect(() => {
+		live.tick;
+		get<Request[]>('/requests')
+			.then((r) => (requests = r.filter((q) => q.person_id === person.id)))
+			.catch(() => {});
+	});
 
 	let d = $derived(person.today);
 	let st = $derived(statusView(d));
@@ -61,6 +71,10 @@
 		ended: 'off'
 	};
 </script>
+
+{#each requests as req (req.id)}
+	<RequestCard {req} done={changed} />
+{/each}
 
 <section class="card">
 	<p class="status tone-{st.tone}"><Icon name={st.icon} /> {st.word}</p>
@@ -175,9 +189,14 @@
 	}
 	.head {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: center;
 		gap: 0.5rem;
+	}
+	.head select {
+		flex: 1 1 9rem;
+		max-width: 16rem;
 	}
 	.head h2 {
 		margin: 0;
