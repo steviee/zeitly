@@ -25,7 +25,7 @@ Out of scope: the child side (top bar indicator, status window on the PC) stays 
 ```
   phone / laptop (PWA)                     home network / tailnet
   ─────────────────────        ┌──────────────────────────────────────────────┐
-   https://zeitly.deltacity.org │ reverse proxy :443 (TLS, Stephan's)          │
+   https://zeitly.example.org   │ reverse proxy :443 (TLS, Stephan's)          │
           │  UI + /api/v1       │      │                                       │
           └────────────────────▶│      ▼                                       │
    ◀── Web Push (Apple/Google/  │ zeitly-server :8080  PWA files, /api/v1, SSE │
@@ -42,7 +42,7 @@ Out of scope: the child side (top bar indicator, status window on the PC) stays 
 - **Outbound:** the server sends Web Push to the browser vendors' push services (HTTPS
   to `*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`).
   That needs outbound internet from the VPS, nothing inbound.
-- This fits the current setup: the phone only talks to `zeitly.deltacity.org`; all
+- This fits the current setup: the phone only talks to `zeitly.example.org`; all
   nodes talk to each other directly in the LAN (later Tailscale, see README roadmap).
   Running zeitly itself in the tailnet (`tsnet`) stays a later option; it would replace
   the proxy, not this design.
@@ -103,7 +103,7 @@ Build and delivery:
   and in all current browsers; needs HTTPS with a real certificate, which the proxy provides.
 - **Password stays** as fallback and for the first setup (argon2id as today), with the
   throttling from 2.1. Several passkeys per parent; list and delete them in settings.
-- RP ID is the public host name (`zeitly.deltacity.org`), taken from `ZEITLY_PUBLIC_URL`.
+- RP ID is the public host name (`zeitly.example.org`), taken from `ZEITLY_PUBLIC_URL`.
   Changing the host name invalidates passkeys; the settings page says so.
 - **Setup** (first parent) as today, but only from the LAN or with a setup code printed
   in the server log, so nobody on the internet can claim a fresh installation.
