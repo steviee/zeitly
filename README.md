@@ -92,7 +92,7 @@ talk about screen time, not for locking down an adversary.
 ```
 
 - **zeitly-server** runs as a single Docker container in your home network: the web UI,
-  a JSON API for the parent app ([OpenAPI](docs/api/openapi.yaml), with live updates
+  the parent app at `/app/` (an installable web app, see below), a JSON API for it ([OpenAPI](docs/api/openapi.yaml), with live updates
   over server-sent events), the API for the agents (HTTPS with a pinned self-signed
   certificate) and a SQLite database.
 - **zeitly-agent** runs on every PC. It counts minutes per account and app from the
@@ -178,7 +178,11 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
       ([spec](docs/specs/2026-12-07-pwa-and-web-push.md)). Done so far: the JSON API
       `/api/v1` ([OpenAPI](docs/api/openapi.yaml)) with live updates, answering a request
       straight from a notification, a day's chronicle per kid, and signed-in browsers
-      that can be listed and signed out. Next: the app itself, then Web Push.
+      that can be listed and signed out, and the app itself at `/app/` (SvelteKit, in
+      [`web/`](web)): Heute with one card per kid, requests, a kid's day, schedule,
+      history and rules, adding PCs, settings; installable, German and English.
+      Next: passkeys and invites for a second parent, then Web Push, then the app
+      replaces the old web UI at `/`.
 - [ ] **zeitly on your phone, from anywhere — via Tailscale.** Answer requests and lock
       PCs while you're out, without opening a single port:
       - the server joins your tailnet itself (`tsnet`) and gets a real HTTPS certificate
@@ -199,6 +203,12 @@ make test   # go vet and go test -race
 make all    # bin/zeitly-agent and bin/zeitly-server, static binaries
 make image  # Docker image
 ```
+
+The parent app lives in [`web/`](web) (SvelteKit, Svelte 5, static build). `npm run build`
+writes it into `internal/server/webapp/dist/app`, which the server embeds; the Docker
+image builds it in a Node stage. While working on it, `npm run dev` serves it with hot
+reload and forwards `/api` to a running server (`ZEITLY_DEV_API`, default
+`http://localhost:8080`). `npm run check` type-checks it.
 
 Both binaries are static (`CGO_ENABLED=0`). On the PCs the agent only needs systemd,
 logind, NetworkManager, `notify-send`, `zenity` and `runuser`. Some agent packages are
