@@ -255,6 +255,20 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Grant" }
         "422": { $ref: "#/components/responses/Error" }
+  /persons/{id}/grants/{gid}:
+    parameters:
+      - { $ref: "#/components/parameters/ID" }
+      - name: gid
+        in: path
+        required: true
+        schema: { type: integer }
+    delete:
+      tags: [persons]
+      summary: Undo a grant
+      description: Only within two minutes of the grant (the app offers „Rückgängig" for 10 seconds).
+      responses:
+        "204": { description: Taken back }
+        "409": { $ref: "#/components/responses/Error" }
   /persons/{id}/lock:
     parameters: [{ $ref: "#/components/parameters/ID" }]
     post:
@@ -381,6 +395,40 @@ paths:
                         name: { type: string }
                         minutes: { type: integer }
 
+  /persons/{id}/timeline:
+    parameters:
+      - { $ref: "#/components/parameters/ID" }
+      - name: day
+        in: query
+        description: The day that starts at the kid's reset time on this date; default today
+        schema: { type: string, format: date }
+    get:
+      tags: [persons]
+      summary: What happened on one of the kid's days, in plain words
+      responses:
+        "200":
+          description: Chronicle, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  day: { type: string, format: date-time, description: The day's start }
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        at: { type: string, format: date-time }
+                        until: { type: string, format: date-time, description: End of a span of use, a lock or a window extension }
+                        kind: { type: string, enum: [used, grant, lock, unlock, request, approved, denied, locked, ended] }
+                        by: { type: string, description: The parent, or "push" for a decision from a notification }
+                        minutes: { type: integer }
+                        reason: { type: string, description: Lock reason code or the child's words }
+                        device: { type: string }
+                        text: { type: string, description: The whole line in the request's language }
+        "422": { $ref: "#/components/responses/Error" }
+
   /requests:
     get:
       tags: [requests]
@@ -404,24 +452,44 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [approve]
-              properties:
-                approve: { type: boolean }
-                minutes: { type: integer, minimum: 1, maximum: 600, description: Needed with approve }
+            schema: { $ref: "#/components/schemas/Decide" }
+      responses:
+        "200": { $ref: "#/components/responses/Decision" }
+        "409": { $ref: "#/components/responses/Decided" }
+
+  /action/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        description: The one-time token from a notification (valid while the request is open, at most 12 h)
+        schema: { type: string }
+    get:
+      tags: [requests]
+      summary: The request behind a notification (no session needed)
+      security: []
       responses:
         "200":
-          description: Decided
+          description: Open request
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  status: { type: string, enum: [approved, denied] }
-                  minutes: { type: integer }
-                  window_until: { type: string, format: date-time }
-        "409": { $ref: "#/components/responses/Error" }
+              schema: { $ref: "#/components/schemas/Request" }
+        "409": { $ref: "#/components/responses/Decided" }
+        "410": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [requests]
+      summary: Decide with the notification's token (no session needed)
+      description: Recorded as decided by "push", or by the parent if a session cookie comes along.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Decide" }
+      responses:
+        "200": { $ref: "#/components/responses/Decision" }
+        "409": { $ref: "#/components/responses/Decided" }
+        "410": { $ref: "#/components/responses/Error" }
 
   /devices:
     get:
@@ -682,6 +750,26 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    Decision:
+      description: Decided
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status: { type: string, enum: [approved, denied] }
+              minutes: { type: integer }
+              window_until: { type: string, format: date-time }
+    Decided:
+      description: Someone else decided first; the message names who and what
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Error"
+              - type: object
+                properties:
+                  request: { $ref: "#/components/schemas/Request" }
   schemas:
     Error:
       type: object
@@ -690,9 +778,9 @@ components:
         error:
           type: string
           description: Stable code
-          enum: [account, already_decided, already_set_up, bad_json, busy, cross_origin, internal, language, login_failed,
+          enum: [account, action_gone, already_decided, already_set_up, bad_json, busy, cross_origin, day, internal, language, login_failed,
             name_missing, not_found, out_of_range, parent_exists, password_short, person, reset, rule_invalid, rule_missing,
-            self_delete, setup_home_only, state, throttled, unauthorized, until_past, window_order, window_overlap,
+            self_delete, setup_home_only, state, throttled, unauthorized, undo_too_late, until_past, window_order, window_overlap,
             window_time, wizard_check, wizard_connect, wizard_done, wizard_expired, wizard_input, wizard_install, wizard_off]
         message: { type: string, description: A sentence in the request's language }
     Credentials:
@@ -760,9 +848,16 @@ components:
                   uid: { type: integer }
                   username: { type: string }
             admin_warning: { type: boolean, description: The kid's accounts may have admin rights }
+    Decide:
+      type: object
+      required: [approve]
+      properties:
+        approve: { type: boolean }
+        minutes: { type: integer, minimum: 1, maximum: 600, description: Needed with approve }
     Grant:
       type: object
       properties:
+        id: { type: integer, description: For undo }
         minutes: { type: integer }
         window_until: { type: string, format: date-time, description: The grant also extended the time window until then }
     Schedule:

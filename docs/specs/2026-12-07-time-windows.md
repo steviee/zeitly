@@ -203,6 +203,11 @@ The person row gets the window state as a second line when restricted today
 When a grant opens a window, the event and the ntfy confirmation say so: „+30 Minuten,
 Zeitfenster bis 20:25 verlängert".
 
+### 8.5 In the parent app
+
+The PWA spec (section 8.3) changes two details for the app: days are picked as chips
+with the shortcuts „Mo–Fr" and „Sa–So", and midnight is a switch „bis Mitternacht".
+
 ## 9. Edge cases
 
 - **Clock:** the agent uses its local clock; the existing clock-skew event (> 5 min
