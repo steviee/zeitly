@@ -39,6 +39,12 @@ zeitly fixes that:
   or the status menu; you approve +15 / +30 or decline in the web UI or straight from a
   push notification ([ntfy](https://ntfy.sh)).
 - **Lock now.** One click locks a kid's session on every PC, until a time you choose.
+- **Time windows.** Say *when* screen time is allowed, per weekday and with several
+  windows a day ("07:00–08:00, 14:00–20:00"), so there's no gaming before school and a
+  forced break at dinner. Outside a window the PC locks like when the budget is used
+  up, with warnings that name the time ("Screen time ends at 20:00"). Kids can still
+  ask, and a +30 after the window end extends the window too. Days without windows are
+  free.
 - **Fair warnings, no surprises.** The remaining time sits in the top bar; warnings at
   10, 5 and 1 minute; then the screen locks and the session ends two minutes later.
 - **Works offline.** Each PC enforces the rules on its own. Pulling the network cable
@@ -164,7 +170,10 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
       SSH provisioning, and a prebuilt server image on GitHub Container Registry.
 - [ ] **Arch Linux + GNOME in general,** tested beyond CachyOS (plain Arch, EndeavourOS).
 - [ ] **Weekly budget** in addition to the daily limit; per-weekday limits.
-- [ ] **Time windows** ("not after 21:00", "not before school").
+- [x] **Time windows** ("not after 21:00", "not before school"): enforced on the PCs,
+      with warnings, login denial and extension by grants. Setting them up comes with
+      the parent app below; until then they are stored per person in the database
+      ([spec](docs/specs/2026-12-07-time-windows.md)).
 - [ ] **zeitly on your phone, from anywhere — via Tailscale.** Answer requests and lock
       PCs while you're out, without opening a single port:
       - the server joins your tailnet itself (`tsnet`) and gets a real HTTPS certificate

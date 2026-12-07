@@ -91,6 +91,12 @@ type Input struct {
 	DayStart       time.Time // start of the current zeitly day
 	NextReset      time.Time // start of the next day, for "Back at …"
 	Lang           i18n.Lang // language of the account's texts
+	// WindowEnd is set when a time window ends before the budget: the
+	// warnings then name this time.
+	WindowEnd time.Time
+	// NextAllowed is the next window start while locked by a window, for
+	// "Back at …"; zero if none in sight.
+	NextAllowed time.Time
 }
 
 // Memory is the persisted memory per account.
@@ -185,9 +191,13 @@ func (e *Enforcer) Step(in Input) []Action {
 
 	rearm(budgetThresholds, in.RemainingMin, mem.WarnedAt)
 	if crossed(budgetThresholds, in.RemainingMin, mem.WarnedAt) {
+		title := in.Lang.T("agent.warn.title", minutes(in.Lang, in.RemainingMin))
+		if !in.WindowEnd.IsZero() {
+			title = in.Lang.T("agent.warn.window.title", in.WindowEnd.In(in.Now.Location()).Format("15:04"), minutes(in.Lang, in.RemainingMin))
+		}
 		acts = append(acts, Action{
 			Kind: Notify, UID: in.UID,
-			Title:         in.Lang.T("agent.warn.title", minutes(in.Lang, in.RemainingMin)),
+			Title:         title,
 			Body:          in.Lang.T("agent.warn.body"),
 			RequestButton: in.RequestAllowed,
 			Lang:          in.Lang,
@@ -225,10 +235,13 @@ func (e *Enforcer) locked(in Input, mem *Memory, sessions []Session) []Action {
 	}
 	if newLock {
 		title, body := lockText(in)
-		// After the budget runs out the child can still ask for more time
-		// (not during a manual or network lock).
-		req := in.Verdict == budget.LockedBudget && in.RequestAllowed
-		if req {
+		// After the budget runs out or outside a time window the child can
+		// still ask for more time (not during a manual or network lock).
+		req := Askable(in.Verdict) && in.RequestAllowed
+		switch {
+		case req && in.Verdict == budget.LockedWindow:
+			body += " " + in.Lang.T("agent.lock.can_request")
+		case req:
 			body = in.Lang.T("agent.lock.can_request")
 		}
 		acts = append(acts, Action{Kind: Notify, UID: in.UID, Title: title, Body: body, RequestButton: req, Lang: in.Lang})
@@ -266,8 +279,16 @@ func unlocked(s Session, at int64, now time.Time) bool {
 	return s.Graphical && !s.Locked && now.Sub(time.Unix(at, 0)) >= RelockAfter
 }
 
-func terminateAfter(in Input) time.Duration {
-	if in.RequestOpen && in.Verdict == budget.LockedBudget {
+func terminateAfter(in Input) time.Duration { return GraceFor(in.Verdict, in.RequestOpen) }
+
+// Askable reports whether a child may ask for more time under verdict v:
+// after the budget runs out and outside a time window.
+func Askable(v budget.Verdict) bool { return v == budget.LockedBudget || v == budget.LockedWindow }
+
+// GraceFor is how long a locked session lives before it is ended: longer
+// while a request the child may ask is waiting for the parents.
+func GraceFor(v budget.Verdict, requestOpen bool) time.Duration {
+	if requestOpen && Askable(v) {
 		return TerminateAfterRequest
 	}
 	return TerminateAfter
@@ -280,6 +301,11 @@ func lockText(in Input) (title, body string) {
 		return l.T("agent.lock.manual.title"), l.T("agent.lock.manual.body")
 	case budget.LockedNetwork:
 		return l.T("agent.net.title"), l.T("agent.lock.network.body")
+	case budget.LockedWindow:
+		if in.NextAllowed.IsZero() {
+			return l.T("agent.lock.window.title"), l.T("agent.lock.window.none")
+		}
+		return l.T("agent.lock.window.title"), l.T("agent.lock.window.body", l.When(in.Now, in.NextAllowed))
 	}
 	return l.T("agent.lock.budget.title"), l.T("agent.lock.budget.body", in.NextReset.Format("15:04"))
 }

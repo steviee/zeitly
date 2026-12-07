@@ -14,6 +14,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Lang is a supported UI language.
@@ -171,4 +172,22 @@ func (l Lang) Catalog(prefix string) map[string]string {
 		}
 	}
 	return out
+}
+
+// When phrases a coming moment t relative to now for "Back …" sentences:
+// "ab 14:00" / "ab morgen 07:00" / "ab Montag 07:00" in German, "at 14:00"
+// / "tomorrow at 07:00" / "on Monday at 07:00" in English. t is shown in
+// now's location.
+func (l Lang) When(now, t time.Time) string {
+	t = t.In(now.Location())
+	clock := t.Format("15:04")
+	y, m, d := now.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	switch {
+	case t.Before(today.AddDate(0, 0, 1)):
+		return l.T("agent.when.today", clock)
+	case t.Before(today.AddDate(0, 0, 2)):
+		return l.T("agent.when.tomorrow", clock)
+	}
+	return l.T("agent.when.weekday", l.T(fmt.Sprintf("agent.weekday.%d", int(t.Weekday()))), clock)
 }

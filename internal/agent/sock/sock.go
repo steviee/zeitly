@@ -66,6 +66,12 @@ type Detail struct {
 	// GraceUntil: the session is locked and will be ended at this time
 	// (Unix seconds); 0 = not locked.
 	GraceUntil int64 `json:"grace_until,omitempty"`
+	// WindowEnd: a time window ends before the budget, at this time; the
+	// remaining time counts down to it (Unix seconds, 0 = not so).
+	WindowEnd int64 `json:"window_end,omitempty"`
+	// WindowNext: locked outside the time windows until this time (Unix
+	// seconds, 0 = not so or no start in sight).
+	WindowNext int64 `json:"window_next,omitempty"`
 	// The last decision on a request of this account since the agent
 	// started: "approved" or "denied", minutes granted, Unix seconds.
 	Decision        string `json:"decision,omitempty"`

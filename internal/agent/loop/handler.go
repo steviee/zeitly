@@ -103,7 +103,7 @@ func (l *Loop) pamDecision(now time.Time, uid int, lang i18n.Lang) (bool, string
 	if !ok || uid == 0 || !ev.verdict.Locked() {
 		return true, ""
 	}
-	return false, state.PamMessage(lang, ev.verdict, budget.NextDayStart(now, ev.rules.ResetHHMM))
+	return false, state.PamMessage(lang, ev.verdict, now, budget.NextDayStart(now, ev.rules.ResetHHMM), ev.nextOpen)
 }
 
 func (l *Loop) Reconcile() error {
@@ -144,20 +144,22 @@ func (l *Loop) StatusDetail(uid int) sock.Detail {
 		Choices:       sys.RequestChoices,
 		ResetAt:       budget.NextDayStart(now, r.ResetHHMM).Unix(),
 	}
-	if !ev.unlimited && r.DailyBudgetMin != nil {
+	if r.DailyBudgetMin != nil {
 		d.BudgetMin = *r.DailyBudgetMin + r.GrantedMin
-		d.UsedMin = max(d.BudgetMin-ev.remaining, 0)
+		d.UsedMin = min(r.UsedMin+l.State.LocalSince(uid, now), d.BudgetMin)
 		d.NextBudgetMin = *r.DailyBudgetMin
+	}
+	if !ev.windowEnd.IsZero() {
+		d.WindowEnd = ev.windowEnd.Unix()
+	}
+	if !ev.nextOpen.IsZero() {
+		d.WindowNext = ev.nextOpen.Unix()
 	}
 	if r.RequestOpen {
 		d.RequestMinutes, d.RequestSentAt = r.RequestMinutes, r.RequestSentAt
 	}
 	if m := l.State.Enforce[uid]; m != nil && m.LockedAt != 0 && ev.verdict.Locked() {
-		after := enforce.TerminateAfter
-		if r.RequestOpen && ev.verdict == budget.LockedBudget {
-			after = enforce.TerminateAfterRequest
-		}
-		d.GraceUntil = time.Unix(m.LockedAt, 0).Add(after).Unix()
+		d.GraceUntil = time.Unix(m.LockedAt, 0).Add(enforce.GraceFor(ev.verdict, r.RequestOpen)).Unix()
 	}
 	if dec, ok := l.decisions[uid]; ok {
 		d.Decision, d.DecisionMinutes, d.DecisionAt = dec.status, dec.minutes, dec.at.Unix()

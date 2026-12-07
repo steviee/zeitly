@@ -19,6 +19,9 @@ const (
 	LockedManual
 	LockedNetwork
 	LockedBudget
+	// LockedWindow: outside the person's time windows. Appended at the
+	// end so the numbers of the others stay the same.
+	LockedWindow
 )
 
 func (v Verdict) String() string {
@@ -31,6 +34,8 @@ func (v Verdict) String() string {
 		return "locked_network"
 	case LockedBudget:
 		return "locked_budget"
+	case LockedWindow:
+		return "locked_window"
 	}
 	return "unknown"
 }
@@ -66,9 +71,17 @@ func NextDayStart(now time.Time, resetHHMM string) time.Time {
 	return time.Date(y, mo, d+1, h, m, 0, 0, now.Location())
 }
 
-// Remaining returns the remaining minutes of the day. localUnsyncedMin are
-// minutes counted locally that the server does not know yet. Never negative.
-func Remaining(r protocol.AccountRules, localUnsyncedMin int) (min int, unlimited bool) {
+// Remaining returns the remaining minutes at now: the remaining budget of
+// the day, capped by the end of the current time window. localUnsyncedMin
+// are minutes counted locally that the server does not know yet. Never
+// negative; 0 outside a window.
+func Remaining(now time.Time, r protocol.AccountRules, localUnsyncedMin int) (min int, unlimited bool) {
+	st := StatusAt(now, r, localUnsyncedMin)
+	return st.Remaining, st.Unlimited
+}
+
+// budgetRemaining is the remaining budget alone, without windows.
+func budgetRemaining(r protocol.AccountRules, localUnsyncedMin int) (min int, unlimited bool) {
 	if r.DailyBudgetMin == nil {
 		return 0, true
 	}
@@ -84,9 +97,9 @@ func ManualLockActive(now time.Time, r protocol.AccountRules) bool {
 	return r.ManualLock && (r.ManualLockUntil == 0 || now.Unix() < r.ManualLockUntil)
 }
 
-// Evaluate decides for an account. Precedence: manual lock > network >
-// budget. Unmanaged accounts are always allowed; accounts without a limit
-// are only locked manually.
+// Evaluate decides for an account. Precedence: manual lock > time window
+// > network > budget. Unmanaged accounts are always allowed; accounts
+// without a budget are only locked manually or by a window.
 func Evaluate(now time.Time, r protocol.AccountRules, localUnsyncedMin int, netExpired bool) Verdict {
 	if !r.Managed {
 		return Allowed
@@ -94,7 +107,10 @@ func Evaluate(now time.Time, r protocol.AccountRules, localUnsyncedMin int, netE
 	if ManualLockActive(now, r) {
 		return LockedManual
 	}
-	rem, unlimited := Remaining(r, localUnsyncedMin)
+	if st := Windows(now, r.Windows, r.WindowExtUntil); !st.Open {
+		return LockedWindow
+	}
+	rem, unlimited := budgetRemaining(r, localUnsyncedMin)
 	if unlimited {
 		return Allowed
 	}

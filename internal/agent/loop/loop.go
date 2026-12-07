@@ -409,7 +409,7 @@ func (l *Loop) updateNet(now time.Time) {
 		all, any := true, false
 		for uid := range l.State.Rules {
 			r, ok := l.managed(uid, now)
-			if _, unlimited := budget.Remaining(r, 0); !ok || unlimited {
+			if !ok || r.DailyBudgetMin == nil { // the network rule only applies with a budget
 				continue
 			}
 			any = true
@@ -437,6 +437,8 @@ type evaluation struct {
 	verdict   budget.Verdict
 	remaining int
 	unlimited bool
+	windowEnd time.Time // the window ends before the budget
+	nextOpen  time.Time // next window start while locked by a window
 	phase     netwatch.Phase
 	netLeft   time.Duration
 }
@@ -449,7 +451,8 @@ func (l *Loop) evaluate(now time.Time, uid int) (evaluation, bool) {
 	local := l.State.LocalSince(uid, now)
 	tr := l.tracker(r)
 	ev := evaluation{rules: r, phase: tr.Phase(now), netLeft: tr.CountdownLeft(now)}
-	ev.remaining, ev.unlimited = budget.Remaining(r, local)
+	st := budget.StatusAt(now, r, local)
+	ev.remaining, ev.unlimited, ev.windowEnd, ev.nextOpen = st.Remaining, st.Unlimited, st.WindowEnd, st.Next
 	ev.verdict = budget.Evaluate(now, r, local, ev.phase == netwatch.Expired)
 	return ev, true
 }
@@ -479,6 +482,8 @@ func (l *Loop) enforce(now time.Time, sessions []enforce.Session) []func() {
 			DayStart:       budget.DayStart(now, ev.rules.ResetHHMM),
 			NextReset:      budget.NextDayStart(now, ev.rules.ResetHHMM),
 			Lang:           l.langOf(uid),
+			WindowEnd:      ev.windowEnd,
+			NextAllowed:    ev.nextOpen,
 		}
 		for _, a := range l.enf.Step(in) {
 			later = append(later, l.act(now, a, ev.verdict)...)
