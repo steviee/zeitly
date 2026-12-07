@@ -71,8 +71,10 @@ func CheckPassword(hash, pw string) bool {
 
 const (
 	sessionCookie = "zeitly_session"
-	csrfCookie    = "zeitly_csrf" // for forms before login
-	sessionTTL    = 30 * 24 * time.Hour
+	csrfCookie    = "zeitly_csrf"        // for forms before login
+	sessionTTL    = 30 * 24 * time.Hour  // unused for this long, a session ends
+	sessionMax    = 180 * 24 * time.Hour // and after this long in any case
+	sessionTouch  = time.Hour            // how often last use and expiry are written
 )
 
 func randomHex(n int) string {
@@ -112,8 +114,21 @@ func (s *Server) session(r *http.Request) (store.Session, bool) {
 	if err != nil || c.Value == "" {
 		return store.Session{}, false
 	}
-	se, err := s.Store.SessionByToken(hashToken(c.Value), s.now())
-	return se, err == nil
+	now := s.now()
+	se, err := s.Store.SessionByToken(hashToken(c.Value), now)
+	if err != nil {
+		return store.Session{}, false
+	}
+	if now.Sub(se.LastSeen) >= sessionTouch {
+		exp := now.Add(sessionTTL)
+		if limit := se.Created.Add(sessionMax); se.Created.Unix() > 0 && exp.After(limit) {
+			exp = limit
+		}
+		if err := s.Store.TouchSession(se.ID, now, exp); err == nil {
+			se.LastSeen, se.Expires = now, exp
+		}
+	}
+	return se, true
 }
 
 func sameToken(a, b string) bool {
@@ -165,7 +180,7 @@ func (s *Server) anonCSRFOK(r *http.Request) bool {
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, adminID int64) error {
 	tok := randomHex(32)
 	exp := s.now().Add(sessionTTL)
-	if err := s.Store.CreateSession(hashToken(tok), adminID, randomHex(16), exp); err != nil {
+	if err := s.Store.CreateSession(hashToken(tok), adminID, randomHex(16), exp, s.now(), r.UserAgent()); err != nil {
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{

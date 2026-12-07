@@ -68,33 +68,89 @@ func (s *Store) SetAdminPassword(id int64, hash string) error {
 
 // Session is a login to the web UI.
 type Session struct {
+	ID        int64
 	AdminID   int64
 	AdminName string
 	CSRF      string
 	Expires   time.Time
+	Created   time.Time
+	LastSeen  time.Time
+	UserAgent string
 }
 
 // CreateSession stores a session under the hash of its token.
-func (s *Store) CreateSession(tokenHash string, adminID int64, csrf string, expires time.Time) error {
-	_, err := s.db.Exec(`INSERT INTO admin_session(token_hash, admin_id, csrf, expires_at) VALUES (?, ?, ?, ?)`,
-		tokenHash, adminID, csrf, expires.Unix())
+func (s *Store) CreateSession(tokenHash string, adminID int64, csrf string, expires, now time.Time, userAgent string) error {
+	_, err := s.db.Exec(`INSERT INTO admin_session(token_hash, admin_id, csrf, expires_at, created_at, last_seen, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		tokenHash, adminID, csrf, expires.Unix(), now.Unix(), now.Unix(), truncate(userAgent, 300))
 	return err
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+const sessionCols = `s.id, s.admin_id, a.name, s.csrf, s.expires_at, s.created_at, s.last_seen, s.user_agent`
+
+func scanSession(row interface{ Scan(...any) error }) (Session, error) {
+	var se Session
+	var exp, created, seen int64
+	err := row.Scan(&se.ID, &se.AdminID, &se.AdminName, &se.CSRF, &exp, &created, &seen, &se.UserAgent)
+	se.Expires, se.Created, se.LastSeen = time.Unix(exp, 0), time.Unix(created, 0), time.Unix(seen, 0)
+	return se, err
 }
 
 // SessionByToken returns a valid session, otherwise ErrNotFound.
 func (s *Store) SessionByToken(tokenHash string, now time.Time) (Session, error) {
-	var se Session
-	var exp int64
-	err := s.db.QueryRow(`SELECT s.admin_id, a.name, s.csrf, s.expires_at FROM admin_session s JOIN admin a ON a.id = s.admin_id
-		WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash, now.Unix()).Scan(&se.AdminID, &se.AdminName, &se.CSRF, &exp)
-	se.Expires = time.Unix(exp, 0)
+	se, err := scanSession(s.db.QueryRow(`SELECT `+sessionCols+` FROM admin_session s JOIN admin a ON a.id = s.admin_id
+		WHERE s.token_hash = ? AND s.expires_at > ?`, tokenHash, now.Unix()))
 	return se, notFound(err)
+}
+
+// TouchSession records a use of a session and moves its expiry to
+// expires (rolling expiry; the caller caps it).
+func (s *Store) TouchSession(id int64, now, expires time.Time) error {
+	_, err := s.db.Exec(`UPDATE admin_session SET last_seen = ?, expires_at = ? WHERE id = ?`, now.Unix(), expires.Unix(), id)
+	return err
+}
+
+// ListSessions returns the valid sessions of an admin, last used first.
+func (s *Store) ListSessions(adminID int64, now time.Time) ([]Session, error) {
+	rows, err := s.db.Query(`SELECT `+sessionCols+` FROM admin_session s JOIN admin a ON a.id = s.admin_id
+		WHERE s.admin_id = ? AND s.expires_at > ? ORDER BY s.last_seen DESC`, adminID, now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Session
+	for rows.Next() {
+		se, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, se)
+	}
+	return out, rows.Err()
 }
 
 // DeleteSession ends a session.
 func (s *Store) DeleteSession(tokenHash string) error {
 	_, err := s.db.Exec(`DELETE FROM admin_session WHERE token_hash = ?`, tokenHash)
 	return err
+}
+
+// DeleteSessionByID ends a session of an admin (sign out a device).
+func (s *Store) DeleteSessionByID(adminID, id int64) error {
+	res, err := s.db.Exec(`DELETE FROM admin_session WHERE id = ? AND admin_id = ?`, id, adminID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // --- App rules --------------------------------------------------------------------

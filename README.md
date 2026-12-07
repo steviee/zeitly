@@ -92,8 +92,9 @@ talk about screen time, not for locking down an adversary.
 ```
 
 - **zeitly-server** runs as a single Docker container in your home network: the web UI,
-  the API for the agents (HTTPS with a pinned self-signed certificate) and a SQLite
-  database.
+  a JSON API for the parent app ([OpenAPI](docs/api/openapi.yaml), with live updates
+  over server-sent events), the API for the agents (HTTPS with a pinned self-signed
+  certificate) and a SQLite database.
 - **zeitly-agent** runs on every PC. It counts minutes per account and app from the
   systemd scopes GNOME starts apps in (idle and locked screens don't count), enforces
   the budget even without network, and refuses logins for locked accounts via PAM —
@@ -173,15 +174,16 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
 - [x] **Time windows** ("not after 21:00", "not before school"): set per weekday on a
       kid's page, enforced on the PCs with warnings, login denial and extension by
       grants ([spec](docs/specs/2026-12-07-time-windows.md)).
+- [ ] **Parent app as a PWA** with Web Push instead of ntfy, installable on phones
+      ([spec](docs/specs/2026-12-07-pwa-and-web-push.md)). Done so far: the JSON API
+      `/api/v1` ([OpenAPI](docs/api/openapi.yaml)) with live updates, and signed-in
+      browsers that can be listed and signed out. Next: the app itself, then Web Push.
 - [ ] **zeitly on your phone, from anywhere — via Tailscale.** Answer requests and lock
       PCs while you're out, without opening a single port:
       - the server joins your tailnet itself (`tsnet`) and gets a real HTTPS certificate
         (`zeitly.<tailnet>.ts.net`); works behind CGNAT/DS-Lite, nothing exposed to the
         internet, and the ntfy buttons work on the road too;
-      - first step: the web UI as an installable **PWA** (mobile layout, manifest);
-      - then a small **mobile app (Expo, iOS + Android)** on a token-authenticated JSON API
-        for parents, paired by scanning a QR code in the web UI, with push notifications
-        that carry no details ("New request from Mia");
+      - the parent app (PWA, above) then works on the road the same way;
       - the agent API stays reachable only for the PCs. Exposing the server via DynDNS and
         port forwarding is deliberately not the recommended path.
 - [ ] **More languages** — the texts live in [`internal/i18n`](internal/i18n); contributions welcome.
