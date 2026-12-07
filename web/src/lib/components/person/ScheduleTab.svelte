@@ -126,7 +126,7 @@
 			<label>{t('schedule.from')}<input type="time" bind:value={r.from} required /></label>
 			<label>{t('schedule.to')}<input type="time" bind:value={r.to} disabled={r.midnight} required={!r.midnight} /></label>
 			<button type="button" class="ghost icon-only" onclick={() => rows.splice(i, 1)} aria-label={t('schedule.remove_window')}><Icon name="x" /></button>
-			<label class="check midnight"><input type="checkbox" bind:checked={r.midnight} /> {t('schedule.until_midnight')}</label>
+			<label class="check midnight"><input type="checkbox" bind:checked={r.midnight} /> <span>{t('schedule.until_midnight')}</span></label>
 		</div>
 	{/each}
 	<p>
@@ -158,18 +158,19 @@
 		border: 0;
 		padding: 0;
 		margin: 0 0 1rem;
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.4rem;
+		display: grid;
+		grid-template-columns: repeat(7, 1fr);
+		gap: 0.3rem;
 	}
 	.chips legend {
 		margin-bottom: 0.4rem;
+		grid-column: 1 / -1;
 	}
 	.chip {
 		background: var(--line);
 		color: var(--fg);
-		min-width: 3rem;
-		padding: 0.4rem 0.6rem;
+		min-width: 0;
+		padding: 0.4rem 0;
 	}
 	.chip[aria-pressed='true'] {
 		background: var(--accent);

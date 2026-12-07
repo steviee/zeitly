@@ -6,6 +6,7 @@
 	import { t } from '../../i18n.svelte.ts';
 	import { toast, toastError } from '../../toast.svelte.ts';
 	import Sheet from '../Sheet.svelte';
+	import Icon from '../Icon.svelte';
 
 	let { person, changed }: { person: PersonDetail; changed: () => void } = $props();
 
@@ -115,7 +116,7 @@
 		<span>{t('rules.updates')}<br /><span class="hint">{t('rules.updates_hint')}</span></span>
 	</label>
 
-	<div class="row">
+	<div class="row savebar" class:dirty>
 		<button disabled={saving || !dirty}>{t('common.save')}</button>
 		{#if dirty}<button type="button" class="ghost" onclick={() => ((dirty = false), (form = fromPerson()))}>{t('common.cancel')}</button>{/if}
 	</div>
@@ -127,8 +128,10 @@
 		<ul class="list">
 			{#each person.account_list as a (a.device_id + ':' + a.uid)}
 				<li>
-					<span>{a.username} <span class="muted">· {a.device}</span></span>
-					<a href={resolve('/devices/[id]', { id: String(a.device_id) })}>{t('common.details')}</a>
+					<a class="row-link" href={resolve('/devices/[id]', { id: String(a.device_id) })}>
+						<span>{a.username}<br /><span class="muted">{a.device}</span></span>
+						<Icon name="chevron" />
+					</a>
 				</li>
 			{/each}
 		</ul>
@@ -151,3 +154,21 @@
 		<button class="secondary" onclick={() => (deleteOpen = false)}>{t('common.cancel')}</button>
 	</div>
 </Sheet>
+
+<style>
+	.savebar.dirty {
+		position: sticky;
+		bottom: calc(4.4rem + env(safe-area-inset-bottom));
+		background: var(--card);
+		margin: 0 -1rem -0.9rem;
+		padding: 0.6rem 1rem;
+		border-top: 1px solid var(--line);
+		border-radius: 0 0 14px 14px;
+		z-index: 5;
+	}
+	@media (min-width: 52rem) {
+		.savebar.dirty {
+			bottom: 0;
+		}
+	}
+</style>

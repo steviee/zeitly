@@ -12,7 +12,12 @@
 		done
 	}: { open: boolean; personId: number; name: string; done?: () => void } = $props();
 
-	let until = $state('');
+	// Prefilled with the next full hour, so one tap is enough.
+	const nextHour = () => `${String((new Date().getHours() + 1) % 24).padStart(2, '0')}:00`;
+	let until = $state(nextHour());
+	$effect(() => {
+		if (open) until = nextHour();
+	});
 
 	async function go(u: Date | null) {
 		open = false;
@@ -59,17 +64,18 @@
 		margin: 0.5rem 0 0.8rem;
 	}
 	.row {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
 		gap: 0.5rem;
-		align-items: center;
 	}
 	.until {
 		display: flex;
-		gap: 0.4rem;
-		align-items: center;
+		gap: 0.5rem;
 	}
 	.until label {
 		margin: 0;
+		flex: 1;
+	}
+	.until input {
+		width: 100%;
 	}
 </style>

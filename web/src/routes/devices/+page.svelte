@@ -40,14 +40,14 @@
 			{#each devices as d (d.id)}
 				{@const s = deviceState(d)}
 				<li>
-					<a class="dev" href={resolve('/devices/[id]', { id: String(d.id) })}>
+					<a class="row-link" href={resolve('/devices/[id]', { id: String(d.id) })}>
 						<Icon name="monitor" />
 						<span>
 							<strong>{d.hostname || d.ssh_host}</strong><br />
 							<span class="tone-{s.tone}"><Icon name={s.icon} size={14} /> {s.text}</span>
 						</span>
+						<Icon name="chevron" />
 					</a>
-					<Icon name="chevron" />
 				</li>
 			{/each}
 		</ul>
@@ -64,14 +64,6 @@
 {/if}
 
 <style>
-	.dev {
-		display: flex;
-		gap: 0.7rem;
-		align-items: center;
-		color: inherit;
-		text-decoration: none;
-		flex: 1;
-	}
 	.tone-ok {
 		color: var(--ok);
 	}
