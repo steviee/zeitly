@@ -79,18 +79,6 @@ func (h *Hub) Wait(ctx context.Context, since int64, max time.Duration) (gen int
 	return gen, gen != since
 }
 
-// AfterChange wraps the web UI: every request that may change something
-// (any method but GET and HEAD, and the ntfy action links under /a/) kicks
-// the hub once it has been handled.
-func (h *Hub) AfterChange(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r)
-		if (r.Method != http.MethodGet && r.Method != http.MethodHead) || len(r.URL.Path) > 3 && r.URL.Path[:3] == "/a/" {
-			h.Kick()
-		}
-	})
-}
-
 // wait is GET /api/agent/wait?gen=N: a long poll that answers when the
 // server has news for the agents (protocol.WaitResponse).
 func (h *Handler) wait(w http.ResponseWriter, r *http.Request, _ store.Device) {
