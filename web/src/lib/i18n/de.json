@@ -73,7 +73,7 @@
 	"lock.hint": "Der Rechner sperrt sofort. Das Kind sieht, dass du gesperrt hast.",
 	"lock.now": "Jetzt sperren",
 	"lock.title": "{0} sperren",
-	"lock.until": "Bis",
+	"lock.until": "Sperren bis",
 	"lock.until_label": "Sperren bis (Uhrzeit)",
 	"login.name": "Name",
 	"login.password": "Passwort",

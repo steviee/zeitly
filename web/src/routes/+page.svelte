@@ -87,21 +87,23 @@
 		<ul class="list card">
 			{#each data.problems as d (d.id)}
 				<li>
-					<span>
+					<a class="row-link" href={resolve('/devices/[id]', { id: String(d.id) })}>
 						<Icon name="alert" label={t('today.problem')} />
-						<strong>{d.hostname}</strong>
-						<span class="muted">
-							{d.online ? t('devices.part_error') : d.last_seen ? t('devices.offline_since', ago(d.last_seen, now)) : t('devices.never')}
+						<span>
+							<strong>{d.hostname}</strong><br />
+							<span class="muted">
+								{d.online ? t('devices.part_error') : d.last_seen ? t('devices.offline_since', ago(d.last_seen, now)) : t('devices.never')}
+							</span>
 						</span>
-					</span>
-					<a href={resolve('/devices/[id]', { id: String(d.id) })}>{t('common.details')}</a>
+						<Icon name="chevron" />
+					</a>
 				</li>
 			{/each}
 		</ul>
 	{/if}
 
 	{#if data.persons.length}
-		<p><button class="link" onclick={() => (addOpen = true)}>{t('today.add_kid')}</button></p>
+		<p><button class="secondary" onclick={() => (addOpen = true)}><Icon name="plus" /> {t('today.add_kid')}</button></p>
 	{/if}
 {:else if !error}
 	<p class="muted" aria-busy="true">{t('common.loading')}</p>

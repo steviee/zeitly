@@ -16,7 +16,7 @@
 		if (open && !dialog.open) {
 			dialog.showModal();
 			// Start in the first field, not on the close button.
-			queueMicrotask(() => dialog.querySelector<HTMLElement>('.body input, .body select, .body textarea')?.focus());
+			queueMicrotask(() => dialog.querySelector<HTMLElement>('.body input:is([type=text], [type=password], :not([type])), .body textarea')?.focus());
 		}
 		if (!open && dialog.open) dialog.close();
 	});

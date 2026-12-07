@@ -131,8 +131,8 @@
 				<button type="button" class="secondary" onclick={copyKey}>{t('wizard.copy_key')}</button>
 			</details>
 		{/if}
-		<label>{t('wizard.host')}<input bind:value={host} required autocapitalize="none" placeholder="pc-kind.local" /></label>
-		<label>{t('wizard.user')}<input bind:value={user} autocapitalize="none" /></label>
+		<label>{t('wizard.host')}<input bind:value={host} required autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="url" placeholder="pc-kind.local" /></label>
+		<label>{t('wizard.user')}<input bind:value={user} autocapitalize="none" autocorrect="off" spellcheck="false" /></label>
 		<label>
 			{t('wizard.sudo')}
 			<input type="password" bind:value={sudo} autocomplete="off" />
