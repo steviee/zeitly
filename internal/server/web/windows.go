@@ -27,6 +27,7 @@ func (s *Server) windowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /persons/{id}/windows/{day}", s.windowsPage)
 	mux.HandleFunc("POST /persons/{id}/windows/{day}", s.saveWindows)
 	mux.HandleFunc("POST /persons/{id}/windows/copy", s.copyWindows)
+	mux.HandleFunc("POST /persons/{id}/windows/clear", s.clearWindows)
 }
 
 // hhmm formats minutes after midnight; 1440 is "24:00".
@@ -48,6 +49,7 @@ type dayView struct {
 }
 
 type windowsCard struct {
+	Any    bool // the person has windows
 	Days   []dayView
 	State  string // today's state in words
 	Others []copySource
@@ -82,6 +84,29 @@ func windowState(l i18n.Lang, now time.Time, ws []protocol.Window, ext time.Time
 	return l.T("web.windows.free_today")
 }
 
+// limitNote says which limit ends today's screen time when a person has
+// time windows: the window end or the budget, whichever comes first.
+// Empty without windows or when the windows do not limit today.
+func limitNote(l i18n.Lang, now time.Time, r protocol.AccountRules, budgetLeft int, unlimited bool) string {
+	if len(r.Windows) == 0 {
+		return ""
+	}
+	st := budget.Windows(now, r.Windows, r.WindowExtUntil)
+	switch {
+	case !st.Open && st.Next.IsZero():
+		return l.T("web.windows.closed")
+	case !st.Open:
+		return l.T("web.windows.closed_until", l.When(now, st.Next))
+	case st.End.IsZero():
+		return l.T("web.windows.free_today")
+	}
+	end := st.End.In(now.Location()).Format("15:04")
+	if unlimited || int(st.End.Sub(now).Minutes()) <= budgetLeft {
+		return l.T("web.windows.ends_window", end)
+	}
+	return l.T("web.windows.ends_budget", now.Add(time.Duration(budgetLeft)*time.Minute).Format("15:04"), end)
+}
+
 // windowsCard builds the card on the person page.
 func (s *Server) windowsCard(l i18n.Lang, p store.Person, now time.Time) (windowsCard, error) {
 	var c windowsCard
@@ -94,6 +119,7 @@ func (s *Server) windowsCard(l i18n.Lang, p store.Person, now time.Time) (window
 		return c, err
 	}
 	c.State = windowState(l, now, ws, ext)
+	c.Any = len(ws) > 0
 	for _, d := range weekOrder {
 		v := dayView{Weekday: d, Name: l.T(fmt.Sprintf("agent.weekday.%d", d))}
 		for _, w := range ws {
@@ -267,4 +293,22 @@ func (s *Server) copyWindows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, "/persons/"+strconv.FormatInt(id, 10), l.T("web.windows.copied", src.Name))
+}
+
+func (s *Server) clearWindows(w http.ResponseWriter, r *http.Request) {
+	l := requestLang(r)
+	id, ok := pathID(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if _, err := s.Store.GetPerson(id); err != nil {
+		s.notFoundOr(w, r, err)
+		return
+	}
+	if err := s.Store.SetAllWindows(id, [7][]protocol.Window{}); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/persons/"+strconv.FormatInt(id, 10), l.T("web.windows.cleared"))
 }
