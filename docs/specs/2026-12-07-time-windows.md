@@ -22,11 +22,13 @@ the grace period, logins refused.
 | D3 | Windows across midnight? | **No.** A window lies inside one calendar day (00:00–24:00). Several windows per day are allowed, e.g. to force breaks. |
 | D4 | Weekdays or school day/weekend? | **Each weekday on its own.** When saving, "für alle Wochentage" applies the edited day to all seven. A day can take over the windows of another day. No other presets. |
 | D5 | Copy between persons | The **whole schedule** (all seven days) can be copied from one person to another. |
+| D6 | Days without windows | **Allowed all day.** No switch to forbid a whole day. |
+| D7 | Warning before a window end | **Own text with the time**, at the same points as the budget warnings (10/5/1 min): „Nutzungszeit endet um 20:00 (noch 10 Minuten)". If the budget runs out first, the existing budget warning. |
 
 ## 3. Behaviour
 
-- A weekday **without windows is unrestricted** (all day allowed). A person without any
-  windows behaves exactly as today. (Open point O1: a way to forbid a whole day.)
+- A weekday **without windows is unrestricted** (all day allowed, D6). A person without
+  any windows behaves exactly as today.
 - A window is `[from, to)` in local time, minute precision, `00:00 ≤ from < to ≤ 24:00`.
   Windows of one day must not overlap; touching (`14:00–16:00`, `16:00–18:00`) is
   allowed and works as one window.
@@ -37,7 +39,9 @@ the grace period, logins refused.
   network > budget.
 - Remaining time = min(remaining budget, minutes until the current window ends). That
   makes the 10/5/1-minute warnings, the countdown in the top bar and the status window
-  work before a window end without extra code. With an unlimited budget and windows
+  work before a window end without extra code. The warning names what ends (D7): if the
+  window ends before the budget, „Nutzungszeit endet um 20:00 (noch 10 Minuten)"
+  (`agent.warn.window.title`), otherwise the existing „Noch 10 Minuten Bildschirmzeit". With an unlimited budget and windows
   today, the remaining time is the time until the window end (no longer "unlimited").
 - Lock text and PAM message name the next window start: „Nutzungszeit vorbei. Wieder ab
   14:00." (same day) or „… Wieder ab morgen 07:00." / „… Wieder ab Montag 07:00."
@@ -141,7 +145,8 @@ func ValidateDay(ws []protocol.Window) error // sorted, inside 0..1440, no overl
 
 ## 7. Agent
 
-- `enforce.Input` gets `NextAllowed time.Time`; `lockText` and `state.PamMessage` get a
+- `enforce.Input` gets `NextAllowed time.Time` and `WindowEnd time.Time` (zero when the
+  budget ends first), used for the warning text (D7); `lockText` and `state.PamMessage` get a
   `LockedWindow` case with the texts from 3 (`agent.lock.window.title/body`,
   `agent.pam.window`, plus `…_tomorrow` / `…_weekday` variants).
 - `terminateAfter`: the 5-minute variant also applies to `LockedWindow` with an open
@@ -153,6 +158,10 @@ func ValidateDay(ws []protocol.Window) error // sorted, inside 0..1440, no overl
 - Push (8b20d88) delivers schedule changes and window-opening grants within a second.
 
 ## 8. Web UI
+
+> The UI for time windows is built in the new parent app, see
+> [pwa-and-web-push](2026-12-07-pwa-and-web-push.md) section 9. The Go template UI gets
+> no windows UI. What follows describes the screens; the PWA spec gives the layout.
 
 ### 8.1 Person page – new card „Zeitfenster"
 
@@ -216,7 +225,7 @@ Zeitfenster bis 20:25 verlängert".
   both directions), `GrantOpensWindow` (outside, inside close to end, inside far from
   end, existing longer extension), `ValidateDay`, `Evaluate` precedence with windows,
   `Remaining` capped by window end and with unlimited budget.
-- `enforce`: window lock text, warnings re-armed for the second window, terminate 5 min
+- `enforce`: window warning text vs. budget warning text, window lock text, warnings re-armed for the second window, terminate 5 min
   with an open request.
 - `agent/loop`: PAM refuses outside a window with the next start; request allowed during
   a window lock; window ends between two ticks → lock at the next tick (and right away on
@@ -232,7 +241,7 @@ Zeitfenster bis 20:25 verlängert".
 1. `budget` + `protocol` (pure, fully tested).
 2. Store migration and API rules.
 3. Agent: enforce texts, PAM, request rule, status window/indicator lines.
-4. Web UI: card, edit form, copy.
+4. UI: in the parent app (PWA spec, phase 3).
 5. Deploy to the VPS, test on elios: window end with warnings, forced break, login
    outside a window, +30 after window end, offline across midnight.
 
@@ -240,8 +249,4 @@ Estimate: 1½–2 days including tests and the elios round.
 
 ## 12. Open points
 
-- **O1 – forbid a whole day.** With „weekday without windows = unrestricted" a day
-  without any screen time is not possible (except budget 0 for all days). Options: a
-  per-day switch „gesperrt", or wait for the per-weekday budget on the roadmap.
-- **O2 – where windows start for the warning „noch 10 Minuten".** Proposed: the
-  existing warning texts. Alternative: own text „Nutzungszeit endet um 20:00".
+None. O1 and O2 were decided as D6 and D7 on 2026-12-07.
