@@ -46,6 +46,7 @@ type Handler struct {
 	Now       func() time.Time
 	Notifier  Notifier // nil: no notification
 	SSHPubKey string   // the server's authorized_keys line
+	Hub       *Hub     // nil: no push to waiting agents
 
 	mux     *http.ServeMux
 	binMu   sync.Mutex
@@ -76,6 +77,7 @@ func NewHandler(s *store.Store, binDir string, now func() time.Time) *Handler {
 	h.mux.HandleFunc("POST /api/agent/sync", h.auth(h.sync))
 	h.mux.HandleFunc("POST /api/agent/request", h.auth(h.request))
 	h.mux.HandleFunc("GET /api/agent/binary/{version}", h.auth(h.binary))
+	h.mux.HandleFunc("GET /api/agent/wait", h.auth(h.wait))
 	return h
 }
 

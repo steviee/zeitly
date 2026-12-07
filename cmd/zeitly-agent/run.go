@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -106,6 +108,9 @@ func run() {
 	}()
 
 	l.Tick(time.Now())
+	if c, ok := client.(*syncclient.Client); ok {
+		go push(ctx, c, l)
+	}
 	go func() {
 		t := time.NewTicker(loop.QuickEvery)
 		defer t.Stop()
@@ -207,4 +212,37 @@ func cleanupFiles() {
 func stopUnit() {
 	_ = exec.Command("systemctl", "stop", "--no-block", unitName).Run()
 	_ = exec.Command("systemctl", "reset-failed", unitName).Run()
+}
+
+// push holds the long poll on which the server announces news and syncs
+// right away when it does, so a grant or a lock from the parents arrives in
+// seconds instead of at the next minute. Errors back off up to a minute; a
+// server without push (404) is asked again every ten minutes.
+func push(ctx context.Context, c *syncclient.Client, l *loop.Loop) {
+	gen := int64(-1) // the first answer only tells the current generation
+	backoff := 5 * time.Second
+	for ctx.Err() == nil {
+		wctx, cancel := context.WithTimeout(ctx, 80*time.Second)
+		resp, err := c.Wait(wctx, gen)
+		cancel()
+		if err != nil {
+			wait := backoff
+			var apiErr *syncclient.APIError
+			if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+				wait = 10 * time.Minute
+			}
+			backoff = min(backoff*2, time.Minute)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			continue
+		}
+		backoff = 5 * time.Second
+		if resp.Changed && gen != -1 {
+			l.PushSync(time.Now())
+		}
+		gen = resp.Gen
+	}
 }

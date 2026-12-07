@@ -114,3 +114,27 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatalf("%+v %v", c, err)
 	}
 }
+
+func TestWait(t *testing.T) {
+	var gotGen string
+	srv, fp := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/agent/wait" || r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		gotGen = r.URL.Query().Get("gen")
+		json.NewEncoder(w).Encode(protocol.WaitResponse{Gen: 7, Changed: true})
+	})
+	c := NewClient(Config{ServerURL: srv.URL, Token: "t", CertSHA256: fp})
+	resp, err := c.Wait(context.Background(), -1)
+	if err != nil || resp.Gen != 7 || !resp.Changed || gotGen != "-1" {
+		t.Fatalf("resp=%+v err=%v gen=%q", resp, err, gotGen)
+	}
+
+	old, fp2 := newServer(t, http.NotFound)
+	_, err = NewClient(Config{ServerURL: old.URL, Token: "t", CertSHA256: fp2}).Wait(context.Background(), 1)
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.Status != http.StatusNotFound {
+		t.Fatalf("old server: %v", err)
+	}
+}

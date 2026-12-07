@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,6 +80,7 @@ func (e *APIError) Error() string {
 type Client struct {
 	cfg  Config
 	http *http.Client
+	long *http.Client // for Wait: no 30 s limit, the context sets it
 }
 
 // NewClient builds a client that only accepts the certificate with the
@@ -102,7 +104,7 @@ func NewClient(c Config) *Client {
 		IdleConnTimeout:     90 * time.Second,
 		MaxIdleConns:        2,
 	}
-	return &Client{cfg: c, http: &http.Client{Transport: tr, Timeout: 30 * time.Second}}
+	return &Client{cfg: c, http: &http.Client{Transport: tr, Timeout: 30 * time.Second}, long: &http.Client{Transport: tr}}
 }
 
 func (c *Client) url(path string) string {
@@ -110,6 +112,10 @@ func (c *Client) url(path string) string {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any) (*http.Response, error) {
+	return c.doWith(c.http, ctx, method, path, body)
+}
+
+func (c *Client) doWith(hc *http.Client, ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -126,7 +132,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -160,4 +166,20 @@ func (c *Client) Request(ctx context.Context, r protocol.TimeRequest) error {
 	}
 	resp.Body.Close()
 	return nil
+}
+
+// Wait is the long poll on which the server pushes news: it returns when
+// something changed on the server since generation gen, or after about 50
+// seconds without news. Servers without push answer 404 (an *APIError).
+func (c *Client) Wait(ctx context.Context, gen int64) (protocol.WaitResponse, error) {
+	var out protocol.WaitResponse
+	resp, err := c.doWith(c.long, ctx, http.MethodGet, "/api/agent/wait?gen="+strconv.FormatInt(gen, 10), nil)
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out); err != nil {
+		return out, fmt.Errorf("wait answer: %w", err)
+	}
+	return out, nil
 }

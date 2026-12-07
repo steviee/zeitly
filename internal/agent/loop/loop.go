@@ -206,6 +206,40 @@ func (l *Loop) sync(now time.Time, req protocol.SyncRequest, nEvents int, upTo i
 	}
 }
 
+// PushSync syncs right away because the server announced news (a grant, a
+// lock, a decided request) and applies the result at once instead of at
+// the next minute tick.
+func (l *Loop) PushSync(now time.Time) {
+	l.mu.Lock()
+	l.init()
+	if l.uninstalled || l.Client == nil || !l.started {
+		l.mu.Unlock()
+		return
+	}
+	req := protocol.SyncRequest{AgentVersion: l.Version, Hostname: l.Hostname, ClockUnix: now.Unix()}
+	l.mu.Unlock()
+	l.sync(now, req, 0, math.MinInt64)
+	l.Enforce(time.Now())
+}
+
+// Enforce runs warnings, locks and terminations outside the minute tick,
+// without counting minutes or syncing.
+func (l *Loop) Enforce(now time.Time) {
+	l.mu.Lock()
+	l.init()
+	if l.uninstalled || !l.started {
+		l.mu.Unlock()
+		return
+	}
+	sessions := l.listSessions(now)
+	later := l.enforce(now, sessions)
+	l.save()
+	l.mu.Unlock()
+	for _, f := range later {
+		l.async(f)
+	}
+}
+
 // QuickEvery is the interval of the quick syncs while a request is open
 // (more-time spec 6.6) and of Guard.
 const QuickEvery = 5 * time.Second

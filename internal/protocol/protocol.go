@@ -164,3 +164,12 @@ type TimeRequest struct {
 	Minutes int    `json:"minutes"`
 	Reason  string `json:"reason"`
 }
+
+// WaitResponse is the answer of GET /api/agent/wait?gen=N, the long poll
+// over which the server pushes news to the agent. Gen is the server's
+// current generation, to send with the next wait; Changed means something
+// changed since N and the agent should sync now.
+type WaitResponse struct {
+	Gen     int64 `json:"gen"`
+	Changed bool  `json:"changed"`
+}
