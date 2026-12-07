@@ -285,3 +285,37 @@ func init() {
 		"ntfy.internal":        "Interner Fehler.",
 	})
 }
+
+// Time windows in the template UI (time-windows spec 8).
+func init() {
+	register(DE, map[string]string{
+		"web.title.windows":         "Zeitfenster",
+		"web.windows.title":         "Zeitfenster",
+		"web.windows.none":          "Keine Zeitfenster: jeden Tag ganztägig erlaubt.",
+		"web.windows.free_today":    "Heute ganztägig erlaubt.",
+		"web.windows.open_until":    "Im Zeitfenster bis %s.",
+		"web.windows.closed_until":  "Außerhalb der Zeitfenster, wieder %s.",
+		"web.windows.closed":        "Außerhalb der Zeitfenster.",
+		"web.windows.all_day":       "ganztägig",
+		"web.windows.edit":          "Bearbeiten",
+		"web.windows.edit_title":    "Zeitfenster am %s",
+		"web.windows.edit_hint":     "Außerhalb der Fenster wird gesperrt. Leere Zeilen werden ignoriert, 00:00 als Ende heißt Mitternacht. Ohne Fenster ist der Tag ganztägig erlaubt.",
+		"web.windows.from":          "Von",
+		"web.windows.to":            "bis",
+		"web.windows.remove":        "entfernen",
+		"web.windows.all_days":      "Für alle Wochentage speichern",
+		"web.windows.allow_all_day": "Ganztägig erlauben",
+		"web.windows.take_from":     "Fenster übernehmen von",
+		"web.windows.take":          "Übernehmen",
+		"web.windows.take_hint":     "Füllt das Formular oben, gespeichert wird erst mit „Speichern“.",
+		"web.windows.copy_from":     "Zeitplan kopieren von",
+		"web.windows.copy":          "Kopieren",
+		"web.windows.copy_confirm":  "Den ganzen Zeitplan durch den der gewählten Person ersetzen?",
+		"web.windows.saved":         "Zeitfenster gespeichert",
+		"web.windows.copied":        "Zeitplan von %s übernommen",
+		"web.windows.err.time":      "Bitte bei jedem Fenster Beginn und Ende angeben.",
+		"web.windows.err.order":     "Das Ende muss nach dem Beginn liegen.",
+		"web.windows.err.overlap":   "Die Fenster überschneiden sich.",
+		"web.windows.err.copy":      "Bitte eine Person wählen.",
+	})
+}

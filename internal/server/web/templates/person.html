@@ -24,6 +24,24 @@
   </div>
 </section>
 
+{{$id := .ID}}{{with .WindowsCard}}
+<section class="card">
+  <h2>{{t "web.windows.title"}}</h2>
+  <p>{{.State}}</p>
+  <ul class="apps">
+  {{range .Days}}<li><span>{{.Name}}</span><span>{{if .Windows}}{{join .Windows ", "}}{{else}}<span class="muted">{{t "web.windows.all_day"}}</span>{{end}} · <a href="/persons/{{$id}}/windows/{{.Weekday}}">{{t "web.windows.edit"}}</a></span></li>{{end}}
+  </ul>
+  {{with .Others}}
+  <form method="post" action="/persons/{{$id}}/windows/copy" class="buttons" data-confirm="{{t "web.windows.copy_confirm"}}">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label class="inline">{{t "web.windows.copy_from"}}
+      <select name="from">{{range .}}<option value="{{.ID}}">{{.Name}}{{if .Free}} ({{t "web.windows.all_day"}}){{end}}</option>{{end}}</select></label>
+    <button class="secondary">{{t "web.windows.copy"}}</button>
+  </form>
+  {{end}}
+</section>
+{{end}}
+
 <section class="card">
   <h2>{{t "web.person.last7"}}</h2>
   <div class="chart">

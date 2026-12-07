@@ -1,6 +1,6 @@
 # zeitly – Time windows
 
-Date: 2026-12-07 · Status: built except the UI (sections 4–7; the UI comes with the parent app) · Roadmap item "Time windows" in the README
+Date: 2026-12-07 · Status: built; a simple UI is in the template UI until the parent app replaces it · Roadmap item "Time windows" in the README
 
 UI copy is quoted in German; the English texts go into the catalog in `internal/i18n`
 like all others.
