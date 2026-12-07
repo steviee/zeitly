@@ -816,6 +816,15 @@ components:
             open: { type: boolean, description: Inside a window, an extension or a day without windows }
             end: { type: string, format: date-time, description: The current window ends then }
             next: { type: string, format: date-time, description: Outside, the next window starts then }
+        windows_today:
+          type: array
+          description: Today's time windows; empty when today has none
+          items:
+            type: object
+            properties:
+              from: { type: string, example: "14:00" }
+              to: { type: string, example: "20:00" }
+        window_ext_until: { type: string, format: date-time, description: A grant keeps the windows open until then }
         ends_at: { type: string, format: date-time, description: When today's screen time ends if used without a break }
         ends_by: { type: string, enum: [budget, window] }
         note: { type: string, description: The same as a sentence }

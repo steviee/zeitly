@@ -16,6 +16,7 @@
     <a href="/requests" {{if eq .Nav "requests"}}class="on"{{end}}>{{t "web.nav.requests"}}</a>
     <a href="/devices" {{if or (eq .Nav "devices") (eq .Nav "device")}}class="on"{{end}}>{{t "web.nav.devices"}}</a>
     <a href="/settings" {{if eq .Nav "settings"}}class="on"{{end}}>{{t "web.nav.settings"}}</a>
+    <a href="/app/">{{t "web.nav.new_app"}}</a>
   </nav>
   <form method="post" action="/logout" class="logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">{{t "web.logout"}}</button></form>
 </header>

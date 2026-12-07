@@ -13,6 +13,7 @@ import (
 	"github.com/steviee/zeitly/internal/i18n"
 	"github.com/steviee/zeitly/internal/server/api"
 	"github.com/steviee/zeitly/internal/server/store"
+	"github.com/steviee/zeitly/internal/server/webapp"
 )
 
 //go:embed templates/*.html
@@ -75,6 +76,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("GET /lang/{lang}", s.setLang)
 	mux.Handle(apiPrefix, s.changes(s.apiHandler(), false))
+	app, _ := webapp.New(nil)
+	mux.Handle(webapp.Prefix+"/", app)
+	mux.Handle("GET "+webapp.Prefix, http.RedirectHandler(webapp.Prefix+"/", http.StatusFound))
 	for p, h := range s.Extra {
 		mux.Handle(p, s.changes(h, true))
 	}

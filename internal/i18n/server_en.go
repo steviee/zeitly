@@ -35,6 +35,7 @@ func init() {
 		"web.nav.requests":    "Requests",
 		"web.nav.devices":     "Computers",
 		"web.nav.settings":    "Settings",
+		"web.nav.new_app":     "New app (preview)",
 		"web.logout":          "Log out",
 		"web.name":            "Name",
 		"web.password":        "Password",

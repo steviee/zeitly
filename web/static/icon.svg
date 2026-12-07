@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="zeitly">
+  <!-- App icon: the whole "zeitly_" wordmark, never a lone letter. -->
+  <rect width="512" height="512" rx="112" fill="#1F2A30"/>
+  <text x="256" y="282" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-weight="bold" font-size="92" text-anchor="middle" letter-spacing="-2"><tspan fill="#52D6BA">z</tspan><tspan fill="#E5ECEF">eitly</tspan><tspan fill="#52D6BA">_</tspan></text>
+</svg>

@@ -34,6 +34,10 @@ type todayJSON struct {
 	Device      string     `json:"device,omitempty"` // where the person is active now
 	Apps        []string   `json:"apps,omitempty"`
 	Window      windowJSON `json:"window"`
+	// WindowsToday are today's time windows (empty: no windows today, or
+	// none at all); WindowExtUntil is a running extension.
+	WindowsToday   []windowSpan `json:"windows_today"`
+	WindowExtUntil *time.Time   `json:"window_ext_until,omitempty"`
 	// EndsAt is when today's screen time ends if used without a break:
 	// the budget running out or the window ending, whichever comes first.
 	EndsAt *time.Time `json:"ends_at,omitempty"`
@@ -102,6 +106,15 @@ func (s *Server) personJSON(r *http.Request, p store.Person, now time.Time) (per
 	}
 	st := budget.Windows(now, rules.Windows, rules.WindowExtUntil)
 	t.Window = windowJSON{HasWindows: len(rules.Windows) > 0, Open: st.Open, End: timePtr(st.End), Next: timePtr(st.Next)}
+	t.WindowsToday = []windowSpan{}
+	for _, win := range rules.Windows {
+		if win.Weekday == int(now.Weekday()) {
+			t.WindowsToday = append(t.WindowsToday, windowSpan{hhmm(win.From), hhmm(win.To)})
+		}
+	}
+	if rules.WindowExtUntil > now.Unix() {
+		t.WindowExtUntil = timePtr(time.Unix(rules.WindowExtUntil, 0))
+	}
 	if st.Open {
 		var budgetEnd time.Time
 		if !ps.Unlimited {
