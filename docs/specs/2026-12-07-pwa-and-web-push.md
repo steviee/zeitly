@@ -25,7 +25,7 @@ Out of scope: the child side (top bar indicator, status window on the PC) stays 
 ```
   phone / laptop (PWA)                     home network / tailnet
   ─────────────────────        ┌──────────────────────────────────────────────┐
-   https://zeitly.example.org │ reverse proxy :443 (TLS, Stephan's)          │
+   https://zeitly.example.org   │ reverse proxy :443 (TLS, Stephan's)          │
           │  UI + /api/v1       │      │                                       │
           └────────────────────▶│      ▼                                       │
    ◀── Web Push (Apple/Google/  │ zeitly-server :8080  PWA files, /api/v1, SSE │
