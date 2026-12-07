@@ -108,8 +108,10 @@ func TestDayBoundary(t *testing.T) {
 func TestGrantsAndLocks(t *testing.T) {
 	s := open(t)
 	p, _, _ := setup(t, s)
-	check(t, s.AddGrant(p, day, 15, "", "mama", nil))
-	check(t, s.AddGrant(p, day.AddDate(0, 0, -1), 30, "", "mama", nil))
+	_, err := s.AddGrant(p, day, 15, "", "mama", nil)
+	check(t, err)
+	_, err = s.AddGrant(p, day.AddDate(0, 0, -1), 30, "", "mama", nil)
+	check(t, err)
 	if _, g, _ := s.PersonDay(p, day); g != 15 {
 		t.Fatalf("granted=%d", g)
 	}

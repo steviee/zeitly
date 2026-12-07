@@ -88,8 +88,10 @@ func TestWindowUntil(t *testing.T) {
 		t.Fatalf("no grant: %v", u)
 	}
 	u1 := now.Add(25 * time.Minute)
-	check(t, s.AddGrant(ben, day, 30, GrantManual, "mama", &u1))
-	check(t, s.AddGrant(ben, day, 15, GrantManual, "mama", nil))
+	_, err := s.AddGrant(ben, day, 30, GrantManual, "mama", &u1)
+	check(t, err)
+	_, err = s.AddGrant(ben, day, 15, GrantManual, "mama", nil)
+	check(t, err)
 	if u := must[time.Time](t)(s.WindowUntil(ben, now)); !u.Equal(u1) {
 		t.Fatalf("manual grant: %v", u)
 	}

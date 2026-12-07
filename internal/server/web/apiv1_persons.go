@@ -366,6 +366,7 @@ func (s *Server) apiDeletePerson(w http.ResponseWriter, r *http.Request) {
 }
 
 type grantJSON struct {
+	ID          int64      `json:"id,omitempty"` // for DELETE …/grants/{id} (undo)
 	Minutes     int        `json:"minutes"`
 	WindowUntil *time.Time `json:"window_until,omitempty"` // the grant also opened the window
 }
@@ -387,14 +388,15 @@ func (s *Server) apiGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	until, err := api.GrantWindow(s.Store, p.ID, now, in.Minutes)
+	var id int64
 	if err == nil {
-		err = s.Store.AddGrant(p.ID, budget.DayStart(now, p.ResetHHMM), in.Minutes, store.GrantManual, by(r), until)
+		id, err = s.Store.AddGrant(p.ID, budget.DayStart(now, p.ResetHHMM), in.Minutes, store.GrantManual, by(r), until)
 	}
 	if err != nil {
 		s.apiInternal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, grantJSON{Minutes: in.Minutes, WindowUntil: until})
+	writeJSON(w, http.StatusOK, grantJSON{ID: id, Minutes: in.Minutes, WindowUntil: until})
 }
 
 func (s *Server) apiLock(w http.ResponseWriter, r *http.Request) {

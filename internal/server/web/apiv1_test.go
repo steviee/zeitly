@@ -483,3 +483,89 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIReviewAdditions(t *testing.T) {
+	c := apiClient(t, nil)
+	person, device := seed(t, c)
+	path := "/api/v1/persons/" + itoa(person)
+
+	// Undo: a fresh grant can be taken back, a second undo is too late.
+	var g grantJSON
+	c.call("POST", path+"/grant", map[string]int{"minutes": 15}, &g)
+	if g.ID == 0 {
+		t.Fatalf("grant without id: %+v", g)
+	}
+	if resp := c.call("DELETE", path+"/grants/"+itoa(g.ID), nil, nil); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("undo: %d", resp.StatusCode)
+	}
+	var e apiError
+	if resp := c.call("DELETE", path+"/grants/"+itoa(g.ID), nil, &e); resp.StatusCode != http.StatusConflict || e.Error != "undo_too_late" {
+		t.Fatalf("undo twice: %d %+v", resp.StatusCode, e)
+	}
+	if _, granted, _ := c.st.PersonDay(person, testNow.Add(-time.Hour)); granted != 0 {
+		t.Fatalf("granted after undo: %d", granted)
+	}
+
+	// A notification's token decides without a session.
+	q, _ := c.st.CreateRequest(person, device, 1000, 30, "Hausaufgaben fertig", testNow)
+	c.st.AddActionToken(hashToken("tok-1"), q.ID, testNow.Add(time.Hour))
+	anon := newClientOn(t, c)
+	var rq requestJSON
+	if resp := anon.call("GET", "/api/v1/action/tok-1", nil, &rq); resp.StatusCode != 200 || rq.Person != "Ben" || rq.Minutes != 30 {
+		t.Fatalf("action view: %d %+v", resp.StatusCode, rq)
+	}
+	if resp := anon.call("GET", "/api/v1/action/wrong", nil, &e); resp.StatusCode != http.StatusGone {
+		t.Fatalf("wrong token: %d", resp.StatusCode)
+	}
+	// The other parent was quicker: 409 says who.
+	c.call("POST", "/api/v1/requests/"+itoa(q.ID)+"/decide", map[string]any{"approve": true, "minutes": 30}, nil)
+	if resp := anon.call("POST", "/api/v1/action/tok-1", map[string]any{"approve": false}, &e); resp.StatusCode != http.StatusGone {
+		t.Fatalf("used token: %d %+v", resp.StatusCode, e)
+	}
+	q2, _ := c.st.CreateRequest(person, device, 1000, 15, "", testNow.Add(time.Minute))
+	c.st.AddActionToken(hashToken("tok-2"), q2.ID, testNow.Add(time.Hour))
+	c.call("POST", "/api/v1/requests/"+itoa(q2.ID)+"/decide", map[string]any{"approve": false}, nil)
+	c.st.AddActionToken(hashToken("tok-3"), q2.ID, testNow.Add(time.Hour)) // a token that outlived the decision
+	if resp := anon.call("GET", "/api/v1/action/tok-3", nil, &e); resp.StatusCode != http.StatusConflict || !strings.Contains(e.Message, "mama") {
+		t.Fatalf("decided elsewhere: %d %+v", resp.StatusCode, e)
+	}
+	q3, _ := c.st.CreateRequest(person, device, 1000, 60, "", testNow.Add(2*time.Minute))
+	c.st.AddActionToken(hashToken("tok-4"), q3.ID, testNow.Add(time.Hour))
+	if resp := anon.call("POST", "/api/v1/action/tok-4", map[string]any{"approve": true, "minutes": 60}, nil); resp.StatusCode != 200 {
+		t.Fatalf("decide by token: %d", resp.StatusCode)
+	}
+	if got, _ := c.st.GetRequest(q3.ID); got.Status != "approved" || got.DecidedBy != DecidedByNotification {
+		t.Fatalf("token decision: %+v", got)
+	}
+
+	// The day's chronicle, newest first, in plain words.
+	c.call("POST", path+"/lock", map[string]any{"until": testNow.Add(time.Hour)}, nil)
+	c.st.AddEvents(device, []protocol.Event{
+		{ID: "x1", Kind: protocol.EventLocked, At: testNow.Add(-time.Minute).Unix(), Data: map[string]string{"uid": "1000", "reason": "locked_window"}},
+		{ID: "x2", Kind: protocol.EventLocked, At: testNow.Add(-time.Minute).Unix(), Data: map[string]string{"uid": "1001", "reason": "locked_budget"}},
+	})
+	var day struct {
+		Entries []timelineEntry `json:"entries"`
+	}
+	if resp := c.call("GET", path+"/timeline", nil, &day); resp.StatusCode != 200 {
+		t.Fatalf("timeline: %d", resp.StatusCode)
+	}
+	kinds := map[string]int{}
+	var all []string
+	for _, x := range day.Entries {
+		kinds[x.Kind]++
+		all = append(all, x.Kind+": "+x.Text)
+	}
+	if kinds["used"] != 1 || kinds["request"] != 3 || kinds["approved"] != 2 || kinds["denied"] != 1 || kinds["lock"] != 1 || kinds["locked"] != 1 || kinds["grant"] != 0 {
+		t.Fatalf("timeline kinds %v:\n%s", kinds, strings.Join(all, "\n"))
+	}
+	if !strings.Contains(strings.Join(all, "\n"), "from a notification") || !strings.Contains(strings.Join(all, "\n"), "outside the time windows (kid-pc)") {
+		t.Fatalf("timeline texts:\n%s", strings.Join(all, "\n"))
+	}
+	if resp := c.call("GET", path+"/timeline?day=2099-01-01", nil, &e); resp.StatusCode != 422 {
+		t.Fatalf("future day: %d", resp.StatusCode)
+	}
+	if resp := c.call("GET", path+"/timeline?day=2026-11-30", nil, &day); resp.StatusCode != 200 || len(day.Entries) != 0 {
+		t.Fatalf("yesterday: %d %+v", resp.StatusCode, day.Entries)
+	}
+}
