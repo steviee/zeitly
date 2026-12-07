@@ -13,12 +13,18 @@
   <img alt="Languages: English, Deutsch" src="https://img.shields.io/badge/UI-English%20%7C%20Deutsch-555">
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/overview-light.png">
-    <img src="docs/screenshots/overview.png" alt="zeitly web UI: open request and today's screen time per kid" width="820">
-  </picture>
-</p>
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/app-today.png" alt="The parent app's Today screen: Ben asks for 30 more minutes with +15, +30, +60 and No; one card per kid with the time left, the day's time windows and quick buttons"></td>
+    <td width="33%"><img src="docs/screenshots/app-kid.png" alt="Mia's day: active on gaming-pc, 46 minutes left, what she has open, +15/+30/+60, Lock, and a chronicle of the day"></td>
+    <td width="33%"><img src="docs/screenshots/app-history.png" alt="Mia's history: screen time of the last 7 days as bars and the most used apps"></td>
+  </tr>
+  <tr>
+    <td align="center">Today: requests and every kid at a glance</td>
+    <td align="center">A kid's day, live</td>
+    <td align="center">History: days and apps</td>
+  </tr>
+</table>
 
 ## Why zeitly?
 
@@ -36,7 +42,7 @@ zeitly fixes that:
 - **See what they actually do.** Time per app and game, including Steam, GOG/Heroic,
   Flatpaks and other launchers — not just "the computer was on".
 - **"More time, please" — answered from your phone.** Kids ask right from the warning
-  or the status menu; you approve +15 / +30 or decline in the web UI or straight from a
+  or the status menu; you approve +15 / +30 or decline in the app on your phone or straight from a
   push notification ([ntfy](https://ntfy.sh)).
 - **Lock now.** One click locks a kid's session on every PC, until a time you choose.
 - **Time windows.** Say *when* screen time is allowed, per weekday and with several
@@ -55,18 +61,20 @@ zeitly fixes that:
 
 <table>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/warning.png" alt="Warning ten minutes before the end, with an 'Ask for more time' button; the remaining time sits in the top bar"></td>
+    <td colspan="3"><img src="docs/screenshots/warning.png" alt="Warning ten minutes before the end, with an 'Ask for more time' button; the remaining time sits in the top bar"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center">On the kid's PC: remaining time in the top bar, warning with "Ask for more time"</td>
+    <td colspan="3" align="center">On the kid's PC: remaining time in the top bar, warning with "Ask for more time"</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/person.png" alt="A kid's page: today, last 7 and 30 days, time per app"></td>
-    <td width="50%"><img src="docs/screenshots/request.png" alt="An open request with +15, +30 and No"><br><br><p align="center"><img src="docs/screenshots/dialog.png" alt="The status dialog on the PC" width="260"></p></td>
+    <td width="33%"><img src="docs/screenshots/dialog.png" alt="The status dialog on the PC, where kids ask for more time"></td>
+    <td width="33%"><img src="docs/screenshots/app-requests.png" alt="The Requests screen of the parent app with Ben's open request"></td>
+    <td width="33%"><img src="docs/screenshots/app-schedule.png" alt="Mia's schedule: time windows per weekday, with buttons to change Mon–Fri or Sat–Sun at once"></td>
   </tr>
   <tr>
-    <td align="center">Per-kid view: days, apps and games</td>
-    <td align="center">A request, and the dialog kids ask from</td>
+    <td align="center">The dialog kids ask from</td>
+    <td align="center">The request on your phone</td>
+    <td align="center">Time windows per weekday</td>
   </tr>
 </table>
 
@@ -76,12 +84,12 @@ talk about screen time, not for locking down an adversary.
 ## How it works
 
 ```
-             your phone (ntfy push)         your browser
+                  ntfy push        parent app (PWA)
                       ▲                          │
                       │                          ▼
             ┌──────────────────────────────────────────┐
             │ zeitly-server  (Docker, home network)     │
-            │ web UI :8080 · agent API :8443 (TLS) · DB │
+            │ app :8080 · agent API :8443 (TLS) · DB    │
             └──────────────────────────────────────────┘
                  ▲ sync every minute; grants and locks are pushed at once (long poll)
      ┌───────────┼──────────────────┬──────────────────┐
@@ -91,22 +99,22 @@ talk about screen time, not for locking down an adversary.
 └─────────┘ └─────────┘        └─────────┘   via PAM, keeps its desired state
 ```
 
-- **zeitly-server** runs as a single Docker container in your home network: the web UI,
-  the parent app at `/app/` (an installable web app, see below), a JSON API for it ([OpenAPI](docs/api/openapi.yaml), with live updates
-  over server-sent events), the API for the agents (HTTPS with a pinned self-signed
-  certificate) and a SQLite database.
+- **zeitly-server** runs as a single Docker container in your home network: the parent
+  app (an installable web app for phones and desktops), the JSON API behind it
+  ([OpenAPI](docs/api/openapi.yaml), with live updates over server-sent events), the API
+  for the agents (HTTPS with a pinned self-signed certificate) and a SQLite database.
 - **zeitly-agent** runs on every PC. It counts minutes per account and app from the
   systemd scopes GNOME starts apps in (idle and locked screens don't count), enforces
   the budget even without network, and refuses logins for locked accounts via PAM —
   while other accounts can still log in.
-- **Adding a PC** is done from the web UI over SSH: zeitly checks the machine, lists its
+- **Adding a PC** is done from the app over SSH: zeitly checks the machine, lists its
   accounts, you pick which ones belong to which kid (or "not managed"), and it installs
   the agent. Everything else the agent sets up and keeps in shape by itself.
 
 The UI speaks **English and German**. On the PCs, the language follows each account's
 locale (any German locale like `de_DE`, `de_AT`, `de_CH` → German, otherwise English);
-the web UI follows your browser or the switcher in the footer
-([German screenshot](docs/screenshots/overview-de.png)).
+the app follows your phone's or browser's language, or the choice in its settings
+([German screenshot](docs/screenshots/app-today-de.png)).
 
 ## Quick start
 
@@ -115,11 +123,11 @@ the web UI follows your browser or the switcher in the footer
 
 1. Set the two addresses in a file `deploy/.env` (or directly in
    [`deploy/docker-compose.yml`](deploy/docker-compose.yml)):
-   - `ZEITLY_PUBLIC_URL` — the web UI as seen from your home network, e.g.
+   - `ZEITLY_PUBLIC_URL` — the app as seen from your home network, e.g.
      `http://zeitly.lan:8080` (the buttons in push messages link here),
    - `ZEITLY_AGENT_URL` — the agent API, e.g. `https://zeitly.lan:8443`.
 
-   If the web UI is published through a reverse proxy (HTTPS from outside), also set
+   If the app is published through a reverse proxy (HTTPS from outside), also set
    `ZEITLY_TRUSTED_PROXY` to the proxy's IP. zeitly then uses the real client address
    for login throttling, sets `Secure` `__Host-` cookies and HSTS over HTTPS, and allows
    the first setup only from the home network. Publish only port 8080; the agent API
@@ -129,7 +137,8 @@ the web UI follows your browser or the switcher in the footer
    docker compose -f deploy/docker-compose.yml up -d --build
    ```
 3. Open `http://zeitly.lan:8080` from the home network and create the first parent
-   login. (From outside, the server log shows a one-time `/setup?code=…` link.)
+   login. (From outside, the server log shows a one-time `/setup?code=…` link.) On your
+   phone, add the app to the home screen ("Add to Home Screen" / "Install app").
 4. **Computers → Add computer:** zeitly shows its SSH public key. Add it to
    `~/.ssh/authorized_keys` of `root` (or a sudo user) on the PC, enter the host name,
    assign accounts to kids, done. New accounts on a PC show up later as "New account – not assigned yet".
@@ -174,21 +183,20 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
 - [x] **Time windows** ("not after 21:00", "not before school"): set per weekday on a
       kid's page, enforced on the PCs with warnings, login denial and extension by
       grants ([spec](docs/specs/2026-12-07-time-windows.md)).
-- [ ] **Parent app as a PWA** with Web Push instead of ntfy, installable on phones
-      ([spec](docs/specs/2026-12-07-pwa-and-web-push.md)). Done so far: the JSON API
-      `/api/v1` ([OpenAPI](docs/api/openapi.yaml)) with live updates, answering a request
-      straight from a notification, a day's chronicle per kid, and signed-in browsers
-      that can be listed and signed out, and the app itself at `/app/` (SvelteKit, in
-      [`web/`](web)): Heute with one card per kid, requests, a kid's day, schedule,
-      history and rules, adding PCs, settings; installable, German and English.
-      Next: passkeys and invites for a second parent, then Web Push, then the app
-      replaces the old web UI at `/`.
+- [x] **Parent app as a PWA,** installable on phones
+      ([spec](docs/specs/2026-12-07-pwa-and-web-push.md)): Today with one card per kid,
+      requests, a kid's day with its chronicle, schedule, history and rules, adding PCs,
+      settings; German and English, on the JSON API `/api/v1`
+      ([OpenAPI](docs/api/openapi.yaml)) with live updates. It replaced the old web UI
+      and is served at `/`.
+- [ ] **Passkeys and invites** for a second parent, then **Web Push** from the app
+      instead of ntfy.
 - [ ] **zeitly on your phone, from anywhere — via Tailscale.** Answer requests and lock
       PCs while you're out, without opening a single port:
       - the server joins your tailnet itself (`tsnet`) and gets a real HTTPS certificate
         (`zeitly.<tailnet>.ts.net`); works behind CGNAT/DS-Lite, nothing exposed to the
         internet, and the ntfy buttons work on the road too;
-      - the parent app (PWA, above) then works on the road the same way;
+      - the parent app then works on the road the same way;
       - the agent API stays reachable only for the PCs. Exposing the server via DynDNS and
         port forwarding is deliberately not the recommended path.
 - [ ] **More languages** — the texts live in [`internal/i18n`](internal/i18n); contributions welcome.
@@ -205,10 +213,10 @@ make image  # Docker image
 ```
 
 The parent app lives in [`web/`](web) (SvelteKit, Svelte 5, static build). `npm run build`
-writes it into `internal/server/webapp/dist/app`, which the server embeds; the Docker
-image builds it in a Node stage. While working on it, `npm run dev` serves it with hot
-reload and forwards `/api` to a running server (`ZEITLY_DEV_API`, default
-`http://localhost:8080`). `npm run check` type-checks it.
+writes it into `internal/server/webapp/dist/app`, which the server embeds and serves at
+`/`; the Docker image builds it in a Node stage. Old `/app/…` links redirect to `/`.
+While working on it, `npm run dev` serves it with hot reload and forwards `/api` to a
+running server (`ZEITLY_DEV_API`, default `http://localhost:8080`). `npm run check` type-checks it.
 
 Both binaries are static (`CGO_ENABLED=0`). On the PCs the agent only needs systemd,
 logind, NetworkManager, `notify-send`, `zenity` and `runuser`. Some agent packages are

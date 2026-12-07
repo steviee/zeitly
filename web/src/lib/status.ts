@@ -35,7 +35,12 @@ export function statusView(d: Today): StatusView {
 /** The one number on the card: minutes until today's time ends, or null (no limit). */
 export function leftNow(d: Today, now = new Date()): number | null {
 	if (d.locked || (d.window.has_windows && !d.window.open)) return 0;
-	if (d.ends_at) return Math.max(0, Math.ceil((new Date(d.ends_at).getTime() - now.getTime()) / 60000));
+	if (d.ends_at) {
+		// Counts down between updates; never above what the server said, so
+		// a phone clock a few seconds behind doesn't add a minute.
+		const left = Math.max(0, Math.ceil((new Date(d.ends_at).getTime() - now.getTime()) / 60000));
+		return d.left_min === null ? left : Math.min(left, d.left_min);
+	}
 	return d.left_min;
 }
 

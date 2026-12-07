@@ -115,7 +115,8 @@ func (s *Server) personJSON(r *http.Request, p store.Person, now time.Time) (per
 	if rules.WindowExtUntil > now.Unix() {
 		t.WindowExtUntil = timePtr(time.Unix(rules.WindowExtUntil, 0))
 	}
-	if st.Open {
+	// A used-up budget ends nothing more today; ends_at would read "until now".
+	if st.Open && (ps.Unlimited || ps.Left > 0) {
 		var budgetEnd time.Time
 		if !ps.Unlimited {
 			budgetEnd = now.Add(time.Duration(ps.Left) * time.Minute)

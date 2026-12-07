@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/steviee/zeitly/internal/agent/syncclient"
 	"github.com/steviee/zeitly/internal/protocol"
 	"github.com/steviee/zeitly/internal/server/api"
 	"github.com/steviee/zeitly/internal/server/provision"
@@ -188,6 +189,14 @@ func TestAPIPersons(t *testing.T) {
 	}
 	path := "/api/v1/persons/" + itoa(person)
 
+	// A used-up budget ends nothing more today, even inside a time window.
+	var used personDetailJSON
+	c.call("PATCH", path, map[string]any{"budget_min": 30}, &used)
+	if used.Today.Status != statusUsedUp || used.Today.EndsAt != nil || *used.Today.LeftMin != 0 {
+		t.Fatalf("used up: %+v", used.Today)
+	}
+	c.call("PATCH", path, map[string]any{"budget_min": 120}, &used)
+
 	// PATCH: missing fields stay, null budget means no limit.
 	var d personDetailJSON
 	if resp := c.call("PATCH", path, map[string]any{"request_daily_max": 3}, &d); resp.StatusCode != 200 || *d.Rules.RequestDailyMax != 3 || d.Rules.BudgetMin == nil {
@@ -360,12 +369,29 @@ func TestAPIWizard(t *testing.T) {
 	if host.pw != "pw" || len(wz.Accounts) == 0 || wz.Hostname != "testbox" {
 		t.Fatalf("connected: %+v", wz)
 	}
+	for _, a := range wz.Accounts {
+		if a.UID == 0 {
+			t.Fatal("root offered as a kid's account")
+		}
+	}
 	if resp := c.call("POST", "/api/v1/wizard/"+wz.ID, map[string]any{"accounts": []assignJSON{{UID: 1000, NewPerson: "Alex"}}}, &wz); resp.StatusCode != http.StatusAccepted || wz.DeviceID == 0 || wz.Reported {
 		t.Fatalf("install: %d %+v", resp.StatusCode, wz)
 	}
 	acc, _ := c.st.Accounts(wz.DeviceID)
 	if len(acc) != 2 || acc[0].PersonID == nil || acc[1].PersonID != nil || !acc[1].Decided {
 		t.Fatalf("accounts: %+v", acc)
+	}
+	var cfg syncclient.Config
+	if err := json.Unmarshal(host.config, &cfg); err != nil || cfg.ServerURL != "https://zeitly.lan:8443" || cfg.CertSHA256 != "ff" {
+		t.Fatalf("config: %s", host.config)
+	}
+	if d, err := c.st.DeviceByToken(api.HashToken(cfg.Token)); err != nil || d.ID != wz.DeviceID || d.SSHUser != "parent" {
+		t.Fatalf("device=%+v err=%v", d, err)
+	}
+	for _, cmd := range host.cmds {
+		if strings.Contains(cmd, "pw") && !strings.Contains(cmd, "pwd") {
+			t.Fatalf("password in command: %s", cmd)
+		}
 	}
 	if resp := c.call("POST", "/api/v1/wizard/"+wz.ID, map[string]any{}, &e); resp.StatusCode != http.StatusConflict {
 		t.Fatalf("install twice: %d", resp.StatusCode)
@@ -568,4 +594,26 @@ func TestAPIReviewAdditions(t *testing.T) {
 	if resp := c.call("GET", path+"/timeline?day=2026-11-30", nil, &day); resp.StatusCode != 200 || len(day.Entries) != 0 {
 		t.Fatalf("yesterday: %d %+v", resp.StatusCode, day.Entries)
 	}
+}
+
+// seed adds a kid (Ben, 120 minutes a day) with an account on a computer
+// that has reported half an hour of use.
+func seed(t *testing.T, c *client) (person, device int64) {
+	t.Helper()
+	person, _ = c.st.CreatePerson("Ben")
+	p, _ := c.st.GetPerson(person)
+	b := 120
+	p.BudgetMin = &b
+	c.st.UpdatePerson(p)
+	device, _ = c.st.CreateDevice("kid-pc", "kid-pc", "root", "h")
+	c.st.SetAccounts(device, []protocol.Account{{UID: 1000, Username: "ben"}, {UID: 1001, Username: "parent"}})
+	c.st.AssignAccount(device, 1000, &person)
+	var mins []protocol.MinuteReport
+	for i := 0; i < 30; i++ {
+		mins = append(mins, protocol.MinuteReport{UID: 1000, Minute: testNow.Add(time.Duration(i-30) * time.Minute).Unix(),
+			Apps: map[string]string{"steam:2183900": "Warhammer 40,000: Space Marine 2"}})
+	}
+	c.st.RecordMinutes(device, mins)
+	c.st.DeviceSeen(device, "kid-pc", "v1", nil, testNow)
+	return
 }

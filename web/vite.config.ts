@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 
 // The parent app (docs/specs/2026-12-07-pwa-and-web-push.md). It is built
 // as a static single-page app into the Go server's embed directory and
-// served under /app/ while the old template UI still lives at /.
+// served at /; old /app/ links are redirected by the server.
 // Node is there at build time; no @types/node just for this.
 declare const process: { env: Record<string, string | undefined> };
 
@@ -19,7 +19,6 @@ export default defineConfig({
 				pages: '../internal/server/webapp/dist/app',
 				fallback: '200.html'
 			}),
-			paths: { base: '/app' },
 			// The Go server adds hashes of inline scripts to its CSP header.
 			serviceWorker: { register: true }
 		})

@@ -1,12 +1,12 @@
-// Command zeitly-server is zeitly's server: web UI and ntfy actions over
+// Command zeitly-server is zeitly's server: the parent app and ntfy actions over
 // HTTP, agent API over HTTPS with a self-signed, pinned certificate.
 //
 // Environment variables:
 //
 //	ZEITLY_DATA         data directory (default /data)
-//	ZEITLY_HTTP         address of the web UI (default :8080)
+//	ZEITLY_HTTP         address of the parent app (default :8080)
 //	ZEITLY_AGENT_HTTPS  address of the agent API (default :8443)
-//	ZEITLY_PUBLIC_URL   address of the web UI on the home network, for ntfy buttons
+//	ZEITLY_PUBLIC_URL   address of the parent app on the home network, for ntfy links
 //	ZEITLY_AGENT_URL    address of the agent API, written to the agent configuration
 //	ZEITLY_BIN          directory with zeitly-agent-<version> (default /opt/zeitly/bin)
 //	ZEITLY_TRUSTED_PROXY IPs/CIDRs of reverse proxies (comma-separated) whose
@@ -14,8 +14,8 @@
 //	                    web UI is published through a proxy
 //	TZ                  time zone of the day boundaries (default Europe/Berlin)
 //
-// The web UI follows each browser's language (cookie or Accept-Language).
-// Push notifications use the language chosen on the Settings page; the
+// The app follows each browser's language (cookie or Accept-Language).
+// Push notifications use the language chosen in the settings; the
 // process locale is not used, because a container has none worth reading.
 package main
 

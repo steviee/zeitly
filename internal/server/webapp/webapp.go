@@ -17,13 +17,22 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
-// Prefix is where the app lives while the template UI still owns /.
-const Prefix = "/app"
+// LegacyPrefix is where the app lived while the old template UI still
+// owned /. Links and installed copies from then are sent on to /.
+const LegacyPrefix = "/app"
+
+// retireWorker replaces the service worker once registered for /app/: it
+// unregisters itself and reloads its pages, which then redirect to /.
+const retireWorker = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.registration.unregister()
+  .then(() => self.clients.matchAll({ type: 'window' }))
+  .then((cs) => cs.forEach((c) => c.navigate(c.url)))));
+`
 
 // fallback is the page for every route that is not a file.
 const fallback = "200.html"
 
-// Handler serves the app below Prefix. files nil means the embedded build.
+// Handler serves the app at /. files nil means the embedded build.
 type Handler struct {
 	files    fs.FS
 	index    []byte
@@ -79,8 +88,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	p := strings.TrimPrefix(r.URL.Path, Prefix)
-	p = strings.TrimPrefix(path.Clean("/"+p), "/")
+	if r.URL.Path == LegacyPrefix || strings.HasPrefix(r.URL.Path, LegacyPrefix+"/") {
+		h.legacy(w, r)
+		return
+	}
+	p := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 	hdr := w.Header()
 	hdr.Set("Content-Security-Policy", h.csp())
 	if p != "" && p != fallback {
@@ -90,7 +102,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				hdr.Set("Cache-Control", "public, max-age=31536000, immutable")
 			case p == "service-worker.js":
 				hdr.Set("Cache-Control", "no-cache")
-				hdr.Set("Service-Worker-Allowed", Prefix+"/")
+				hdr.Set("Service-Worker-Allowed", "/")
 			default:
 				hdr.Set("Cache-Control", "no-cache")
 			}
@@ -108,4 +120,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	hdr.Set("Content-Type", "text/html; charset=utf-8")
 	hdr.Set("Cache-Control", "no-cache")
 	_, _ = w.Write(h.index)
+}
+
+// legacy answers the old /app/… addresses.
+func (h *Handler) legacy(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, LegacyPrefix)
+	if rest == "/service-worker.js" {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write([]byte(retireWorker))
+		return
+	}
+	to := path.Clean("/" + rest)
+	if strings.HasSuffix(rest, "/") && to != "/" {
+		to += "/"
+	}
+	if r.URL.RawQuery != "" {
+		to += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, to, http.StatusMovedPermanently)
 }

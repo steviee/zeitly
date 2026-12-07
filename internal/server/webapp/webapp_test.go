@@ -30,32 +30,42 @@ func TestHandler(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest("GET", p, nil))
 		return w
 	}
-	w := get("/app/persons/3")
+	w := get("/persons/3")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "__sveltekit_x") {
 		t.Fatalf("fallback: %d %s", w.Code, w.Body)
 	}
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") || strings.Count(csp, "sha256-") != 1 {
 		t.Fatalf("csp: %s", csp)
 	}
-	if w := get("/app/_app/immutable/entry/start.js"); w.Code != 200 || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
+	if w := get("/_app/immutable/entry/start.js"); w.Code != 200 || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
 		t.Fatalf("immutable: %d %v", w.Code, w.Header())
 	}
-	if w := get("/app/service-worker.js"); w.Header().Get("Service-Worker-Allowed") != "/app/" {
+	if w := get("/service-worker.js"); w.Header().Get("Service-Worker-Allowed") != "/" || w.Body.String() != "sw" {
 		t.Fatalf("sw: %v", w.Header())
 	}
-	if w := get("/app/manifest.webmanifest"); w.Header().Get("Content-Type") != "application/manifest+json" {
+	// The old /app/ addresses: redirects, and a worker that retires itself.
+	if w := get("/app/persons/3?x=1"); w.Code != 301 || w.Header().Get("Location") != "/persons/3?x=1" {
+		t.Fatalf("legacy: %d %v", w.Code, w.Header())
+	}
+	if w := get("/app"); w.Code != 301 || w.Header().Get("Location") != "/" {
+		t.Fatalf("legacy root: %d %v", w.Code, w.Header())
+	}
+	if w := get("/app/service-worker.js"); w.Code != 200 || !strings.Contains(w.Body.String(), "unregister") {
+		t.Fatalf("legacy sw: %d %s", w.Code, w.Body)
+	}
+	if w := get("/manifest.webmanifest"); w.Header().Get("Content-Type") != "application/manifest+json" {
 		t.Fatalf("manifest: %v", w.Header())
 	}
-	if w := get("/app/missing.js"); w.Code != 404 {
+	if w := get("/missing.js"); w.Code != 404 {
 		t.Fatalf("missing asset: %d", w.Code)
 	}
-	if w := get("/app/../../etc/passwd"); w.Code != 200 || !strings.Contains(w.Body.String(), "__sveltekit_x") {
+	if w := get("/x/../../etc/passwd"); w.Code != 200 || !strings.Contains(w.Body.String(), "__sveltekit_x") {
 		t.Fatalf("traversal: %d", w.Code)
 	}
 	if h, built := New(fstest.MapFS{}); built {
 		t.Fatal("empty build")
 	} else if w := httptest.NewRecorder(); true {
-		h.ServeHTTP(w, httptest.NewRequest("GET", "/app/", nil))
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 		if w.Code != 503 {
 			t.Fatalf("unbuilt: %d", w.Code)
 		}

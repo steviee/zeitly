@@ -111,7 +111,7 @@ func (s *Server) apiAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		ctx := context.WithValue(r.Context(), apiCtxKey{}, se)
-		ctx = context.WithValue(ctx, ctxKey{}, se) // by(r) and SessionFrom work as in the UI
+		ctx = context.WithValue(ctx, ctxKey{}, se) // for by(r) and SessionFrom
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -331,8 +331,8 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// apiPatchMe sets this browser's language (the same cookie as the switcher
-// in the template UI).
+// apiPatchMe sets this browser's language (the zeitly_lang cookie that
+// requestLang reads).
 func (s *Server) apiPatchMe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Language string `json:"language"`
