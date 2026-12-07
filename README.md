@@ -77,7 +77,7 @@ talk about screen time, not for locking down an adversary.
             │ zeitly-server  (Docker, home network)     │
             │ web UI :8080 · agent API :8443 (TLS) · DB │
             └──────────────────────────────────────────┘
-                 ▲ sync every minute (every 5 s while a request is open)
+                 ▲ sync every minute; grants and locks are pushed at once (long poll)
      ┌───────────┼──────────────────┬──────────────────┐
 ┌─────────┐ ┌─────────┐        ┌─────────┐
 │ zeitly- │ │ zeitly- │   …    │ zeitly- │   one agent per PC (root, systemd):

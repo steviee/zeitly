@@ -690,3 +690,22 @@ func TestGuardRelocksUnlockedSession(t *testing.T) {
 		t.Errorf("relocked a locked session: %v", h.sessions.Locked)
 	}
 }
+
+// A grant pushed by the server is applied right away, and a lock from the
+// parents is carried out without waiting for the minute tick.
+func TestPushSyncAppliesAtOnce(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 10))
+	h.sessions.Sessions = []enforce.Session{{ID: "3", UID: 1000, Active: true, Graphical: true}}
+	h.client.err = nil
+	h.l.Tick(t0)
+	if len(h.sessions.Locked) != 0 {
+		t.Fatalf("locked too early: %v", h.sessions.Locked)
+	}
+	r := limited(1000, 60, 10)
+	r.ManualLock = true
+	h.client.resp = protocol.SyncResponse{ServerTime: t0.Unix(), Rules: []protocol.AccountRules{r}}
+	h.l.PushSync(t0.Add(10 * time.Second))
+	if strings.Join(h.sessions.Locked, ",") != "3" {
+		t.Fatalf("manual lock not applied at once: %v", h.sessions.Locked)
+	}
+}

@@ -98,6 +98,8 @@ func run() error {
 
 	agentAPI := api.NewHandler(st, binDir, time.Now)
 	agentAPI.SSHPubKey = sshLine
+	hub := api.NewHub()
+	agentAPI.Hub = hub
 	agentAPI.Notifier = &notify.FromSettings{Store: st, PublicURL: publicURL, HTTP: &http.Client{Timeout: 15 * time.Second}}
 
 	ui := &web.Server{
@@ -114,7 +116,7 @@ func run() error {
 		}
 	}
 
-	httpSrv := &http.Server{Addr: httpAddr, Handler: ui.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	httpSrv := &http.Server{Addr: httpAddr, Handler: hub.AfterChange(ui.Handler()), ReadHeaderTimeout: 10 * time.Second}
 	apiSrv := &http.Server{
 		Addr: httpsAddr, Handler: agentAPI, ReadHeaderTimeout: 10 * time.Second,
 		TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
@@ -136,6 +138,7 @@ func run() error {
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	hub.Close() // release the agents' long polls
 	_ = httpSrv.Shutdown(sctx)
 	_ = apiSrv.Shutdown(sctx)
 	return nil
