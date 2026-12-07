@@ -267,7 +267,7 @@ erlauben") and „Zeitplan von … kopieren". The old Go template UI gets no win
 
 | Phase | Content | Estimate |
 |---|---|---|
-| 0 | Hardening for the public UI: throttling, trusted proxy, secure cookies, HSTS, setup only from LAN/with code. Ships first, on its own, because the UI is already public. | ½ day |
+| 0 | Hardening for the public UI: throttling, trusted proxy, secure cookies, HSTS, setup only from LAN/with code. Ships first, on its own, because the UI is already public. **Done:** PR 3, merged and deployed on 2026-12-07. | ½ day |
 | 1 | Time windows: model, protocol, budget, agent (windows spec 4–7) | 1 day |
 | 2 | `/api/v1` with tests and OpenAPI, SSE events | 1½ days |
 | 3 | PWA: shell, sign-in (password, passkeys), Heute, Anfragen, person page incl. Zeitplan, Geräte, Einstellungen, i18n | 3–4 days |
@@ -277,13 +277,15 @@ erlauben") and „Zeitplan von … kopieren". The old Go template UI gets no win
 About 8–10 working days in total. Each phase ends deployed on the VPS and checked on
 elios; each phase is its own PR.
 
-## 11. Open points
+## 11. Decisions
 
-- **P1 – keep the old template UI?** Proposed: remove it after phase 3, when the PWA
-  covers everything (one UI to maintain). Alternative: keep it read-only for the LAN.
-- **P2 – passkeys mandatory?** Proposed: optional, offered after every password login
-  until one exists or the parent says „Nicht mehr fragen".
-- **P3 – who gets pushes?** Proposed: every parent who turned them on, on every device
-  they turned them on. A request decided by one parent removes the notification on the
-  others' devices (a follow-up push that closes it).
-- The windows spec has no open points left (D6, D7 decided on 2026-12-07).
+All decided by Stephan on 2026-12-07; no open points left.
+
+- **P1 – old template UI:** removed in phase 5, once the PWA covers everything. There is
+  one UI to maintain, and no read-only LAN copy is kept.
+- **P2 – passkeys:** optional. They are offered after every password login until one
+  exists or the parent says „Nicht mehr fragen". The password stays as a way to sign in.
+- **P3 – who gets pushes:** every parent who turned them on, on every device where they
+  turned them on. When one parent decides a request, a follow-up push closes the
+  notification on the other devices.
+- The windows spec has no open points left (D6 and D7 were decided on 2026-12-07).
