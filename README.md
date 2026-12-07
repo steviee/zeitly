@@ -170,10 +170,9 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
       SSH provisioning, and a prebuilt server image on GitHub Container Registry.
 - [ ] **Arch Linux + GNOME in general,** tested beyond CachyOS (plain Arch, EndeavourOS).
 - [ ] **Weekly budget** in addition to the daily limit; per-weekday limits.
-- [x] **Time windows** ("not after 21:00", "not before school"): enforced on the PCs,
-      with warnings, login denial and extension by grants. Setting them up comes with
-      the parent app below; until then they are stored per person in the database
-      ([spec](docs/specs/2026-12-07-time-windows.md)).
+- [x] **Time windows** ("not after 21:00", "not before school"): set per weekday on a
+      kid's page, enforced on the PCs with warnings, login denial and extension by
+      grants ([spec](docs/specs/2026-12-07-time-windows.md)).
 - [ ] **zeitly on your phone, from anywhere — via Tailscale.** Answer requests and lock
       PCs while you're out, without opening a single port:
       - the server joins your tailnet itself (`tsnet`) and gets a real HTTPS certificate

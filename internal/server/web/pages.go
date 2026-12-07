@@ -49,6 +49,7 @@ func (s *Server) pageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /persons/{id}/lock", s.lock)
 	mux.HandleFunc("POST /persons/{id}/unlock", s.unlock)
 	mux.HandleFunc("POST /persons/{id}/requests-off", s.requestsOff)
+	s.windowRoutes(mux)
 	mux.HandleFunc("GET /devices", s.devicesPage)
 	mux.HandleFunc("GET /devices/{id}", s.devicePage)
 	mux.HandleFunc("POST /devices/{id}", s.saveDevice)
@@ -106,7 +107,8 @@ type personStatus struct {
 	LockUntil           *time.Time
 	Locked              bool
 	Accounts            int
-	RequestsOff         bool // "No more requests today" is on
+	RequestsOff         bool   // "No more requests today" is on
+	Windows             string // time window state today; empty without windows
 }
 
 // statusText is the badge text of a person's state.
@@ -128,15 +130,25 @@ type overviewData struct {
 	Requests []requestView
 }
 
-func (s *Server) personStatus(p store.Person, now time.Time) (personStatus, error) {
+func (s *Server) personStatus(l i18n.Lang, p store.Person, now time.Time) (personStatus, error) {
 	ps := personStatus{Person: p, RequestsOff: now.Before(p.RequestsOffUntil)}
 	rules, err := api.PersonRules(s.Store, p.ID, now)
 	if err != nil {
 		return ps, err
 	}
 	ps.Used, ps.Granted = rules.UsedMin, rules.GrantedMin
-	rem, unlimited := budget.Remaining(now, rules, 0)
+	// The bar shows the budget; the time windows get their own line.
+	budgetOnly := rules
+	budgetOnly.Windows = nil
+	rem, unlimited := budget.Remaining(now, budgetOnly, 0)
 	ps.Left, ps.Unlimited = rem, unlimited
+	if len(rules.Windows) > 0 {
+		var ext time.Time
+		if rules.WindowExtUntil > 0 {
+			ext = time.Unix(rules.WindowExtUntil, 0)
+		}
+		ps.Windows = windowState(l, now, rules.Windows, ext)
+	}
 	lock, err := s.Store.ActiveLock(p.ID, now)
 	if err != nil {
 		return ps, err
@@ -204,7 +216,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	var data overviewData
 	for _, p := range persons {
-		ps, err := s.personStatus(p, now)
+		ps, err := s.personStatus(requestLang(r), p, now)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -373,6 +385,7 @@ type personData struct {
 	Events        []eventView
 	AdminWarning  bool
 	BudgetUnset   bool
+	WindowsCard   windowsCard
 }
 
 type eventView struct {
@@ -410,11 +423,15 @@ func (s *Server) personPage(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	var d personData
-	if d.personStatus, err = s.personStatus(p, now); err != nil {
+	if d.personStatus, err = s.personStatus(requestLang(r), p, now); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	d.BudgetUnset = p.BudgetMin == nil
+	if d.WindowsCard, err = s.windowsCard(requestLang(r), p, now); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if d.Month, err = s.Store.DailyTotals(id, p.ResetHHMM, now, 30); err != nil {
 		s.fail(w, r, err)
 		return

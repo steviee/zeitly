@@ -302,3 +302,37 @@ func init() {
 		"ntfy.internal":        "Internal error.",
 	})
 }
+
+// Time windows in the template UI (time-windows spec 8).
+func init() {
+	register(EN, map[string]string{
+		"web.title.windows":         "Time windows",
+		"web.windows.title":         "Time windows",
+		"web.windows.none":          "No time windows: every day is allowed all day.",
+		"web.windows.free_today":    "Allowed all day today.",
+		"web.windows.open_until":    "In a time window until %s.",
+		"web.windows.closed_until":  "Outside the time windows, back %s.",
+		"web.windows.closed":        "Outside the time windows.",
+		"web.windows.all_day":       "all day",
+		"web.windows.edit":          "Edit",
+		"web.windows.edit_title":    "Time windows on %s",
+		"web.windows.edit_hint":     "Outside the windows the account is locked. Empty rows are ignored, 00:00 as the end means midnight. Without windows the day is allowed all day.",
+		"web.windows.from":          "From",
+		"web.windows.to":            "to",
+		"web.windows.remove":        "remove",
+		"web.windows.all_days":      "Save for every weekday",
+		"web.windows.allow_all_day": "Allow all day",
+		"web.windows.take_from":     "Take over windows from",
+		"web.windows.take":          "Take over",
+		"web.windows.take_hint":     "Fills the form above; nothing is saved until you click “Save”.",
+		"web.windows.copy_from":     "Copy schedule from",
+		"web.windows.copy":          "Copy",
+		"web.windows.copy_confirm":  "Replace the whole schedule with that of the chosen person?",
+		"web.windows.saved":         "Time windows saved",
+		"web.windows.copied":        "Schedule copied from %s",
+		"web.windows.err.time":      "Please give a start and an end for every window.",
+		"web.windows.err.order":     "The end must be after the start.",
+		"web.windows.err.overlap":   "The windows overlap.",
+		"web.windows.err.copy":      "Please choose a person.",
+	})
+}
