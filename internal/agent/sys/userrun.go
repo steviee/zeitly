@@ -17,6 +17,7 @@ import (
 	"github.com/steviee/zeitly/internal/agent/window"
 	"github.com/steviee/zeitly/internal/enforce"
 	"github.com/steviee/zeitly/internal/i18n"
+	"github.com/steviee/zeitly/internal/protocol"
 )
 
 // RequestAction is the name of the "Ask for more time" action in notify-send.
@@ -37,8 +38,9 @@ type ExecRunner struct {
 	// self-update reaches the indicator too.
 	Version string
 
-	mu    sync.Mutex
-	shown map[int]*shownNote // per account the last notification shown
+	mu       sync.Mutex
+	shown    map[int]*shownNote   // per account the last notification shown
+	messages map[int64]*shownNote // per message its notification
 }
 
 // shownNote is a notification on screen. A new notification for the same
@@ -75,8 +77,22 @@ func (r *ExecRunner) Notify(uid int, a enforce.Action) (bool, error) {
 	r.shown[uid] = note
 	r.mu.Unlock()
 
+	action, err := runNotify(ctx, buildNotify(name, env, a, replace), func(id uint32) {
+		r.mu.Lock()
+		note.id = id
+		r.mu.Unlock()
+	})
+	if err != nil {
+		return false, err
+	}
+	return a.RequestButton && action == RequestAction, nil
+}
+
+// runNotify runs a notify-send call (with -p) and returns the chosen
+// action, if any. setID receives the notification's ID as soon as it is
+// known.
+func runNotify(ctx context.Context, argv []string, setID func(uint32)) (string, error) {
 	cmd := exec.CommandContext(ctx, "runuser")
-	argv := buildNotify(name, env, a, replace)
 	cmd.Args = argv
 	// runuser starts notify-send as a child. On replace the whole process
 	// group must end, or the output stays open and Wait hangs.
@@ -85,10 +101,10 @@ func (r *ExecRunner) Notify(uid int, a enforce.Action) (bool, error) {
 	cmd.WaitDelay = 2 * time.Second
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if err := cmd.Start(); err != nil {
-		return false, err
+		return "", err
 	}
 	// First line: the notification ID (-p), then the chosen action, if any.
 	sc := bufio.NewScanner(stdout)
@@ -97,18 +113,107 @@ func (r *ExecRunner) Notify(uid int, a enforce.Action) (bool, error) {
 		t := strings.TrimSpace(sc.Text())
 		if line == 0 {
 			if id, err := strconv.ParseUint(t, 10, 32); err == nil {
-				r.mu.Lock()
-				note.id = uint32(id)
-				r.mu.Unlock()
+				setID(uint32(id))
 			}
 			continue
 		}
 		action = t
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := cmd.Wait(); err != nil && ctx.Err() == nil {
+		return "", err
+	}
+	return action, nil
+}
+
+// ReadAction is the name of the "Read" action of a message.
+const ReadAction = "read"
+
+// MessageSound is the freedesktop sound theme name played with a message.
+const MessageSound = "message-new-instant"
+
+// ShowMessage shows a message from the parents in a notification of its
+// own, so warnings never replace it. With m.AckRequired it carries a
+// "Read" button and the call waits until the notification closes (at most
+// NotifyTimeout); read reports the click. A message shown again replaces
+// its earlier notification.
+func (r *ExecRunner) ShowMessage(uid int, lang i18n.Lang, m protocol.Message, sound bool) (bool, error) {
+	name, env, err := sessionContext(uid)
+	if err != nil {
 		return false, err
 	}
-	return a.RequestButton && action == RequestAction, nil
+	ctx, cancel := context.WithTimeout(context.Background(), r.NotifyTimeout)
+	defer cancel()
+	note := &shownNote{cancel: cancel}
+	r.mu.Lock()
+	if r.messages == nil {
+		r.messages = map[int64]*shownNote{}
+	}
+	var replace uint32
+	if prev := r.messages[m.ID]; prev != nil {
+		replace = prev.id
+		prev.cancel()
+	}
+	note.id = replace
+	r.messages[m.ID] = note
+	r.mu.Unlock()
+	action, err := runNotify(ctx, buildMessage(name, env, lang, m, sound, replace), func(id uint32) {
+		r.mu.Lock()
+		note.id = id
+		r.mu.Unlock()
+	})
+	return err == nil && m.AckRequired && action == ReadAction, err
+}
+
+// CloseMessage takes a message's notification off the screen (read on
+// another PC, withdrawn or expired).
+func (r *ExecRunner) CloseMessage(uid int, id int64) error {
+	r.mu.Lock()
+	note := r.messages[id]
+	delete(r.messages, id)
+	r.mu.Unlock()
+	if note == nil {
+		return nil
+	}
+	note.cancel()
+	if note.id == 0 {
+		return nil
+	}
+	name, env, err := sessionContext(uid)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, _, err = run(ctx, buildCloseNotification(name, env, note.id))
+	return err
+}
+
+func buildMessage(name string, env []string, lang i18n.Lang, m protocol.Message, sound bool, replaceID uint32) []string {
+	title := lang.T("agent.message.title_parents")
+	if m.SentBy != "" {
+		title = lang.T("agent.message.title", m.SentBy)
+	}
+	cmd := []string{"notify-send", "-u", "critical", "-a", NotifyAppName(lang), "-i", "mail-unread-symbolic", "-p"}
+	if replaceID != 0 {
+		cmd = append(cmd, "-r", strconv.FormatUint(uint64(replaceID), 10))
+	}
+	if sound {
+		cmd = append(cmd, "--hint=string:sound-name:"+MessageSound)
+	} else {
+		cmd = append(cmd, "--hint=boolean:suppress-sound:true")
+	}
+	if m.AckRequired {
+		cmd = append(cmd, "-A", ReadAction+"="+lang.T("agent.message.read"))
+	}
+	// "--" keeps a text starting with "-" from being read as an option.
+	cmd = append(cmd, "--", title, m.Text)
+	return asUser(name, env, cmd...)
+}
+
+func buildCloseNotification(name string, env []string, id uint32) []string {
+	return asUser(name, env, "gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+		"--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.CloseNotification",
+		strconv.FormatUint(uint64(id), 10))
 }
 
 func (r *ExecRunner) Info(uid int, lang i18n.Lang, title, body string) error {

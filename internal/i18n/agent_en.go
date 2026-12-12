@@ -17,6 +17,13 @@ func init() {
 		"agent.notify.app":            "Screen time (zeitly)",
 		"agent.notify.request_button": "Ask for more time",
 
+		// Messages from the parents (messages spec).
+		"agent.message.title":         "Message from %s",
+		"agent.message.title_parents": "Message from your parents",
+		"agent.message.read":          "Read",
+		"agent.window.messages.title": "Messages",
+		"agent.window.messages.from":  "From %s at %s",
+
 		// Warnings before the lock (10/5/1 minutes left).
 		"agent.warn.title": "%s of screen time left",
 		"agent.warn.body":  "After that, your session will be locked.",

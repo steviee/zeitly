@@ -77,6 +77,15 @@ type Detail struct {
 	Decision        string `json:"decision,omitempty"`
 	DecisionMinutes int    `json:"decision_minutes,omitempty"`
 	DecisionAt      int64  `json:"decision_at,omitempty"`
+	// Messages are the account's unread messages with a "Read" button,
+	// oldest first; the window answers them with op "ack".
+	Messages []protocol.Message `json:"messages,omitempty"`
+}
+
+// MessageAcker may additionally be offered by a Handler: "Read" on a
+// message of the calling account (op "ack").
+type MessageAcker interface {
+	AckMessage(uid int, id int64) error
 }
 
 // LangProvider may additionally be offered by a Handler: the language of an
@@ -88,11 +97,12 @@ type LangProvider interface {
 
 // Request is a request, one JSON line.
 type Request struct {
-	Op      string `json:"op"` // status | request | pamcheck | reconcile
+	Op      string `json:"op"` // status | request | ack | pamcheck | reconcile
 	Minutes int    `json:"minutes,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	User    string `json:"user,omitempty"`
 	UID     int    `json:"uid,omitempty"` // ignored
+	ID      int64  `json:"id,omitempty"`  // ack: the message
 }
 
 // Response is the answer, one JSON line.
@@ -202,6 +212,15 @@ func (s *Server) dispatch(uid int, req Request) Response {
 		return resp
 	case "request":
 		if err := h.Request(uid, req.Minutes, req.Reason); err != nil {
+			return Response{Error: err.Error()}
+		}
+		return Response{}
+	case "ack":
+		x, ok := h.(MessageAcker)
+		if !ok {
+			return Response{Error: "unknown operation"}
+		}
+		if err := x.AckMessage(uid, req.ID); err != nil {
 			return Response{Error: err.Error()}
 		}
 		return Response{}

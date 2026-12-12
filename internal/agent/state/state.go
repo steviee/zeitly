@@ -47,6 +47,13 @@ type State struct {
 	// seconds), so that a wrongly built binary does not cause a restart
 	// loop.
 	UpdateTried map[string]int64 `json:"update_tried,omitempty"`
+	// Messages are the open messages from the last sync (messages spec).
+	Messages []protocol.Message `json:"messages,omitempty"`
+	// MsgShown is when each open message was first on screen and MsgRead
+	// when the kid clicked "Read" (Unix seconds), so neither the sound nor
+	// the message comes again after a restart.
+	MsgShown map[int64]int64 `json:"msg_shown,omitempty"`
+	MsgRead  map[int64]int64 `json:"msg_read,omitempty"`
 }
 
 // New returns an empty state.
@@ -62,6 +69,32 @@ func (s *State) init() {
 	}
 	if s.Enforce == nil {
 		s.Enforce = map[int]*enforce.Memory{}
+	}
+	if s.MsgShown == nil {
+		s.MsgShown = map[int64]int64{}
+	}
+	if s.MsgRead == nil {
+		s.MsgRead = map[int64]int64{}
+	}
+}
+
+// SetMessages takes over the open messages from a sync and forgets what it
+// knew about messages that are done.
+func (s *State) SetMessages(msgs []protocol.Message) {
+	s.Messages = msgs
+	open := map[int64]bool{}
+	for _, m := range msgs {
+		open[m.ID] = true
+	}
+	for id := range s.MsgShown {
+		if !open[id] {
+			delete(s.MsgShown, id)
+		}
+	}
+	for id := range s.MsgRead {
+		if !open[id] {
+			delete(s.MsgRead, id)
+		}
 	}
 }
 
@@ -157,9 +190,10 @@ func (s *State) AddEvent(kind string, at time.Time, data map[string]string) {
 	}
 }
 
-// Ack removes minutes up to and including upTo and the first nEvents
-// events after the server has acknowledged them.
-func (s *State) Ack(upTo int64, nEvents int) {
+// Ack removes minutes up to and including upTo and the events with the
+// given IDs after the server has acknowledged them. Events added since the
+// request was built stay, even if another sync ran in between.
+func (s *State) Ack(upTo int64, events map[string]bool) {
 	keep := s.Pending[:0]
 	for _, p := range s.Pending {
 		if p.Minute > upTo {
@@ -167,10 +201,22 @@ func (s *State) Ack(upTo int64, nEvents int) {
 		}
 	}
 	s.Pending = keep
-	if nEvents > len(s.Events) {
-		nEvents = len(s.Events)
+	var rest []protocol.Event
+	for _, e := range s.Events {
+		if !events[e.ID] {
+			rest = append(rest, e)
+		}
 	}
-	s.Events = append([]protocol.Event(nil), s.Events[nEvents:]...)
+	s.Events = rest
+}
+
+// EventIDs returns the IDs of events, for Ack.
+func EventIDs(events []protocol.Event) map[string]bool {
+	out := make(map[string]bool, len(events))
+	for _, e := range events {
+		out[e.ID] = true
+	}
+	return out
 }
 
 // LocalSince counts an account's minutes in the current day that are not

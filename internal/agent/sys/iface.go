@@ -7,6 +7,7 @@ import (
 
 	"github.com/steviee/zeitly/internal/enforce"
 	"github.com/steviee/zeitly/internal/i18n"
+	"github.com/steviee/zeitly/internal/protocol"
 )
 
 // Sessions lists and controls logind sessions.
@@ -42,6 +43,13 @@ type UserRunner interface {
 	// once; ok is false if the window is not installed here (the caller
 	// then uses RequestDialog). With request it opens at the request.
 	OpenWindow(uid int, binary string, request bool) (ok bool, err error)
+	// ShowMessage shows a message from the parents in a notification of
+	// its own. With m.AckRequired it has a "Read" button and the call
+	// blocks until the notification closes; read reports the click. sound
+	// plays the notification sound.
+	ShowMessage(uid int, lang i18n.Lang, m protocol.Message, sound bool) (read bool, err error)
+	// CloseMessage takes a message's notification off the screen.
+	CloseMessage(uid int, id int64) error
 	// EnsureIndicator keeps the status indicator running in the session.
 	EnsureIndicator(uid int, binary string) error
 }
