@@ -218,7 +218,10 @@ The parent app lives in [`web/`](web) (SvelteKit, Svelte 5, static build). `npm 
 writes it into `internal/server/webapp/dist/app`, which the server embeds and serves at
 `/`; the Docker image builds it in a Node stage. Old `/app/…` links redirect to `/`.
 While working on it, `npm run dev` serves it with hot reload and forwards `/api` to a
-running server (`ZEITLY_DEV_API`, default `http://localhost:8080`). `npm run check` type-checks it.
+running server (`ZEITLY_DEV_API`, default `http://localhost:8080`). `npm run check` type-checks it,
+`npm test` runs its unit tests (Vitest) and `npm run test:e2e` drives it in a browser against a
+mocked API (Playwright; once `npx playwright install chromium`, or `PW_CHANNEL=chrome` to use an
+installed Chrome).
 
 Both binaries are static (`CGO_ENABLED=0`). On the PCs the agent only needs systemd,
 logind, NetworkManager, `notify-send`, `zenity` and `runuser`. Some agent packages are

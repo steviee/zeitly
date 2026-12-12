@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
@@ -23,6 +24,11 @@ export default defineConfig({
 			serviceWorker: { register: true }
 		})
 	],
+	test: {
+		// Unit tests; the gesture in a real browser is in e2e/ (Playwright).
+		include: ['src/**/*.test.ts', 'src/**/*.test.svelte.ts'],
+		environment: 'jsdom'
+	},
 	server: {
 		proxy: {
 			'/api': { target: process.env.ZEITLY_DEV_API ?? 'http://localhost:8080', changeOrigin: false }

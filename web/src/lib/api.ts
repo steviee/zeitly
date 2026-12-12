@@ -21,7 +21,46 @@ export function onUnauthorized(fn: Listener): () => void {
 	return () => unauthorized.delete(fn);
 }
 
+// Loads in flight, so a manual refresh can wait until the page has its data.
+// Each GET gets a number; settled(since) ignores older ones, so one request
+// that hangs doesn't hold up every later refresh.
+let seq = 0;
+let failedOffline = 0;
+const pending = new Set<number>();
+const waiters = new Set<{ since: number; done: () => void }>();
+
+/** The number of the last GET started; pass it to settled(). */
+export const lastRequest = () => seq;
+
+/** How many requests have failed so far because the server was unreachable. */
+export const offlineFailures = () => failedOffline;
+
+const busySince = (since: number) => [...pending].some((id) => id > since);
+
+/** Resolves once no GET started after request number since is running. */
+export function settled(since = 0): Promise<void> {
+	if (!busySince(since)) return Promise.resolve();
+	return new Promise((done) => waiters.add({ since, done }));
+}
+
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+	if (method !== 'GET') return request<T>(method, path, body);
+	const id = ++seq;
+	pending.add(id);
+	try {
+		return await request<T>(method, path, body);
+	} finally {
+		pending.delete(id);
+		for (const w of waiters) {
+			if (!busySince(w.since)) {
+				waiters.delete(w);
+				w.done();
+			}
+		}
+	}
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
 	const init: RequestInit = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
 	if (body !== undefined) {
 		init.body = JSON.stringify(body);
@@ -34,8 +73,11 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 	try {
 		res = await fetch('/api/v1' + path, init);
 	} catch {
+		failedOffline++;
 		throw new ApiError(0, 'offline', '');
 	}
+	// A reverse proxy in front of a stopped server answers 502–504.
+	if (res.status >= 502 && res.status <= 504) failedOffline++;
 	if (res.status === 204) return undefined as T;
 	const text = await res.text();
 	const data = text ? JSON.parse(text) : undefined;

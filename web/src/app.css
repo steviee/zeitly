@@ -33,6 +33,12 @@
 html {
 	-webkit-text-size-adjust: 100%;
 }
+html,
+body {
+	/* Pull to refresh is the app's own (PullToRefresh.svelte): no browser
+	   rubber band or browser reload at the top. */
+	overscroll-behavior-y: contain;
+}
 body {
 	margin: 0;
 	background: var(--bg);
