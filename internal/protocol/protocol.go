@@ -29,6 +29,10 @@ const (
 	EventReconcileError = "reconcile_error"
 	EventClockSkew      = "clock_skew"
 	EventAgentError     = "agent_error"
+	// A message was on screen the first time, or the kid clicked "Read".
+	// Data: message_id, uid.
+	EventMessageShown = "message_shown"
+	EventMessageAck   = "message_ack"
 )
 
 // Event is something that happened on a device. Data carries the details
@@ -170,6 +174,21 @@ type SyncResponse struct {
 	AppRules       []AppRule       `json:"app_rules"`
 	Commands       []Command       `json:"commands"`
 	RequestUpdates []RequestUpdate `json:"request_updates"`
+	// Messages are the open messages from the parents for the accounts on
+	// this device. A message missing here is done (read, withdrawn or
+	// expired) and goes off the screen. Older agents ignore the field.
+	Messages []Message `json:"messages,omitempty"`
+}
+
+// Message is a message from the parents to the kid of an account.
+type Message struct {
+	ID          int64  `json:"id"`
+	UID         int    `json:"uid"`
+	Text        string `json:"text"`
+	AckRequired bool   `json:"ack_required,omitempty"` // show a "Read" button and keep it until clicked
+	Sound       bool   `json:"sound,omitempty"`        // play a sound the first time it shows
+	SentBy      string `json:"sent_by,omitempty"`      // the parent's name
+	SentAt      int64  `json:"sent_at"`                // Unix seconds
 }
 
 // TimeRequest is a request for more time.

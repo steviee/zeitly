@@ -147,6 +147,9 @@ func (s *Server) apiHandler() http.Handler {
 	auth("GET /api/v1/persons/{id}/usage", s.apiUsage)
 	auth("GET /api/v1/persons/{id}/timeline", s.apiTimeline)
 	auth("DELETE /api/v1/persons/{id}/grants/{gid}", s.apiUndoGrant)
+	auth("GET /api/v1/persons/{id}/messages", s.apiMessages)
+	auth("POST /api/v1/persons/{id}/messages", s.apiSendMessage)
+	auth("DELETE /api/v1/persons/{id}/messages/{mid}", s.apiWithdrawMessage)
 
 	auth("GET /api/v1/requests", s.apiRequests)
 	auth("POST /api/v1/requests/{id}/decide", s.apiDecide)

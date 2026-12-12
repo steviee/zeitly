@@ -142,6 +142,9 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request, d store.Device) {
 		internal(w, err)
 		return
 	}
+	if h.messageEvents(d.ID, req.Events) && h.Hub != nil {
+		h.Hub.Kick() // read on one PC: the others take it off the screen now
+	}
 	if err := h.Store.DeviceSeen(d.ID, req.Hostname, req.AgentVersion, req.Parts, now); err != nil {
 		internal(w, err)
 		return
@@ -187,12 +190,46 @@ func (h *Handler) response(deviceID int64, now time.Time) (protocol.SyncResponse
 	if err != nil {
 		return resp, nil, err
 	}
+	msgs, err := h.Store.OpenDeviceMessages(d.ID, now)
+	if err != nil {
+		return resp, nil, err
+	}
+	for _, m := range msgs {
+		resp.Messages = append(resp.Messages, protocol.Message{ID: m.ID, UID: m.UID, Text: m.Text,
+			AckRequired: m.AckRequired, Sound: m.Sound, SentBy: m.SentBy, SentAt: m.SentAt.Unix()})
+	}
 	var ids []int64
 	for _, q := range decided {
 		resp.RequestUpdates = append(resp.RequestUpdates, protocol.RequestUpdate{UID: q.UID, Status: q.Status, Minutes: q.GrantedMin})
 		ids = append(ids, q.ID)
 	}
 	return resp, ids, nil
+}
+
+// messageEvents records shown and read messages from a device's events.
+// It reports whether a message was read just now.
+func (h *Handler) messageEvents(deviceID int64, events []protocol.Event) (read bool) {
+	for _, e := range events {
+		if e.Kind != protocol.EventMessageShown && e.Kind != protocol.EventMessageAck {
+			continue
+		}
+		id, err := strconv.ParseInt(e.Data["message_id"], 10, 64)
+		if err != nil {
+			continue
+		}
+		at := time.Unix(e.At, 0)
+		if e.Kind == protocol.EventMessageShown {
+			_, err = h.Store.MessageShown(deviceID, id, at)
+		} else {
+			var changed bool
+			changed, err = h.Store.MessageRead(deviceID, id, at)
+			read = read || changed
+		}
+		if err != nil {
+			log.Printf("api: message %d: %v", id, err)
+		}
+	}
+	return read
 }
 
 func (h *Handler) request(w http.ResponseWriter, r *http.Request, d store.Device) {

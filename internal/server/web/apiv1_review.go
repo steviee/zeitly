@@ -230,6 +230,22 @@ func (s *Server) timeline(r *http.Request, p store.Person, from, to time.Time) (
 				Text: l.T("web.timeline.denied", who(q.DecidedBy))})
 		}
 	}
+	messages, err := s.Store.PersonMessages(p.ID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range messages {
+		out = append(out, timelineEntry{At: m.SentAt, Kind: "message", By: m.SentBy, Reason: m.Text,
+			Text: l.T("web.timeline.message", who(m.SentBy), m.Text)})
+		if m.AckedAt != nil {
+			var dev string
+			if m.AckedDevice != nil {
+				dev = host(*m.AckedDevice)
+			}
+			out = append(out, timelineEntry{At: *m.AckedAt, Kind: "message_read", Device: dev,
+				Text: l.T("web.timeline.message_read", dev)})
+		}
+	}
 	events, err := s.Store.PersonEvents(p.ID, from, to)
 	if err != nil {
 		return nil, err
