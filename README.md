@@ -45,6 +45,9 @@ zeitly fixes that:
   or the status menu; you approve +15 / +30 or decline in the app on your phone or straight from a
   push notification ([ntfy](https://ntfy.sh)).
 - **Lock now.** One click locks a kid's session on every PC, until a time you choose.
+- **"Dinner is ready."** Send a kid a message from the app; it pops up on the PC they're
+  using. Ask for a read receipt and it stays on screen until they click "Read" — and the
+  app shows when they did. Optionally with a sound.
 - **Time windows.** Say *when* screen time is allowed, per weekday and with several
   windows a day ("07:00–08:00, 14:00–20:00"), so there's no gaming before school and a
   forced break at dinner. Outside a window the PC locks like when the budget is used
@@ -91,7 +94,7 @@ talk about screen time, not for locking down an adversary.
             │ zeitly-server  (Docker, home network)     │
             │ app :8080 · agent API :8443 (TLS) · DB    │
             └──────────────────────────────────────────┘
-                 ▲ sync every minute; grants and locks are pushed at once (long poll)
+                 ▲ sync every minute; grants, locks and messages are pushed at once (long poll)
      ┌───────────┼──────────────────┬──────────────────┐
 ┌─────────┐ ┌─────────┐        ┌─────────┐
 │ zeitly- │ │ zeitly- │   …    │ zeitly- │   one agent per PC (root, systemd):
@@ -191,6 +194,10 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
       settings; German and English, on the JSON API `/api/v1`
       ([OpenAPI](docs/api/openapi.yaml)) with live updates. It replaced the old web UI
       and is served at `/`.
+- [x] **Messages to a kid** ([spec](docs/specs/2026-12-12-messages.md)): a short text
+      from the app as a desktop notification on the kid's PC, optionally with a read
+      receipt ("Read" button, stays until clicked) and a sound; read on one PC, it
+      disappears from the others. The app shows the state, the chronicle the reads.
 - [ ] **Passkeys and invites** for a second parent, then **Web Push** from the app
       instead of ntfy.
 - [ ] **zeitly on your phone, from anywhere — via Tailscale.** Answer requests and lock

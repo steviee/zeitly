@@ -62,3 +62,25 @@ export async function decide(id: number, person: string, approve: boolean, minut
 	}
 	done?.();
 }
+
+export async function sendMessage(personId: number, name: string, text: string, ackRequired: boolean, sound: boolean, done?: () => void): Promise<boolean> {
+	try {
+		await post(`/persons/${personId}/messages`, { text, ack_required: ackRequired, sound });
+		toast(t('toast.message_sent', name));
+		done?.();
+		return true;
+	} catch (e) {
+		toastError(e);
+		return false;
+	}
+}
+
+export async function withdrawMessage(personId: number, id: number, done?: () => void) {
+	try {
+		await del(`/persons/${personId}/messages/${id}`);
+		toast(t('toast.message_withdrawn'));
+	} catch (e) {
+		toastError(e);
+	}
+	done?.();
+}
