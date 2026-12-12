@@ -7,6 +7,7 @@ import (
 
 	"github.com/steviee/zeitly/internal/enforce"
 	"github.com/steviee/zeitly/internal/i18n"
+	"github.com/steviee/zeitly/internal/protocol"
 )
 
 func TestNotifyCommand(t *testing.T) {
@@ -147,5 +148,26 @@ func TestParseIdletime(t *testing.T) {
 	}
 	if _, err := parseIdletime("Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown"); err == nil {
 		t.Fatal("garbage accepted")
+	}
+}
+
+func TestMessageCommand(t *testing.T) {
+	m := protocol.Message{ID: 8, UID: 1000, Text: "-Zähne putzen", AckRequired: true, SentBy: "Stephan"}
+	got := strings.Join(buildMessage("ben", nil, i18n.DE, m, true, 0), " ")
+	want := "runuser -u ben -- env notify-send -u critical -a Bildschirmzeit (zeitly) -i mail-unread-symbolic -p " +
+		"--hint=string:sound-name:message-new-instant -A read=Gelesen -- Nachricht von Stephan -Zähne putzen"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	m = protocol.Message{ID: 9, Text: "Essen"}
+	got = strings.Join(buildMessage("ben", nil, i18n.EN, m, false, 17), " ")
+	want = "runuser -u ben -- env notify-send -u critical -a Screen time (zeitly) -i mail-unread-symbolic -p -r 17 " +
+		"--hint=boolean:suppress-sound:true -- Message from your parents Essen"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	got = strings.Join(buildCloseNotification("ben", nil, 17), " ")
+	if !strings.HasSuffix(got, "--method org.freedesktop.Notifications.CloseNotification 17") || !strings.HasPrefix(got, "runuser -u ben -- env gdbus call --session") {
+		t.Errorf("close: %q", got)
 	}
 }

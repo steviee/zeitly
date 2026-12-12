@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -220,5 +221,38 @@ func TestStatusCarriesDetail(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("%s missing in %s", want, b)
 		}
+	}
+}
+
+type ackHandler struct {
+	fakeHandler
+	acked []string
+}
+
+func (a *ackHandler) AckMessage(uid int, id int64) error {
+	a.acked = append(a.acked, fmt.Sprintf("%d:%d", id, uid))
+	if id == 99 {
+		return errors.New("no such message")
+	}
+	return nil
+}
+
+func TestAckMessage(t *testing.T) {
+	h := &ackHandler{}
+	path := start(t, h, asUID(1000))
+	var resp Response
+	if err := Call(path, Request{Op: "ack", ID: 8, UID: 0}, &resp); err != nil {
+		t.Fatal(err)
+	}
+	if err := Call(path, Request{Op: "ack", ID: 99}, &resp); err == nil || resp.Error != "no such message" {
+		t.Fatalf("unknown message: %v %+v", err, resp)
+	}
+	if strings.Join(h.acked, ",") != "8:1000,99:1000" {
+		t.Fatalf("acked: %v", h.acked)
+	}
+	// A handler without messages answers like an old agent.
+	path = start(t, &fakeHandler{}, asUID(1000))
+	if err := Call(path, Request{Op: "ack", ID: 8}, &resp); err == nil || resp.Error != "unknown operation" {
+		t.Fatalf("old handler: %v %+v", err, resp)
 	}
 }

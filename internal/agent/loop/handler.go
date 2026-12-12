@@ -164,5 +164,6 @@ func (l *Loop) StatusDetail(uid int) sock.Detail {
 	if dec, ok := l.decisions[uid]; ok {
 		d.Decision, d.DecisionMinutes, d.DecisionAt = dec.status, dec.minutes, dec.at.Unix()
 	}
+	d.Messages = l.openMessages(uid)
 	return d
 }

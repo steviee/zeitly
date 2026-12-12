@@ -12,6 +12,12 @@ func init() {
 		"agent.notify.app":            "Bildschirmzeit (zeitly)",
 		"agent.notify.request_button": "Mehr Zeit anfragen",
 
+		"agent.message.title":         "Nachricht von %s",
+		"agent.message.title_parents": "Nachricht von deinen Eltern",
+		"agent.message.read":          "Gelesen",
+		"agent.window.messages.title": "Nachrichten",
+		"agent.window.messages.from":  "Von %s um %s",
+
 		"agent.warn.title": "Noch %s Bildschirmzeit",
 		"agent.warn.body":  "Danach wird die Sitzung gesperrt.",
 		// Time windows: the window ends before the budget.

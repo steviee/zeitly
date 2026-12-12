@@ -1,11 +1,13 @@
 package sys
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
 	"github.com/steviee/zeitly/internal/enforce"
 	"github.com/steviee/zeitly/internal/i18n"
+	"github.com/steviee/zeitly/internal/protocol"
 )
 
 // FakeSessions is a test double for Sessions.
@@ -84,7 +86,12 @@ type FakeRunner struct {
 	WindowOK     bool  // OpenWindow reports the window as installed
 	Windows      []int // accounts OpenWindow was called for
 	Click        bool
-	Dialog       struct {
+	// Messages records ShowMessage calls ("<id>:<uid>" plus "+sound");
+	// ReadMessage is what it reports. Closed records CloseMessage.
+	Messages    []string
+	ReadMessage bool
+	Closed      []int64
+	Dialog      struct {
 		Minutes int
 		Reason  string
 		OK      bool
@@ -127,4 +134,25 @@ func (f *FakeRunner) OpenWindow(uid int, binary string, request bool) (bool, err
 	defer f.mu.Unlock()
 	f.Windows = append(f.Windows, uid)
 	return f.WindowOK, nil
+}
+
+// ShowMessage records the message and reports ReadMessage for messages
+// with a "Read" button.
+func (f *FakeRunner) ShowMessage(uid int, lang i18n.Lang, m protocol.Message, sound bool) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := fmt.Sprintf("%d:%d", m.ID, uid)
+	if sound {
+		s += "+sound"
+	}
+	f.Messages = append(f.Messages, s)
+	return m.AckRequired && f.ReadMessage, nil
+}
+
+// CloseMessage records the message.
+func (f *FakeRunner) CloseMessage(uid int, id int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Closed = append(f.Closed, id)
+	return nil
 }

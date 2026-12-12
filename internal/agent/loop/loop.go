@@ -98,7 +98,9 @@ type Loop struct {
 	listErr       string
 	idleErr       string // last error of Idle, logged once
 	uninstalled   bool
-	decisions     map[int]decision // last decision per account, for the status window
+	decisions     map[int]decision     // last decision per account, for the status window
+	msgShowing    map[msgKey]bool      // messages on screen right now
+	msgAgain      map[msgKey]time.Time // closed without "Read": show again then
 }
 
 type decision struct {
@@ -158,13 +160,14 @@ func (l *Loop) Tick(now time.Time) {
 	l.measure(now, sessions)
 	l.updateNet(now)
 	later = append(later, l.enforce(now, sessions)...)
+	later = append(later, l.messages(now, sessions)...)
 	indicatorsDue := !l.started || now.Sub(l.lastReconcile) >= ReconcileEvery
 	if indicatorsDue {
 		l.reconcile(now)
 	}
 	later = append(later, l.indicators(now, sessions, indicatorsDue)...)
 	l.started = true
-	req, nEvents, upTo, doSync := l.syncRequest(now)
+	req, upTo, doSync := l.syncRequest(now)
 	l.save()
 	l.mu.Unlock()
 	for _, f := range later {
@@ -172,14 +175,14 @@ func (l *Loop) Tick(now time.Time) {
 	}
 
 	if doSync {
-		l.sync(now, req, nEvents, upTo)
+		l.sync(now, req, upTo)
 	}
 }
 
 // sync sends req, applies the answer and carries out its consequences
 // (notifications, uninstall, self-update). Syncs run one after another so
 // that no older answer overwrites a newer one.
-func (l *Loop) sync(now time.Time, req protocol.SyncRequest, nEvents int, upTo int64) {
+func (l *Loop) sync(now time.Time, req protocol.SyncRequest, upTo int64) {
 	l.syncMu.Lock()
 	defer l.syncMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), SyncTimeout)
@@ -193,7 +196,7 @@ func (l *Loop) sync(now time.Time, req protocol.SyncRequest, nEvents int, upTo i
 		return
 	}
 	l.online = true
-	later := l.applySync(now, resp, nEvents, upTo)
+	later := l.applySync(now, resp, state.EventIDs(req.Events), upTo)
 	update := l.pendingUpdate(now)
 	uninstall := l.uninstalled
 	l.save()
@@ -224,7 +227,7 @@ func (l *Loop) PushSync(now time.Time) {
 	}
 	req := protocol.SyncRequest{AgentVersion: l.Version, Hostname: l.Hostname, ClockUnix: now.Unix()}
 	l.mu.Unlock()
-	l.sync(now, req, 0, math.MinInt64)
+	l.sync(now, req, math.MinInt64)
 	l.Enforce(time.Now())
 }
 
@@ -239,6 +242,7 @@ func (l *Loop) Enforce(now time.Time) {
 	}
 	sessions := l.listSessions(now)
 	later := l.enforce(now, sessions)
+	later = append(later, l.messages(now, sessions)...)
 	l.save()
 	l.mu.Unlock()
 	for _, f := range later {
@@ -315,7 +319,7 @@ func (l *Loop) QuickSync(now time.Time) {
 	}
 	req := protocol.SyncRequest{AgentVersion: l.Version, Hostname: l.Hostname, ClockUnix: now.Unix()}
 	l.mu.Unlock()
-	l.sync(now, req, 0, math.MinInt64)
+	l.sync(now, req, math.MinInt64)
 }
 
 // --- Measuring ----------------------------------------------------------------
@@ -726,13 +730,13 @@ func (l *Loop) reconcile(now time.Time) {
 
 // --- Sync -------------------------------------------------------------------
 
-func (l *Loop) syncRequest(now time.Time) (protocol.SyncRequest, int, int64, bool) {
+func (l *Loop) syncRequest(now time.Time) (protocol.SyncRequest, int64, bool) {
 	if l.Client == nil {
-		return protocol.SyncRequest{}, 0, 0, false
+		return protocol.SyncRequest{}, 0, false
 	}
 	if !l.linkUp {
 		l.online = false
-		return protocol.SyncRequest{}, 0, 0, false
+		return protocol.SyncRequest{}, 0, false
 	}
 	var accounts []protocol.Account
 	if l.Passwd != nil {
@@ -757,11 +761,11 @@ func (l *Loop) syncRequest(now time.Time) (protocol.SyncRequest, int, int64, boo
 			upTo = m.Minute
 		}
 	}
-	return req, len(req.Events), upTo, true
+	return req, upTo, true
 }
 
-func (l *Loop) applySync(now time.Time, resp protocol.SyncResponse, nEvents int, upTo int64) []func() {
-	l.State.Ack(upTo, nEvents)
+func (l *Loop) applySync(now time.Time, resp protocol.SyncResponse, sent map[string]bool, upTo int64) []func() {
+	l.State.Ack(upTo, sent)
 	rules := make(map[int]protocol.AccountRules, len(resp.Rules))
 	for _, r := range resp.Rules {
 		rules[r.UID] = r
@@ -789,6 +793,13 @@ func (l *Loop) applySync(now time.Time, resp protocol.SyncResponse, nEvents int,
 	}
 
 	var later []func()
+	if l.msgShowing == nil {
+		l.msgShowing = map[msgKey]bool{}
+		l.msgAgain = map[msgKey]time.Time{}
+	}
+	later = append(later, l.closeDone(l.State.Messages, resp.Messages)...)
+	l.State.SetMessages(resp.Messages)
+
 	for _, u := range resp.RequestUpdates {
 		uid, lang := u.UID, l.langOf(u.UID)
 		var text string

@@ -175,6 +175,8 @@ class StatusWindow {
         this.sending = false;
         this.lastError = '';
         this.appRows = [];
+        this.msgRows = [];
+        this.msgKey = '';
 
         this.win = new Adw.ApplicationWindow({application: app, default_width: 440, default_height: 720,
             title: T('agent.indicator.title')});
@@ -192,6 +194,10 @@ class StatusWindow {
 
         const col = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 24,
             margin_top: 18, margin_bottom: 24, margin_start: 18, margin_end: 18});
+
+        // Unread messages from the parents, until "Read" is clicked.
+        this.msgGroup = new Adw.PreferencesGroup({title: T('agent.window.messages.title'), visible: false});
+        col.append(this.msgGroup);
 
         // Notice for locks and other states without a countdown.
         this.notice = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 12, margin_top: 12});
@@ -324,6 +330,39 @@ class StatusWindow {
         }
     }
 
+    setMessages(msgs) {
+        const key = (msgs ?? []).map(m => m.id).join(',');
+        this.msgGroup.visible = key !== '';
+        if (key === this.msgKey)
+            return;
+        this.msgKey = key;
+        for (const row of this.msgRows)
+            this.msgGroup.remove(row);
+        this.msgRows = [];
+        for (const m of msgs ?? []) {
+            const row = new Adw.ActionRow({title: GLib.markup_escape_text(m.text, -1), title_lines: 0,
+                subtitle: GLib.markup_escape_text(T('agent.window.messages.from',
+                    m.sent_by || T('agent.message.title_parents'), clock(m.sent_at)), -1)});
+            row.add_prefix(Gtk.Image.new_from_icon_name('mail-unread-symbolic'));
+            const read = new Gtk.Button({label: T('agent.message.read'), valign: Gtk.Align.CENTER});
+            read.add_css_class('suggested-action');
+            read.connect('clicked', () => this.ack(m.id, read).catch(logError));
+            row.add_suffix(read);
+            this.msgGroup.add(row);
+            this.msgRows.push(row);
+        }
+    }
+
+    async ack(id, button) {
+        button.sensitive = false;
+        try {
+            await call({op: 'ack', id});
+        } catch (e) {
+            button.sensitive = true;
+        }
+        await this.refresh();
+    }
+
     showNotice(icon, title, description) {
         this.notice.visible = true;
         this.noticeIcon.icon_name = icon;
@@ -341,13 +380,16 @@ class StatusWindow {
         this.banner.revealed = false;
 
         if (r.error) {
+            this.setMessages([]);
             this.showNotice('network-offline-symbolic', T('agent.status.unreachable'));
             return;
         }
         if (!r.managed) {
+            this.setMessages([]);
             this.showNotice('preferences-system-time-symbolic', T('agent.status.not_managed'));
             return;
         }
+        this.setMessages(r.messages);
 
         if (r.decision && r.decision_at > now - DECISION_SHOWN_SECONDS && r.decision_at !== this.dismissedDecision) {
             this.banner.title = r.decision === 'approved'

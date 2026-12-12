@@ -112,14 +112,17 @@ func TestAck(t *testing.T) {
 	s.Record(1000, at("2026-12-01 15:02"), nil)
 	sent := s.Pending[len(s.Pending)-1].Minute
 	s.Record(1000, at("2026-12-01 15:03"), nil) // arrived during the sync
-	s.Ack(sent, 0)
+	s.Ack(sent, nil)
 	if len(s.Pending) != 1 || s.LocalSince(1000, at("2026-12-01 15:04")) != 1 {
 		t.Errorf("after ack: %+v", s.Pending)
 	}
 	s.AddEvent("a", at("2026-12-01 15:00"), nil)
 	s.AddEvent("b", at("2026-12-01 15:00"), nil)
-	s.Ack(0, 1)
-	if len(s.Events) != 1 || s.Events[0].Kind != "b" {
+	sentEvents := EventIDs(s.Events[:1])
+	s.AddEvent("c", at("2026-12-01 15:00"), nil) // added during the sync
+	s.Ack(0, sentEvents)
+	s.Ack(0, sentEvents) // a second sync with the same request drops nothing more
+	if len(s.Events) != 2 || s.Events[0].Kind != "b" || s.Events[1].Kind != "c" {
 		t.Errorf("events: %+v", s.Events)
 	}
 }
@@ -322,5 +325,15 @@ func TestPamCheckPerUserLanguage(t *testing.T) {
 	empty := func(string) (bool, string, error) { return false, "", nil }
 	if _, msg := PamCheck(PamCheckDeps{User: "ben", LookupUID: lookup, Ask: empty, Lang: lang, Dir: dir, Now: now}); msg != "Anmeldung von zeitly gesperrt." {
 		t.Errorf("generic: %q", msg)
+	}
+}
+
+func TestSetMessagesForgetsDone(t *testing.T) {
+	s := New()
+	s.MsgShown[1], s.MsgShown[2] = 10, 20
+	s.MsgRead[2] = 30
+	s.SetMessages([]protocol.Message{{ID: 1, UID: 1000, Text: "a"}})
+	if len(s.Messages) != 1 || s.MsgShown[1] != 10 || len(s.MsgShown) != 1 || len(s.MsgRead) != 0 {
+		t.Fatalf("shown=%v read=%v", s.MsgShown, s.MsgRead)
 	}
 }
