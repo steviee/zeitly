@@ -24,7 +24,8 @@
 		share: 'M12 3v12M7 8l5-5 5 5M5 12v8h14v-8',
 		bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4',
 		key: 'M14 10a4 4 0 1 0-3.9 4.9L10 15v3h3v3h3l1-1v-3l-3.1-3.1A4 4 0 0 0 14 10Z',
-		download: 'M12 3v12M7 10l5 5 5-5M5 21h14'
+		download: 'M12 3v12M7 10l5 5 5-5M5 21h14',
+		refresh: 'M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5'
 	};
 </script>
 

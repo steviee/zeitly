@@ -6,7 +6,11 @@
 	import Icon from './Icon.svelte';
 	import Logo from './Logo.svelte';
 
-	let { requests = 0 }: { requests?: number } = $props();
+	let {
+		requests = 0,
+		onrefresh,
+		refreshing = false
+	}: { requests?: number; onrefresh?: () => void; refreshing?: boolean } = $props();
 
 	const tabs = [
 		{ href: resolve('/'), key: 'tab.today', icon: 'today', match: (p: string) => p === resolve('/') || p.startsWith(resolve('/') + 'persons') },
@@ -30,6 +34,13 @@
 			<span class="label">{t(tab.key)}</span>
 		</a>
 	{/each}
+	{#if onrefresh}
+		<!-- Wide screens only: phones pull down from the top instead. -->
+		<button class="ghost refresh" onclick={onrefresh} disabled={refreshing} aria-busy={refreshing}>
+			<span class="ic" class:spin={refreshing}><Icon name="refresh" size={20} /></span>
+			<span>{refreshing ? t('app.refreshing') : t('app.refresh')}</span>
+		</button>
+	{/if}
 </nav>
 
 <style>
@@ -44,7 +55,8 @@
 		border-top: 1px solid var(--line);
 		padding-bottom: env(safe-area-inset-bottom);
 	}
-	.brand {
+	.brand,
+	.refresh {
 		display: none;
 	}
 	a {
@@ -95,6 +107,27 @@
 		.brand {
 			display: block;
 			padding: 0.2rem 0.6rem 1rem;
+		}
+		.refresh {
+			display: flex;
+			align-items: center;
+			gap: 0.7rem;
+			margin-top: auto;
+			padding: 0.6rem;
+			color: var(--muted);
+			font-size: 0.95rem;
+			justify-content: flex-start;
+		}
+		.refresh .ic {
+			display: flex;
+		}
+		.spin {
+			animation: spin 0.8s linear infinite;
+		}
+		@keyframes spin {
+			to {
+				transform: rotate(360deg);
+			}
 		}
 		a {
 			flex: none;
