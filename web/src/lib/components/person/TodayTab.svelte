@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { get, post, type PersonDetail, type Request, type TimelineEntry } from '../../api.ts';
-	import { grant, unlock } from '../../actions.ts';
+	import { get, post, type Message, type PersonDetail, type Request, type TimelineEntry } from '../../api.ts';
+	import { grant, unlock, withdrawMessage } from '../../actions.ts';
 	import { dur, hm, locale, t } from '../../i18n.svelte.ts';
 	import { live } from '../../state.svelte.ts';
 	import { endsLine, leftNow, statusView } from '../../status.ts';
@@ -9,6 +9,7 @@
 	import DayBar from '../DayBar.svelte';
 	import Icon from '../Icon.svelte';
 	import LockSheet from '../LockSheet.svelte';
+	import MessageSheet from '../MessageSheet.svelte';
 	import RequestCard from '../RequestCard.svelte';
 
 	let { person, changed }: { person: PersonDetail; changed: () => void } = $props();
@@ -18,6 +19,26 @@
 	let dayOffset = $state(0); // 0 today, 1 yesterday, …
 	let entries = $state<TimelineEntry[] | null>(null);
 	let requests = $state<Request[]>([]);
+	let messageOpen = $state(false);
+	let messages = $state<Message[]>([]);
+
+	$effect(() => {
+		live.tick;
+		get<Message[]>(`/persons/${person.id}/messages`)
+			.then((m) => (messages = m))
+			.catch(() => {});
+	});
+
+	function messageState(m: Message): string {
+		switch (m.state) {
+			case 'read':
+				return t('messages.state.read', hm(m.read_at!), m.read_on ?? '');
+			case 'shown':
+				return t(m.ack_required ? 'messages.state.unread' : 'messages.state.shown', hm(m.shown_at!), m.shown_on ?? '');
+			default:
+				return t('messages.state.' + m.state);
+		}
+	}
 
 	// The kid's open requests, answerable right here too.
 	$effect(() => {
@@ -68,7 +89,9 @@
 		approved: 'check',
 		denied: 'x',
 		locked: 'lock',
-		ended: 'off'
+		ended: 'off',
+		message: 'message',
+		message_read: 'read'
 	};
 </script>
 
@@ -99,6 +122,7 @@
 		{:else}
 			<button class="secondary" onclick={() => (lockOpen = true)}><Icon name="lock" /> {t('card.lock')}</button>
 		{/if}
+		<button class="secondary" onclick={() => (messageOpen = true)}><Icon name="message" /> {t('message.button')}</button>
 	</div>
 
 	<label class="check">
@@ -106,6 +130,26 @@
 		<span>{t('person.requests_off')}<br /><span class="hint">{t('person.requests_off_hint')}</span></span>
 	</label>
 </section>
+
+{#if messages.length}
+	<section class="card">
+		<h2>{t('messages.title')}</h2>
+		<ul class="msgs">
+			{#each messages as m (m.id)}
+				<li class="state-{m.state}">
+					<Icon name={m.state === 'read' ? 'read' : 'message'} size={18} />
+					<div>
+						<p class="text">{m.text}</p>
+						<p class="hint">{t('messages.by', hm(m.sent_at), m.sent_by)} · {messageState(m)}</p>
+					</div>
+					{#if m.state === 'sent' || (m.state === 'shown' && m.ack_required)}
+						<button class="ghost" onclick={() => withdrawMessage(person.id, m.id, changed)}>{t('messages.withdraw')}</button>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}
 
 {#if person.admin_warning}
 	<p class="warning">{t('person.admin_warning')}</p>
@@ -140,6 +184,7 @@
 </section>
 
 <LockSheet bind:open={lockOpen} personId={person.id} name={person.name} done={changed} />
+<MessageSheet bind:open={messageOpen} personId={person.id} name={person.name} done={changed} />
 
 <style>
 	.status {
@@ -181,7 +226,7 @@
 	}
 	@media (min-width: 34rem) {
 		.grid {
-			grid-template-columns: repeat(3, 1fr) auto;
+			grid-template-columns: repeat(3, 1fr) auto auto;
 		}
 		.grid > .secondary {
 			grid-column: auto;
@@ -216,6 +261,38 @@
 	}
 	.tl li:last-child {
 		border-bottom: 0;
+	}
+	.msgs {
+		list-style: none;
+		padding: 0;
+		margin: 0.4rem 0 0;
+	}
+	.msgs li {
+		display: grid;
+		grid-template-columns: 1.4rem 1fr auto;
+		gap: 0.5rem;
+		align-items: start;
+		padding: 0.5rem 0;
+		border-bottom: 1px solid var(--line);
+	}
+	.msgs li:last-child {
+		border-bottom: 0;
+	}
+	.msgs p {
+		margin: 0;
+	}
+	.msgs .text {
+		overflow-wrap: anywhere;
+	}
+	.msgs .state-read :global(.icon) {
+		color: var(--ok);
+	}
+	.msgs .state-expired .hint {
+		color: var(--warn);
+	}
+	.msgs .state-withdrawn .text {
+		text-decoration: line-through;
+		color: var(--muted);
 	}
 	.tl time {
 		color: var(--muted);

@@ -214,6 +214,21 @@ export interface TimelineEntry {
 	text: string;
 }
 
+export interface Message {
+	id: number;
+	text: string;
+	ack_required: boolean;
+	sound: boolean;
+	sent_by: string;
+	sent_at: string;
+	expires_at: string;
+	state: 'sent' | 'shown' | 'read' | 'expired' | 'withdrawn';
+	shown_at?: string;
+	shown_on?: string;
+	read_at?: string;
+	read_on?: string;
+}
+
 export interface Schedule {
 	days: Span[][];
 }

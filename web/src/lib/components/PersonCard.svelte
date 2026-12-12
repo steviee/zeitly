@@ -9,6 +9,7 @@
 	import DayBar from './DayBar.svelte';
 	import Icon from './Icon.svelte';
 	import LockSheet from './LockSheet.svelte';
+	import MessageSheet from './MessageSheet.svelte';
 
 	let { person, now, changed }: { person: Person; now: Date; changed: () => void } = $props();
 
@@ -16,6 +17,7 @@
 	let left = $derived(leftNow(person.today, now));
 	let line = $derived(endsLine(person.today));
 	let lockOpen = $state(false);
+	let messageOpen = $state(false);
 </script>
 
 <article class="card person tone-{st.tone}">
@@ -46,10 +48,14 @@
 		{:else}
 			<button class="secondary" onclick={() => (lockOpen = true)}><Icon name="lock" size={18} /> {t('card.lock')}</button>
 		{/if}
+		<button class="secondary msg" onclick={() => (messageOpen = true)} aria-label={t('message.title', person.name)} title={t('message.title', person.name)}
+			><Icon name="message" size={18} /></button
+		>
 	</div>
 </article>
 
 <LockSheet bind:open={lockOpen} personId={person.id} name={person.name} done={changed} />
+<MessageSheet bind:open={messageOpen} personId={person.id} name={person.name} done={changed} />
 
 <style>
 	.head {
@@ -99,5 +105,9 @@
 	.actions button {
 		flex: 1;
 		min-height: 2.75rem;
+	}
+	.actions button.msg {
+		flex: 0 0 2.75rem;
+		padding: 0;
 	}
 </style>

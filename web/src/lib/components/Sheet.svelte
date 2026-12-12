@@ -11,6 +11,9 @@
 	}: { open: boolean; title: string; children: Snippet } = $props();
 
 	let dialog: HTMLDialogElement;
+	// Several sheets live on one page: each needs its own title id.
+	const uid = $props.id();
+	const titleId = `${uid}-title`;
 
 	$effect(() => {
 		if (open && !dialog.open) {
@@ -28,11 +31,11 @@
 	onclick={(e) => {
 		if (e.target === dialog) open = false;
 	}}
-	aria-labelledby="sheet-title"
+	aria-labelledby={titleId}
 >
 	<div class="sheet">
 		<header>
-			<h2 id="sheet-title">{title}</h2>
+			<h2 id={titleId}>{title}</h2>
 			<button class="ghost icon-only" onclick={() => (open = false)} aria-label={t('common.close')}>✕</button>
 		</header>
 		<div class="body">{#if open}{@render children()}{/if}</div>
