@@ -269,6 +269,56 @@ paths:
       responses:
         "204": { description: Taken back }
         "409": { $ref: "#/components/responses/Error" }
+  /persons/{id}/messages:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      tags: [persons]
+      summary: Today's messages to the kid, newest first
+      responses:
+        "200":
+          description: Messages of the kid's current day
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Message" } }
+    post:
+      tags: [persons]
+      summary: Send a message to the kid's PC
+      description: >-
+        Shown as a desktop notification on every PC where the kid is logged in. It
+        stays valid until the kid's next day start. With ack_required the
+        notification has a „Read" button and stays until clicked; sound plays a
+        sound the first time it shows.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 500 }
+                ack_required: { type: boolean, default: false }
+                sound: { type: boolean, default: false }
+      responses:
+        "201":
+          description: Sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "422": { $ref: "#/components/responses/Error" }
+  /persons/{id}/messages/{mid}:
+    parameters:
+      - { $ref: "#/components/parameters/ID" }
+      - name: mid
+        in: path
+        required: true
+        schema: { type: integer }
+    delete:
+      tags: [persons]
+      summary: Withdraw a message that is not read yet
+      responses:
+        "204": { description: Withdrawn; the PCs take it off the screen }
+        "409": { $ref: "#/components/responses/Error" }
   /persons/{id}/lock:
     parameters: [{ $ref: "#/components/parameters/ID" }]
     post:
@@ -421,7 +471,7 @@ paths:
                       properties:
                         at: { type: string, format: date-time }
                         until: { type: string, format: date-time, description: End of a span of use, a lock or a window extension }
-                        kind: { type: string, enum: [used, grant, lock, unlock, request, approved, denied, locked, ended] }
+                        kind: { type: string, enum: [used, grant, lock, unlock, request, approved, denied, locked, ended, message, message_read] }
                         by: { type: string, description: The parent, or "push" for a decision from a notification }
                         minutes: { type: integer }
                         reason: { type: string, description: Lock reason code or the child's words }
@@ -779,7 +829,7 @@ components:
           type: string
           description: Stable code
           enum: [account, action_gone, already_decided, already_set_up, bad_json, busy, cross_origin, day, internal, language, login_failed,
-            name_missing, not_found, out_of_range, parent_exists, password_short, person, reset, rule_invalid, rule_missing,
+            message_done, message_empty, message_too_long, name_missing, not_found, out_of_range, parent_exists, password_short, person, reset, rule_invalid, rule_missing,
             self_delete, setup_home_only, state, throttled, unauthorized, undo_too_late, until_past, window_order, window_overlap,
             window_time, wizard_check, wizard_connect, wizard_done, wizard_expired, wizard_input, wizard_install, wizard_off]
         message: { type: string, description: A sentence in the request's language }
@@ -863,6 +913,22 @@ components:
       properties:
         approve: { type: boolean }
         minutes: { type: integer, minimum: 1, maximum: 600, description: Needed with approve }
+    Message:
+      type: object
+      required: [id, text, ack_required, sound, sent_by, sent_at, expires_at, state]
+      properties:
+        id: { type: integer }
+        text: { type: string }
+        ack_required: { type: boolean }
+        sound: { type: boolean }
+        sent_by: { type: string, description: The parent who sent it }
+        sent_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time, description: The kid's next day start }
+        state: { type: string, enum: [sent, shown, read, expired, withdrawn] }
+        shown_at: { type: string, format: date-time }
+        shown_on: { type: string, description: Hostname of the PC that showed it first }
+        read_at: { type: string, format: date-time }
+        read_on: { type: string, description: Hostname of the PC where it was read }
     Grant:
       type: object
       properties:
