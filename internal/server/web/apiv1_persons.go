@@ -572,6 +572,9 @@ type usageJSON struct {
 	Days  []dayJSON `json:"days"`            // oldest first, today last
 	Hours []dayJSON `json:"hours,omitempty"` // period=today only: per clock hour since midnight
 	Apps  []appJSON `json:"apps"`            // most first, at most 20
+	// NoAppMin is the time in the period without any named app; apps run
+	// side by side, so their minutes add up to more than the total.
+	NoAppMin int `json:"no_app_min"`
 }
 
 type dayJSON struct {
@@ -615,7 +618,12 @@ func (s *Server) apiUsage(w http.ResponseWriter, r *http.Request) {
 		s.apiInternal(w, r, err)
 		return
 	}
-	out := usageJSON{Days: []dayJSON{}, Apps: []appJSON{}}
+	noApp, err := s.Store.NoAppMinutes(p.ID, end.AddDate(0, 0, -days), end)
+	if err != nil {
+		s.apiInternal(w, r, err)
+		return
+	}
+	out := usageJSON{Days: []dayJSON{}, Apps: []appJSON{}, NoAppMin: noApp}
 	for _, t := range totals {
 		out.Days = append(out.Days, dayJSON{t.DayStart, t.Minutes})
 	}
@@ -639,8 +647,13 @@ func (s *Server) apiUsageToday(w http.ResponseWriter, r *http.Request, personID 
 		s.apiInternal(w, r, err)
 		return
 	}
+	noApp, err := s.Store.NoAppMinutes(personID, from, to)
+	if err != nil {
+		s.apiInternal(w, r, err)
+		return
+	}
 	total := 0
-	out := usageJSON{Hours: []dayJSON{}, Apps: []appJSON{}}
+	out := usageJSON{Hours: []dayJSON{}, Apps: []appJSON{}, NoAppMin: noApp}
 	for _, h := range hours {
 		out.Hours = append(out.Hours, dayJSON{h.Start, h.Minutes})
 		total += h.Minutes
