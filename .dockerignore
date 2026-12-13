@@ -4,3 +4,4 @@ _probe/
 web/node_modules/
 web/.svelte-kit/
 internal/server/webapp/dist/app/
+dist/

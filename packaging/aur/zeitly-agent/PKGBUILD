@@ -1,0 +1,53 @@
+# Maintainer: Stephan <steviee at github>
+#
+# DRAFT, not on the AUR yet: before the first upload the agent needs a
+# package mode (no self-update, unit from the package, enroll without SSH,
+# clean removal). See https://github.com/steviee/zeitly/issues/16 and
+# docs/releasing.md.
+
+pkgname=zeitly-agent
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Screen time agent for kids accounts on Linux PCs (GNOME), managed by a zeitly server'
+arch=('x86_64')
+url='https://github.com/steviee/zeitly'
+license=('AGPL-3.0-only')
+depends=('systemd' 'networkmanager' 'libnotify' 'zenity' 'util-linux' 'gnome-shell')
+optdepends=('gjs: status window with GTK 4/libadwaita (otherwise zenity)'
+            'libadwaita: status window with GTK 4/libadwaita (otherwise zenity)')
+makedepends=('go')
+install=zeitly-agent.install
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
+        'zeitly-agent.service')
+# Release: run updpkgsums after the tag exists (docs/releasing.md).
+sha256sums=('SKIP'
+            'SKIP')
+
+prepare() {
+  cd "zeitly-$pkgver"
+  export GOFLAGS='-mod=readonly -modcacherw'
+  go mod download
+}
+
+build() {
+  cd "zeitly-$pkgver"
+  export CGO_ENABLED=0
+  export GOFLAGS='-buildmode=pie -trimpath -mod=readonly -modcacherw'
+  go build -ldflags "-s -w -X main.version=$pkgver" -o zeitly-agent ./cmd/zeitly-agent
+}
+
+check() {
+  cd "zeitly-$pkgver"
+  test "$(./zeitly-agent --version)" = "$pkgver"
+}
+
+package() {
+  cd "zeitly-$pkgver"
+  install -Dm755 zeitly-agent "$pkgdir/usr/lib/zeitly/zeitly-agent"
+  # Marks the binary as owned by pacman: the agent must not update itself.
+  install -Dm644 /dev/null "$pkgdir/usr/lib/zeitly/packaged"
+  install -Dm644 "$srcdir/zeitly-agent.service" "$pkgdir/usr/lib/systemd/system/zeitly-agent.service"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

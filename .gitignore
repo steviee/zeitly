@@ -3,3 +3,4 @@ bin/
 .claude/worktrees/
 .scratch/
 deploy/.env
+/dist/

@@ -1,0 +1,17 @@
+post_install() {
+  cat <<'MSG'
+==> zeitly-agent is installed but not connected to a server yet.
+    Add this PC in the zeitly app (Computers -> Add computer), then:
+      systemctl enable --now zeitly-agent.service
+MSG
+}
+
+post_upgrade() {
+  systemctl try-restart zeitly-agent.service >/dev/null 2>&1 || :
+}
+
+pre_remove() {
+  # TODO (issue #16): revert PAM, polkit, hooks etc. without deleting the
+  # package's own files, e.g. "zeitly-agent uninstall --keep-binary".
+  systemctl disable --now zeitly-agent.service >/dev/null 2>&1 || :
+}

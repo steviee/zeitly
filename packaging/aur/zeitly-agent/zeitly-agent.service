@@ -1,0 +1,12 @@
+[Unit]
+Description=zeitly agent (screen time)
+After=network.target dbus.service systemd-logind.service
+ConditionPathExists=/var/lib/zeitly/config.json
+
+[Service]
+ExecStart=/usr/lib/zeitly/zeitly-agent run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

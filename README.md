@@ -182,7 +182,9 @@ zeitly raises the bar; it doesn't make a PC tamper-proof.
 zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
 
 - [ ] **Packages:** an AUR package for the agent (`zeitly-agent`) as an alternative to
-      SSH provisioning, and a prebuilt server image on GitHub Container Registry.
+      SSH provisioning, and a prebuilt server image on GitHub Container Registry
+      ([#16](https://github.com/steviee/zeitly/issues/16)). Versions, release workflow
+      and a draft PKGBUILD are in place ([releasing](docs/releasing.md)).
 - [ ] **Arch Linux + GNOME in general,** tested beyond CachyOS (plain Arch, EndeavourOS).
 - [ ] **Weekly budget** in addition to the daily limit; per-weekday limits.
 - [x] **Time windows** ("not after 21:00", "not before school"): set per weekday on a
@@ -219,7 +221,13 @@ Ideas and bug reports: [GitHub issues](https://github.com/steviee/zeitly/issues)
 make test   # go vet and go test -race
 make all    # bin/zeitly-agent and bin/zeitly-server, static binaries
 make image  # Docker image
+make app dist  # release tarballs and sha256sums.txt in dist/
 ```
+
+Versions follow SemVer with one number for server, agent and app, taken from the git tag
+(`make version`); pushing a tag `vX.Y.Z` builds a draft GitHub release and the image on
+GHCR. Changes are listed in [CHANGELOG.md](CHANGELOG.md); the steps are in
+[docs/releasing.md](docs/releasing.md).
 
 The parent app lives in [`web/`](web) (SvelteKit, Svelte 5, static build). `npm run build`
 writes it into `internal/server/webapp/dist/app`, which the server embeds and serves at
