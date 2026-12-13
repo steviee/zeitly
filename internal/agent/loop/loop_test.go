@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -764,5 +765,46 @@ func TestLoopNoSelfUpdateWhenPackaged(t *testing.T) {
 	}
 	if len(h.client.reqs) == 0 || !h.client.reqs[0].Packaged {
 		t.Fatal("sync must report packaged")
+	}
+}
+
+// The notification of a new lock waits until the lock screen is up, so it
+// wakes the monitors there; warnings go out at once.
+func TestLockNotificationWaitsForLockScreen(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 60))
+	h.l.LockNotifyDelay = 50 * time.Millisecond
+	h.active(1000, "3")
+	start := time.Now()
+	h.l.Tick(t0)
+	if strings.Join(h.sessions.Locked, ",") != "3" || len(h.runner.Notified) != 1 {
+		t.Fatalf("lock: %v, notes: %v", h.sessions.Locked, h.notes())
+	}
+	if d := time.Since(start); d < 50*time.Millisecond {
+		t.Errorf("lock notification after %v, want the delay", d)
+	}
+
+	h = newHarness(t, limited(1000, 60, 50)) // 10 minutes left: a warning
+	h.l.LockNotifyDelay = time.Hour
+	h.active(1000, "3")
+	start = time.Now()
+	h.l.Tick(t0)
+	if len(h.runner.Notified) != 1 || time.Since(start) > time.Second {
+		t.Fatalf("warning delayed or missing: %v", h.notes())
+	}
+}
+
+func TestLogAppsOnlyOnChange(t *testing.T) {
+	var buf strings.Builder
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	h := newHarness(t)
+	h.l.logApps(1000, []string{"app-b.scope=b", "app-a.scope=a"}, nil)
+	h.l.logApps(1000, []string{"app-a.scope=a", "app-b.scope=b"}, nil)
+	h.l.logApps(1000, nil, []string{"app-tray.scope"})
+	got := buf.String()
+	if strings.Count(got, "apps of 1000") != 2 ||
+		!strings.Contains(got, "apps of 1000: app-a.scope=a, app-b.scope=b; background: none") ||
+		!strings.Contains(got, "apps of 1000: none; background: app-tray.scope") {
+		t.Errorf("log:\n%s", got)
 	}
 }

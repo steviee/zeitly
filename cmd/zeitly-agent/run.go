@@ -79,22 +79,23 @@ func run() {
 	defer stop()
 
 	l := &loop.Loop{
-		Sessions:   logind,
-		Link:       &sysad.NetLink{},
-		Runner:     runner,
-		Idle:       sysad.GNOMEIdle{},
-		Client:     client,
-		Env:        hostEnv(),
-		State:      st,
-		Dir:        state.DefaultDir,
-		CgroupRoot: "/sys/fs/cgroup",
-		NameRoot:   "/",
-		LocaleRoot: "/",
-		Passwd:     func() ([]loop.PasswdEntry, error) { return loop.ReadPasswd(passwdPath) },
-		Version:    version,
-		Hostname:   host,
-		BinaryPath: reconcile.AgentBinary,
-		Exit:       func() { os.Exit(0) }, // systemd starts the new binary
+		Sessions:        logind,
+		Link:            &sysad.NetLink{},
+		Runner:          runner,
+		Idle:            sysad.GNOMEIdle{},
+		Client:          client,
+		Env:             hostEnv(),
+		State:           st,
+		Dir:             state.DefaultDir,
+		CgroupRoot:      "/sys/fs/cgroup",
+		NameRoot:        "/",
+		LocaleRoot:      "/",
+		Passwd:          func() ([]loop.PasswdEntry, error) { return loop.ReadPasswd(passwdPath) },
+		Version:         version,
+		Hostname:        host,
+		BinaryPath:      reconcile.AgentBinary,
+		LockNotifyDelay: 2 * time.Second,
+		Exit:            func() { os.Exit(0) }, // systemd starts the new binary
 		Uninstall: func() {
 			cleanupFiles()
 			stopUnit()

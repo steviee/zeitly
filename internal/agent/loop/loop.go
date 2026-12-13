@@ -12,6 +12,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,6 +81,11 @@ type Loop struct {
 	Exit       func()       // after the self-update: end the process
 	Uninstall  func()       // after removing all parts: delete files, stop the service
 	Async      func(func()) // nil: go f()
+	// LockNotifyDelay holds back the notification that goes with a new
+	// lock until the lock screen is up: a critical notification on the
+	// lock screen wakes the monitors, which GNOME switches off at once when
+	// the session was idle before the lock. 0: no delay (tests).
+	LockNotifyDelay time.Duration
 
 	mu            sync.Mutex
 	syncMu        sync.Mutex
@@ -96,7 +102,8 @@ type Loop struct {
 	lastPartErr   map[string]string
 	skewed        bool
 	listErr       string
-	idleErr       string // last error of Idle, logged once
+	idleErr       string         // last error of Idle, logged once
+	appsLogged    map[int]string // per account the app scopes last logged
 	uninstalled   bool
 	decisions     map[int]decision     // last decision per account, for the status window
 	msgShowing    map[msgKey]bool      // messages on screen right now
@@ -395,18 +402,47 @@ func (l *Loop) measure(now time.Time, sessions []enforce.Session) {
 			homes = l.homes()
 		}
 		apps := map[string]string{}
+		var shown, background []string
 		if l.CgroupRoot != "" {
 			scopes, _ := usage.ScanApps(l.CgroupRoot, s.UID)
 			for _, sc := range scopes {
 				if l.namer.Background(homes[s.UID], sc) {
+					background = append(background, sc.Unit)
 					continue
 				}
 				k, n := l.namer.Resolve(homes[s.UID], sc)
 				apps[k] = n
+				shown = append(shown, sc.Unit+"="+k)
 			}
 		}
+		l.logApps(s.UID, shown, background)
 		l.State.Record(s.UID, now, apps)
 	}
+}
+
+// logApps writes the app scopes of a counted minute to the journal when
+// they differ from the last ones logged for the account: which units became
+// apps (unit=key) and which were dropped as background. Unit names only,
+// no window titles. This makes minutes without an app traceable.
+func (l *Loop) logApps(uid int, shown, background []string) {
+	sort.Strings(shown)
+	sort.Strings(background)
+	line := fmt.Sprintf("apps of %d: %s; background: %s", uid, listOrNone(shown), listOrNone(background))
+	if l.appsLogged == nil {
+		l.appsLogged = map[int]string{}
+	}
+	if l.appsLogged[uid] == line {
+		return
+	}
+	l.appsLogged[uid] = line
+	log.Print(line)
+}
+
+func listOrNone(xs []string) string {
+	if len(xs) == 0 {
+		return "none"
+	}
+	return strings.Join(xs, ", ")
 }
 
 // --- Network -------------------------------------------------------------------
@@ -516,8 +552,19 @@ func (l *Loop) enforce(now time.Time, sessions []enforce.Session) []func() {
 			WindowEnd:      ev.windowEnd,
 			NextAllowed:    ev.nextOpen,
 		}
-		for _, a := range l.enf.Step(in) {
-			later = append(later, l.act(now, a, ev.verdict)...)
+		acts := l.enf.Step(in)
+		locks := false
+		for _, a := range acts {
+			locks = locks || a.Kind == enforce.Lock
+		}
+		for _, a := range acts {
+			fs := l.act(now, a, ev.verdict)
+			if locks && a.Kind == enforce.Notify && l.LockNotifyDelay > 0 {
+				for i, f := range fs {
+					fs[i] = func() { time.Sleep(l.LockNotifyDelay); f() }
+				}
+			}
+			later = append(later, fs...)
 		}
 	}
 	return later
