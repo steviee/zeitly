@@ -2,6 +2,7 @@
 
 | Document | What it is |
 |---|---|
+| [architecture.md](architecture.md) | A one-page overview: the pieces and how they talk, the agent's loop, who may do what, where state lives. |
 | [specs/2026-12-01-zeitly-design.md](specs/2026-12-01-zeitly-design.md) | The design spec: goals, architecture, agent and server behaviour, data model and acceptance scenarios. Start here. |
 | [specs/2026-12-01-more-time-and-status-indicator.md](specs/2026-12-01-more-time-and-status-indicator.md) | Follow-up spec for asking for more time, the always-visible remaining time in the top bar, request limits and faster feedback. |
 | [specs/2026-12-06-status-window.md](specs/2026-12-06-status-window.md) | One native GTK 4 / libadwaita status window instead of the zenity dialogs, with mockup ([mockups/more-time](mockups/more-time/)). Implemented. |

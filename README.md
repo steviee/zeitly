@@ -292,6 +292,8 @@ findings are fixed. It has **not** had an independent external audit. zeitly run
 root on the PCs, so read [Limits](#limits) and judge for yourself before you install it.
 
 Contributions are welcome, AI-assisted ones too: see [CONTRIBUTING.md](CONTRIBUTING.md).
+For a map of the code, start with [docs/architecture.md](docs/architecture.md) and
+[AGENTS.md](AGENTS.md) (also read by coding agents; `llms.txt` lists the key docs).
 
 ## License
 

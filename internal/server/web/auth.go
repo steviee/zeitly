@@ -1,9 +1,3 @@
-// Package web is the web UI for parents (spec 7.2): rendered on the
-// server, in English or German, usable on a phone.
-//
-// Each request is rendered in the language from the zeitly_lang cookie (set
-// by the switcher in the layout), else from the browser's Accept-Language,
-// else in English. Texts live in internal/i18n under web.* keys.
 package web
 
 import (
