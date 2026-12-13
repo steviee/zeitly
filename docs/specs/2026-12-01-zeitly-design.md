@@ -179,7 +179,10 @@ For every managed account with a limited budget:
 
 - **Login lock via PAM:** A check program `/usr/lib/zeitly/pam-check` is hooked into every
   login path as `account required pam_exec.so …`: GDM with password, GDM without password
-  (`nopasswdlogin`), GDM autologin, TTY login and SSH. It asks the agent locally (Unix
+  (`nopasswdlogin`), TTY login and SSH. Not GDM autologin: when PAM denies an automatic
+  login, GDM shows neither the greeter nor the message and the PC seems to hang at boot.
+  An automatic login therefore goes through, the agent locks the session at once and ends
+  it after 2 minutes, and GDM then shows the greeter, where the check denies with the message. It asks the agent locally (Unix
   socket) and denies only if the account is managed and has no time left or is locked.
   For all other accounts it always returns success. If the agent is unreachable, the
   program evaluates the last saved state in `/var/lib/zeitly/`. If that is missing too, it

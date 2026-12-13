@@ -238,7 +238,15 @@ func DesktopContent() string {
 // --- PAM -------------------------------------------------------------------
 
 // Login paths the PAM check is hooked into (only files that exist).
-var pamFiles = []string{"gdm-password", "gdm-autologin", "login", "sshd"}
+var pamFiles = []string{"gdm-password", "login", "sshd"}
+
+// Login paths an older version hooked into; the check is taken out again.
+// gdm-autologin: when the check denies an automatic login, GDM shows
+// neither the greeter nor the message and the PC seems to hang at boot.
+// Without the check the automatic login goes through, and the agent locks
+// the session right away and ends it after enforce.TerminateAfter; GDM
+// then shows the greeter, where gdm-password denies with the message.
+var pamRetired = []string{"gdm-autologin"}
 
 // PamMessageFile holds the denial text that pam-check writes, in the
 // language of the account logging in, right before a denial. pam_nologin
@@ -340,7 +348,9 @@ func readOptional(path string) ([]byte, os.FileMode, error) {
 // install=false returns the state after removal.
 func pamTargets(e Env, install bool) ([]pamTarget, error) {
 	var out []pamTarget
-	for _, f := range pamFiles {
+	hooked := len(pamFiles)
+	for i, f := range append(append([]string{}, pamFiles...), pamRetired...) {
+		install := install && i < hooked
 		path := e.Path(filepath.Join("etc/pam.d", f))
 		cur, mode, err := readOptional(path)
 		if err != nil {

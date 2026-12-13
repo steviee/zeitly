@@ -92,14 +92,51 @@ func TestPamInsertIdempotent(t *testing.T) {
 	}
 }
 
+func TestPamLeavesAutologinAlone(t *testing.T) {
+	e, _ := newEnv(t)
+	path := filepath.Join(e.Root, "etc/pam.d/gdm-autologin")
+	orig := read(t, path)
+	// An older version hooked the check into the automatic login.
+	writeFile(t, path, string(insertPam([]byte(orig))))
+	p := pamPart{}
+	if ok, _ := p.Check(e); ok {
+		t.Fatal("check must detect the old hook in gdm-autologin")
+	}
+	if err := p.Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, path); got != orig {
+		t.Errorf("gdm-autologin not restored:\n%s", got)
+	}
+	if ok, _ := p.Check(e); !ok {
+		t.Error("check after apply")
+	}
+}
+
+func TestPamRemovesOwnAutologinCopy(t *testing.T) {
+	e, _ := newEnv(t)
+	path := filepath.Join(e.Root, "etc/pam.d/gdm-autologin")
+	vendor := read(t, path)
+	os.Remove(path)
+	writeFile(t, filepath.Join(e.Root, "usr/lib/pam.d/gdm-autologin"), vendor)
+	// An older version left its copy of the vendor file in /etc.
+	writeFile(t, path, string(pamCopy("gdm-autologin", []byte(vendor))))
+	if err := (pamPart{}).Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("our copy of gdm-autologin must be removed")
+	}
+}
+
 func TestPamMissingFilesSkipped(t *testing.T) {
 	e, _ := newEnv(t)
-	os.Remove(filepath.Join(e.Root, "etc/pam.d/gdm-autologin"))
+	os.Remove(filepath.Join(e.Root, "etc/pam.d/sshd"))
 	p := pamPart{}
 	if err := p.Apply(e); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(e.Root, "etc/pam.d/gdm-autologin")); err == nil {
+	if _, err := os.Stat(filepath.Join(e.Root, "etc/pam.d/sshd")); err == nil {
 		t.Error("missing file must not be created")
 	}
 	if ok, _ := p.Check(e); !ok {
