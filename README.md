@@ -269,6 +269,19 @@ Linux-only and need a Linux machine to test.
 
 Design and decisions: [docs/](docs/README.md).
 
+## AI disclosure
+
+zeitly was largely written with Claude (Anthropic) under human direction. The
+maintainer decided what to build, reviewed every change, tested it on real machines and
+merged it. Commits written with Claude carry a `Co-Authored-By: Claude` line, so you can
+see which ones.
+
+The code has had a security review, also done with Claude, and its high and medium
+findings are fixed. It has **not** had an independent external audit. zeitly runs as
+root on the PCs, so read [Limits](#limits) and judge for yourself before you install it.
+
+Contributions are welcome, AI-assisted ones too: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE). You may use, change and share zeitly
