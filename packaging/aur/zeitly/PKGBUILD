@@ -81,6 +81,7 @@ package_zeitly-agent() {
 
 package_zeitly-server() {
   pkgdesc='zeitly server: the parent app and the API for the zeitly agents on the family PCs'
+  depends=('systemd')
   backup=('etc/zeitly/server.env')
 
   cd "zeitly-$pkgver"
