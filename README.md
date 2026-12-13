@@ -43,7 +43,8 @@ zeitly fixes that:
   Flatpaks and other launchers — not just "the computer was on".
 - **"More time, please" — answered from your phone.** Kids ask right from the warning
   or the status menu; you approve +15 / +30 or decline in the app on your phone or straight from a
-  push notification ([ntfy](https://ntfy.sh)).
+  push notification. Today the push goes through [ntfy](https://ntfy.sh); Web Push
+  straight from the app will replace it (see [Roadmap](#roadmap)).
 - **Lock now.** One click locks a kid's session on every PC, until a time you choose.
 - **"Dinner is ready."** Send a kid a message from the app; it pops up on the PC they're
   using. Ask for a read receipt and it stays on screen until they click "Read" — and the
@@ -56,6 +57,12 @@ zeitly fixes that:
   free.
 - **Fair warnings, no surprises.** The remaining time sits in the top bar; warnings at
   10, 5 and 1 minute; then the screen locks and the session ends two minutes later.
+- **A status window for the kid.** One native GTK 4 / libadwaita window on the PC shows
+  how much of today is left, what the time went to, whether a request is pending or was
+  declined, and when they may ask again. Without GTK 4 it falls back to simple zenity
+  dialogs.
+- **An app that feels like one.** The parent app installs to the home screen, updates
+  live while it's open and refreshes with a pull from the top, like a native app.
 - **Works offline.** Each PC enforces the rules on its own. Pulling the network cable
   doesn't buy extra time: after a short grace period a countdown starts.
 - **Vanilla accounts.** Kids keep normal accounts; parents on the same PC are never
@@ -70,12 +77,12 @@ zeitly fixes that:
     <td colspan="3" align="center">On the kid's PC: remaining time in the top bar, warning with "Ask for more time"</td>
   </tr>
   <tr>
-    <td width="33%"><img src="docs/screenshots/dialog.png" alt="The status dialog on the PC, where kids ask for more time"></td>
+    <td width="33%"><img src="docs/screenshots/status-window-pending.png" alt="The status window on the kid's PC: time left today, the apps used and a pending request for more time"></td>
     <td width="33%"><img src="docs/screenshots/app-requests.png" alt="The Requests screen of the parent app with Ben's open request"></td>
     <td width="33%"><img src="docs/screenshots/app-schedule.png" alt="Mia's schedule: time windows per weekday, with buttons to change Mon–Fri or Sat–Sun at once"></td>
   </tr>
   <tr>
-    <td align="center">The dialog kids ask from</td>
+    <td align="center">The status window kids ask from</td>
     <td align="center">The request on your phone</td>
     <td align="center">Time windows per weekday</td>
   </tr>
@@ -87,7 +94,7 @@ talk about screen time, not for locking down an adversary.
 ## How it works
 
 ```
-                  ntfy push        parent app (PWA)
+     push (ntfy, later Web Push)    parent app (PWA)
                       ▲                          │
                       │                          ▼
             ┌──────────────────────────────────────────┐
@@ -147,7 +154,8 @@ the app follows your phone's or browser's language, or the choice in its setting
    assign accounts to kids, done. New accounts on a PC show up later as "New account – not assigned yet".
 5. Optional: **Settings → Notifications (ntfy)** — enter an ntfy server and topic to get
    requests as push messages with +15 / +30 / No buttons. Each button carries a
-   one-time token that expires after 12 hours.
+   one-time token that expires after 12 hours. This step goes away once Web Push from
+   the app is built; ntfy is then removed.
 
 **Removing zeitly from a PC:** "Remove agent" on the computer's page. On the next sync the
 agent reverts all its changes and deletes itself. Via SSH:
@@ -198,13 +206,19 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
       from the app as a desktop notification on the kid's PC, optionally with a read
       receipt ("Read" button, stays until clicked) and a sound; read on one PC, it
       disappears from the others. The app shows the state, the chronicle the reads.
-- [ ] **Passkeys and invites** for a second parent, then **Web Push** from the app
-      instead of ntfy.
+- [x] **Status window on the PC** ([spec](docs/specs/2026-12-06-status-window.md)):
+      one GTK 4 / libadwaita window instead of a row of zenity dialogs, with time left,
+      today's apps and the state of a request; the top bar menu opens it.
+- [x] **Pull to refresh** in the parent app.
+- [ ] **Web Push** from the app instead of ntfy: requests and alerts arrive as
+      notifications of the installed app, with +15 / +30 / No; ntfy, its settings and
+      its action pages are removed ([spec, section 6](docs/specs/2026-12-07-pwa-and-web-push.md#6-web-push-instead-of-ntfy)).
+- [ ] **Passkeys and invites** for a second parent.
 - [ ] **zeitly on your phone, from anywhere — via Tailscale.** Answer requests and lock
       PCs while you're out, without opening a single port:
       - the server joins your tailnet itself (`tsnet`) and gets a real HTTPS certificate
         (`zeitly.<tailnet>.ts.net`); works behind CGNAT/DS-Lite, nothing exposed to the
-        internet, and the ntfy buttons work on the road too;
+        internet, and the buttons in push messages work on the road too;
       - the parent app then works on the road the same way;
       - the agent API stays reachable only for the PCs. Exposing the server via DynDNS and
         port forwarding is deliberately not the recommended path.
@@ -231,7 +245,8 @@ mocked API (Playwright; once `npx playwright install chromium`, or `PW_CHANNEL=c
 installed Chrome).
 
 Both binaries are static (`CGO_ENABLED=0`). On the PCs the agent only needs systemd,
-logind, NetworkManager, `notify-send`, `zenity` and `runuser`. Some agent packages are
+logind, NetworkManager, `notify-send`, `zenity` and `runuser`; the status window also
+uses `gjs` with GTK 4 and libadwaita where they are installed (GNOME has them). Some agent packages are
 Linux-only and need a Linux machine to test.
 
 Design and decisions: [docs/](docs/README.md).

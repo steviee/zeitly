@@ -12,7 +12,7 @@ services:
     image: zeitly:${ZEITLY_VERSION:-dev}
     restart: unless-stopped
     ports:
-      - "8080:8080" # web UI and ntfy actions (HTTP, home network only)
+      - "8080:8080" # parent app and ntfy actions (HTTP; home network or behind a reverse proxy)
       - "8443:8443" # agent API (HTTPS, pinned certificate)
     environment:
       ZEITLY_PUBLIC_URL: "${ZEITLY_PUBLIC_URL:-http://zeitly.lan:8080}"
