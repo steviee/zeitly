@@ -6,7 +6,7 @@ and how to run it, read [README.md](README.md); for how the parts fit together, 
 
 ## What this repository is
 
-zeitly is screen time for Linux family PCs: one daily budget per kid across every PC at
+zeitly is screen time for family PCs running CachyOS with GNOME: one daily budget per kid across every PC at
 home. Three programs, one repository, one version number:
 
 | Part | Where | What it is |

@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-<p align="center"><b>Screen time for the family PCs at home — one daily budget per kid, across every Linux machine.</b></p>
+<p align="center"><b>Screen time for the family PCs at home — one daily budget per kid, across every CachyOS machine.</b></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
