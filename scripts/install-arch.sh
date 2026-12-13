@@ -131,7 +131,9 @@ fi
 echo "==> Installing $(basename "$pkg") (sudo)"
 if [[ -t 0 ]]; then
   sudo pacman "${args[@]}"
-elif [[ -r /dev/tty ]]; then
+elif { : </dev/tty; } 2>/dev/null; then
+  # /dev/tty can be readable but still fail to open (ENXIO) when there is
+  # no controlling terminal, e.g. ssh without -t; so try to open it.
   # Run as "curl ... | bash": pacman's questions go to the terminal, not
   # to the pipe.
   # shellcheck disable=SC2024 # the redirect is meant for the user, not root
