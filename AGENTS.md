@@ -48,6 +48,7 @@ web/src/routes/            app pages; web/src/lib/ API client, state, i18n
 docs/                      specs, OpenAPI, install and release guides (index: docs/README.md)
 deploy/                    Dockerfile and compose files
 packaging/aur/             PKGBUILD, systemd units for the packages
+site/                      the project page on GitHub Pages (static HTML; .github/workflows/pages.yml)
 ```
 
 Every Go package starts with a package comment that says what it does and which spec

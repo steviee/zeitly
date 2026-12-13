@@ -6,6 +6,8 @@ Three programs in one repository with one version: `zeitly-agent` (cmd/zeitly-ag
 
 ## Start here
 
+- [Project page](https://zeitly.steviee.dev/): what zeitly does, with screenshots
+
 - [AGENTS.md](https://github.com/steviee/zeitly/blob/main/AGENTS.md): repository map, build and test commands, rules and gotchas for contributors and coding agents
 - [Architecture](https://github.com/steviee/zeitly/blob/main/docs/architecture.md): the pieces, the agent's loop, who may do what, where state lives
 - [README](https://github.com/steviee/zeitly/blob/main/README.md): features, how it works, quick start, limits, roadmap
