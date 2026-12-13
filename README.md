@@ -7,6 +7,10 @@
 
 <p align="center"><b>Screen time for the family PCs at home — one daily budget per kid, across every CachyOS machine.</b></p>
 
+> [!NOTE]
+> zeitly currently works **only on CachyOS with GNOME** (Wayland). KDE Plasma, other
+> desktops and other distributions are not supported yet ([#13](https://github.com/steviee/zeitly/issues/13)).
+
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
   <img alt="Target: CachyOS" src="https://img.shields.io/badge/target-CachyOS-00AA88?logo=cachyos&logoColor=white">
@@ -129,7 +133,9 @@ the app follows your phone's or browser's language, or the choice in its setting
 ## Quick start
 
 **Requirements:** a machine for the server with Docker (any OS), and PCs running
-**CachyOS or Arch Linux with GNOME** (Wayland, GDM, systemd, NetworkManager).
+**CachyOS with GNOME** (Wayland, GDM, systemd, NetworkManager). Plain Arch with GNOME
+should work but is untested; KDE Plasma and other desktops don't work yet
+([#13](https://github.com/steviee/zeitly/issues/13)).
 
 This is the quickest way with Docker and the source. For the prebuilt image, a
 Raspberry Pi, a Proxmox container, a server without Docker or the Arch package, see

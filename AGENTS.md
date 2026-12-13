@@ -95,6 +95,10 @@ static (no cgo dependencies).
 
 ## Gotchas
 
+- **Target platform:** only CachyOS with GNOME (Wayland, GDM, logind, NetworkManager) is
+  supported and tested. The agent relies on GNOME specifics (systemd app scopes, the
+  AppIndicator extension, GTK 4); KDE Plasma and other desktops don't work yet (#13).
+
 - The repository uses **SHA-256 git objects**. Clone it fresh (`git clone
   https://github.com/steviee/zeitly`); tools that assume SHA-1 (some checkout actions,
   older libraries) fail. CI clones with plain git for that reason.
