@@ -19,6 +19,9 @@ type Wizard struct {
 	AgentURL   string // written to the agent configuration
 	CertSHA256 string
 	BinDir     string
+	// Enroll hands out one-time codes for agents installed from a package;
+	// the agent API takes them (nil: no enrolling).
+	Enroll *api.Enrollments
 	// Dial can be replaced in tests.
 	Dial func(host, user string, sudoPassword []byte) (provision.Runner, error)
 

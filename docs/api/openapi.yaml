@@ -599,6 +599,27 @@ paths:
       responses:
         "202": { description: Sent with the next sync }
 
+  /devices/enroll:
+    post:
+      tags: [devices]
+      summary: One-time code for a computer with the zeitly-agent package
+      description: >
+        The computer connects itself with `zeitly-agent enroll`; the response
+        carries the whole command. The code works once, for 30 minutes, and
+        is dropped when the server restarts. The new computer's accounts
+        start as not assigned.
+      responses:
+        "201":
+          description: Code created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, example: abcd-efgh-ijkl-mnop-qrst-uvwx }
+                  command: { type: string, description: To run on the computer }
+                  expires_at: { type: string, format: date-time }
+        "404": { $ref: "#/components/responses/Error" }
   /wizard:
     post:
       tags: [devices]
@@ -979,6 +1000,7 @@ components:
         last_seen: { type: [string, "null"], format: date-time }
         online: { type: boolean }
         auto_updates: { type: boolean }
+        packaged: { type: boolean, description: "Agent installed from a package: it updates with pacman, not from the server" }
         part_state: { type: string, enum: [ok, repaired, error, unknown] }
         parts:
           type: array

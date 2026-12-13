@@ -1,0 +1,20 @@
+post_install() {
+  cat <<'MSG'
+==> zeitly-agent is installed but not connected to a server yet.
+    In the zeitly app: Computers -> Add computer -> Installed from a package.
+    Then run the command shown there on this PC, e.g.
+      sudo zeitly-agent enroll https://zeitly.lan:8443 <code> <fingerprint>
+MSG
+}
+
+post_upgrade() {
+  systemctl try-restart zeitly-agent.service >/dev/null 2>&1 || :
+}
+
+pre_remove() {
+  # Take back PAM, polkit and everything else the agent changed, delete its
+  # configuration and stop the service. The files of the package stay for
+  # pacman to remove.
+  /usr/lib/zeitly/zeitly-agent uninstall >/dev/null 2>&1 || :
+  systemctl disable --now zeitly-agent.service >/dev/null 2>&1 || :
+}

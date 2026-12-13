@@ -23,6 +23,7 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: make all && ./bin/zeitly-agent --version
+      - run: make dist && cat dist/sha256sums.txt
 
   app:
     runs-on: ubuntu-latest
@@ -43,3 +44,21 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+
+  # The release image for both platforms, built but not pushed.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        run: |
+          git clone --quiet --filter=blob:none "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          git fetch --quiet --tags origin "$GITHUB_REF"
+          git checkout --quiet --detach FETCH_HEAD
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=ci
+          push: false

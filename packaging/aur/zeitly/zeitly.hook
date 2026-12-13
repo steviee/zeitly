@@ -1,0 +1,13 @@
+# zeitly: repair PAM, polkit and the other changes the agent keeps in shape
+# after every package transaction, once the PC is connected to a server.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = zeitly: check desired state
+When = PostTransaction
+Exec = /bin/sh -c '[ -e /var/lib/zeitly/config.json ] && [ -x /usr/lib/zeitly/zeitly-agent ] && exec /usr/lib/zeitly/zeitly-agent reconcile; exit 0'

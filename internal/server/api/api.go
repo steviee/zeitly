@@ -51,6 +51,9 @@ type Handler struct {
 	// something the parents see (usage, status, events). It must not kick
 	// Hub: that would wake every agent on every sync. nil: nothing.
 	Reported func()
+	// Enroll holds the one-time codes for agents installed from a package;
+	// nil: POST /api/agent/enroll answers 404.
+	Enroll *Enrollments
 
 	mux     *http.ServeMux
 	binMu   sync.Mutex
@@ -82,6 +85,7 @@ func NewHandler(s *store.Store, binDir string, now func() time.Time) *Handler {
 	h.mux.HandleFunc("POST /api/agent/request", h.auth(h.request))
 	h.mux.HandleFunc("GET /api/agent/binary/{version}", h.auth(h.binary))
 	h.mux.HandleFunc("GET /api/agent/wait", h.auth(h.wait))
+	h.mux.HandleFunc("POST /api/agent/enroll", h.enroll)
 	return h
 }
 
@@ -144,6 +148,12 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request, d store.Device) {
 	}
 	if h.messageEvents(d.ID, req.Events) && h.Hub != nil {
 		h.Hub.Kick() // read on one PC: the others take it off the screen now
+	}
+	if req.Packaged != d.Packaged {
+		if err := h.Store.SetPackaged(d.ID, req.Packaged); err != nil {
+			internal(w, err)
+			return
+		}
 	}
 	if err := h.Store.DeviceSeen(d.ID, req.Hostname, req.AgentVersion, req.Parts, now); err != nil {
 		internal(w, err)

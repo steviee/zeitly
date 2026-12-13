@@ -1,6 +1,7 @@
 # Runs when a version tag vMAJOR.MINOR.PATCH is pushed (see docs/releasing.md):
-# builds the agent and server tarballs with checksums, creates a draft GitHub
-# release from the CHANGELOG.md section and pushes the Docker image to GHCR.
+# builds the agent tarball and the server tarballs (x86_64, aarch64) with checksums, creates a draft GitHub
+# release from the CHANGELOG.md section and pushes the Docker image
+# (linux/amd64, linux/arm64) to GHCR.
 name: Release
 
 on:
@@ -75,6 +76,7 @@ jobs:
         with:
           context: .
           file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ env.VERSION }}
           tags: ${{ env.IMAGE_TAGS }}
           labels: |

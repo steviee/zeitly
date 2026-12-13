@@ -1,0 +1,29 @@
+[Unit]
+Description=zeitly server (parent app and agent API)
+Documentation=https://github.com/steviee/zeitly/blob/main/docs/install-server.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=zeitly
+Group=zeitly
+Environment=ZEITLY_DATA=/var/lib/zeitly-server ZEITLY_BIN=/usr/lib/zeitly-server/bin
+EnvironmentFile=/etc/zeitly/server.env
+ExecStart=/usr/bin/zeitly-server
+Restart=on-failure
+RestartSec=5
+StateDirectory=zeitly-server
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -621,3 +621,22 @@ func seed(t *testing.T, c *client) (person, device int64) {
 	c.st.DeviceSeen(device, "kid-pc", "v1", nil, testNow)
 	return
 }
+
+func TestAPIEnroll(t *testing.T) {
+	var e apiError
+	c := apiClient(t, nil)
+	if resp := c.call("POST", "/api/v1/devices/enroll", map[string]any{}, &e); resp.StatusCode != http.StatusNotFound || e.Error != "wizard_off" {
+		t.Fatalf("without wizard: %d %+v", resp.StatusCode, e)
+	}
+	enroll := &api.Enrollments{}
+	c = apiClient(t, func(s *Server) {
+		s.Wizard = &Wizard{AgentURL: "https://zeitly.lan:8443", CertSHA256: "ff", Enroll: enroll}
+	})
+	var out enrollJSON
+	if resp := c.call("POST", "/api/v1/devices/enroll", map[string]any{}, &out); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("enroll: %d", resp.StatusCode)
+	}
+	if out.Command != "sudo zeitly-agent enroll https://zeitly.lan:8443 "+out.Code+" ff" || out.ExpiresAt.IsZero() {
+		t.Fatalf("%+v", out)
+	}
+}

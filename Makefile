@@ -35,13 +35,26 @@ image:
 app:
 	cd web && npm ci --no-audit --no-fund && npm run build
 
-# Release tarballs for linux/x86_64 plus sha256sums.txt in dist/.
-# Build the app first (make app), or the server embeds an empty app.
-dist: all
-	rm -rf $(DIST) && mkdir -p $(DIST)
-	for b in agent server; do \
-		d=zeitly-$$b-$(VERSION)-linux-x86_64; \
-		mkdir -p $(DIST)/$$d && cp bin/zeitly-$$b LICENSE README.md $(DIST)/$$d/ && \
-		tar -C $(DIST) --owner=0 --group=0 --sort=name -czf $(DIST)/$$d.tar.gz $$d && rm -rf $(DIST)/$$d; \
+# Release tarballs plus sha256sums.txt in dist/: the agent for x86_64, the
+# server for x86_64 and aarch64 (Raspberry Pi), each server with the x86_64
+# agent it hands out and the files for a systemd service
+# (docs/install-server.md). Build the app first (make app), or the server
+# embeds an empty app.
+PKG := packaging/aur/zeitly
+STAGE := $(DIST)/stage
+dist:
+	rm -rf $(DIST)
+	mkdir -p $(STAGE)
+	GOARCH=amd64 $(GOFLAGS) go build $(LDFLAGS) -o $(STAGE)/zeitly-agent ./cmd/zeitly-agent
+	d=zeitly-agent-$(VERSION)-linux-x86_64; mkdir -p $(STAGE)/$$d && \
+		cp $(STAGE)/zeitly-agent LICENSE README.md $(STAGE)/$$d/
+	for a in x86_64:amd64 aarch64:arm64; do \
+		d=zeitly-server-$(VERSION)-linux-$${a%%:*}; mkdir -p $(STAGE)/$$d/bin && \
+		GOARCH=$${a##*:} $(GOFLAGS) go build $(LDFLAGS) -o $(STAGE)/$$d/zeitly-server ./cmd/zeitly-server && \
+		cp $(STAGE)/zeitly-agent $(STAGE)/$$d/bin/zeitly-agent-$(VERSION) && \
+		cp $(PKG)/zeitly-server.service $(PKG)/zeitly-server.env $(PKG)/zeitly-server.sysusers LICENSE README.md $(STAGE)/$$d/ || exit 1; \
 	done
+	cd $(STAGE) && for d in zeitly-*-linux-*; do \
+		tar --owner=0 --group=0 --sort=name -czf ../$$d.tar.gz $$d || exit 1; done
+	rm -rf $(STAGE)
 	cd $(DIST) && sha256sum *.tar.gz > sha256sums.txt

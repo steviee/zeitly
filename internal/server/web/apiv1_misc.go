@@ -181,6 +181,7 @@ type deviceJSON struct {
 	LastSeen     *time.Time            `json:"last_seen"` // null: never
 	Online       bool                  `json:"online"`
 	AutoUpdates  bool                  `json:"auto_updates"`
+	Packaged     bool                  `json:"packaged"`   // agent from a package: updates via pacman
 	PartState    string                `json:"part_state"` // ok | repaired | error | unknown
 	Parts        []protocol.PartStatus `json:"parts"`
 	Uninstall    bool                  `json:"uninstall_pending"`
@@ -213,7 +214,7 @@ func (s *Server) deviceJSON(d store.Device, now time.Time) deviceJSON {
 		parts = []protocol.PartStatus{}
 	}
 	return deviceJSON{ID: d.ID, Hostname: d.Hostname, SSHHost: d.SSHHost, SSHUser: d.SSHUser, AgentVersion: d.AgentVersion,
-		LastSeen: timePtr(d.LastSeen), Online: v.Online, AutoUpdates: d.AutoUpdates, PartState: v.PartState, Parts: parts,
+		LastSeen: timePtr(d.LastSeen), Online: v.Online, AutoUpdates: d.AutoUpdates, Packaged: d.Packaged, PartState: v.PartState, Parts: parts,
 		Uninstall: v.Uninstall}
 }
 
@@ -430,6 +431,28 @@ func (s *Server) wizardJSON(st *wizardState) (wizardJSON, error) {
 		out.TimedOut = !out.Reported && time.Since(st.Started) > 2*time.Minute
 	}
 	return out, nil
+}
+
+type enrollJSON struct {
+	Code      string    `json:"code"`
+	Command   string    `json:"command"` // to run on the PC
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// apiEnroll creates a one-time code for a PC with the zeitly-agent
+// package and the command that connects it (packages spec).
+func (s *Server) apiEnroll(w http.ResponseWriter, r *http.Request) {
+	z := s.Wizard
+	if z == nil || z.Enroll == nil {
+		apiFail(w, r, http.StatusNotFound, "wizard_off")
+		return
+	}
+	code, exp := z.Enroll.New(s.now())
+	writeJSON(w, http.StatusCreated, enrollJSON{
+		Code:      code,
+		Command:   fmt.Sprintf("sudo zeitly-agent enroll %s %s %s", z.AgentURL, code, z.CertSHA256),
+		ExpiresAt: exp,
+	})
 }
 
 // apiWizardConnect connects to a computer over SSH and checks it.

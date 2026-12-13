@@ -747,3 +747,22 @@ func TestPushSyncAppliesAtOnce(t *testing.T) {
 		t.Fatalf("manual lock not applied at once: %v", h.sessions.Locked)
 	}
 }
+
+func TestLoopNoSelfUpdateWhenPackaged(t *testing.T) {
+	h := newHarness(t)
+	root := t.TempDir()
+	h.l.Env = reconcile.Env{Root: root, Exec: func(string, ...string) error { return nil }}
+	os.MkdirAll(filepath.Join(root, "usr/lib/zeitly"), 0o755)
+	os.WriteFile(filepath.Join(root, reconcile.PackagedMarker), nil, 0o644)
+	h.l.BinaryPath = filepath.Join(t.TempDir(), "zeitly-agent")
+	h.l.Exit = func() { t.Fatal("must not restart") }
+	h.client.err = nil
+	h.client.resp = protocol.SyncResponse{ServerTime: t0.Unix(), Desired: protocol.DesiredState{AgentVersion: "v2", AgentSHA256: "abc"}}
+	h.l.Tick(t0)
+	if len(h.client.fetched) != 0 {
+		t.Fatalf("fetched %v", h.client.fetched)
+	}
+	if len(h.client.reqs) == 0 || !h.client.reqs[0].Packaged {
+		t.Fatal("sync must report packaged")
+	}
+}

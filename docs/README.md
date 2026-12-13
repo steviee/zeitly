@@ -10,5 +10,7 @@
 | [specs/2026-12-12-messages.md](specs/2026-12-12-messages.md) | Messages from the parents to a kid's PC, optionally with a read receipt and a sound. Implemented. |
 | [api/openapi.yaml](api/openapi.yaml) | The JSON API `/api/v1` behind the parent app. |
 | [superpowers/plans/2026-12-01-zeitly.md](superpowers/plans/2026-12-01-zeitly.md) | The original task-by-task implementation plan, kept as a historical record. |
+| [install-server.md](install-server.md) | Setting up the server: Docker, Debian/Ubuntu, Raspberry Pi, Proxmox, without Docker, Arch; updates and backups. |
+| [specs/2026-12-13-packages.md](specs/2026-12-13-packages.md) | Packages: the agent from the AUR, connecting it with a one-time code, what changes in package mode. |
 | [releasing.md](releasing.md) | Version numbers (SemVer, one version for server, agent and app), how to make a release, and the AUR package. |
 | [acceptance.md](acceptance.md) | Log of the acceptance runs on a real CachyOS/GNOME test machine, with bugs found and open points. |

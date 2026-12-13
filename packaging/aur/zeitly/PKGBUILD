@@ -1,0 +1,94 @@
+# Maintainer: Stephan <steviee at github>
+#
+# One AUR package base, two packages of the same version:
+#   zeitly-agent   the agent for the kids' PCs (x86_64, GNOME)
+#   zeitly-server  the server with the parent app, for a home server or a
+#                  Raspberry Pi; it ships the matching x86_64 agent binary
+#                  for adding PCs over SSH and for their updates.
+# See docs/releasing.md and docs/install-server.md.
+
+pkgbase=zeitly
+pkgname=('zeitly-agent' 'zeitly-server')
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Screen time for the family PCs: one daily budget per kid across every Linux machine'
+arch=('x86_64' 'aarch64')
+url='https://github.com/steviee/zeitly'
+license=('AGPL-3.0-only')
+makedepends=('go' 'nodejs' 'npm')
+options=('!debug' '!lto')
+source=("$pkgbase-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
+        'zeitly-agent.service'
+        'zeitly.hook'
+        'zeitly-server.service'
+        'zeitly-server.env'
+        'zeitly-server.sysusers')
+# Release: run updpkgsums after the tag exists (docs/releasing.md).
+sha256sums=('SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP')
+
+prepare() {
+  cd "zeitly-$pkgver"
+  export GOFLAGS='-mod=readonly -modcacherw'
+  go mod download
+  cd web
+  npm ci --no-audit --no-fund --cache "$srcdir/npm-cache"
+}
+
+build() {
+  cd "zeitly-$pkgver"
+  (cd web && npm run build)
+  export CGO_ENABLED=0
+  export GOFLAGS='-trimpath -mod=readonly -modcacherw'
+  local ldflags="-s -w -X main.version=$pkgver"
+  go build -buildmode=pie -ldflags "$ldflags" -o zeitly-server ./cmd/zeitly-server
+  # The agent always for x86_64: the PCs are x86_64, the server may not be.
+  GOARCH=amd64 go build -ldflags "$ldflags" -o zeitly-agent ./cmd/zeitly-agent
+}
+
+check() {
+  cd "zeitly-$pkgver"
+  test "$(./zeitly-server --version)" = "$pkgver"
+  if [[ $CARCH == x86_64 ]]; then
+    test "$(./zeitly-agent --version)" = "$pkgver"
+  fi
+}
+
+package_zeitly-agent() {
+  pkgdesc='zeitly agent: screen time limits for kids accounts on a GNOME PC, managed by a zeitly server'
+  arch=('x86_64')
+  depends=('systemd' 'pam' 'polkit' 'networkmanager' 'gnome-shell' 'libnotify' 'zenity'
+           'glib2' 'util-linux' 'shadow' 'procps-ng')
+  optdepends=('sudo: needed by the "No admin" switch to check its sudoers file'
+              'gjs: status window with GTK 4 and libadwaita (otherwise zenity)'
+              'libadwaita: status window with GTK 4 and libadwaita (otherwise zenity)'
+              'flatpak: app names and automatic updates for Flatpak apps')
+  install=zeitly-agent.install
+
+  cd "zeitly-$pkgver"
+  install -Dm755 zeitly-agent "$pkgdir/usr/lib/zeitly/zeitly-agent"
+  # Marks the binary as owned by pacman: the agent does not update itself
+  # and leaves unit and hook to the package.
+  install -Dm644 /dev/null "$pkgdir/usr/lib/zeitly/packaged"
+  install -Dm644 "$srcdir/zeitly-agent.service" "$pkgdir/usr/lib/systemd/system/zeitly-agent.service"
+  install -Dm644 "$srcdir/zeitly.hook" "$pkgdir/usr/share/libalpm/hooks/zeitly.hook"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_zeitly-server() {
+  pkgdesc='zeitly server: the parent app and the API for the zeitly agents on the family PCs'
+  backup=('etc/zeitly/server.env')
+
+  cd "zeitly-$pkgver"
+  install -Dm755 zeitly-server "$pkgdir/usr/bin/zeitly-server"
+  # The agent the server installs on PCs over SSH and updates them to.
+  install -Dm755 zeitly-agent "$pkgdir/usr/lib/zeitly-server/bin/zeitly-agent-$pkgver"
+  install -Dm644 "$srcdir/zeitly-server.service" "$pkgdir/usr/lib/systemd/system/zeitly-server.service"
+  install -Dm640 "$srcdir/zeitly-server.env" "$pkgdir/etc/zeitly/server.env"
+  install -Dm644 "$srcdir/zeitly-server.sysusers" "$pkgdir/usr/lib/sysusers.d/zeitly-server.conf"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
