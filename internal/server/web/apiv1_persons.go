@@ -569,8 +569,9 @@ func (s *Server) apiCopySchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 type usageJSON struct {
-	Days []dayJSON `json:"days"` // oldest first, today last
-	Apps []appJSON `json:"apps"` // most first, at most 20
+	Days  []dayJSON `json:"days"`            // oldest first, today last
+	Hours []dayJSON `json:"hours,omitempty"` // period=today only: per clock hour since midnight
+	Apps  []appJSON `json:"apps"`            // most first, at most 20
 }
 
 type dayJSON struct {
@@ -587,6 +588,10 @@ type appJSON struct {
 func (s *Server) apiUsage(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.apiPersonID(w, r)
 	if !ok {
+		return
+	}
+	if r.URL.Query().Get("period") == "today" {
+		s.apiUsageToday(w, r, p.ID)
 		return
 	}
 	days := 7
@@ -614,6 +619,33 @@ func (s *Server) apiUsage(w http.ResponseWriter, r *http.Request) {
 	for _, t := range totals {
 		out.Days = append(out.Days, dayJSON{t.DayStart, t.Minutes})
 	}
+	for _, a := range top(apps, 20) {
+		out.Apps = append(out.Apps, appJSON{a.Key, a.Name, a.Minutes})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// apiUsageToday answers period=today: the time since local midnight per
+// clock hour, and the apps used since then.
+func (s *Server) apiUsageToday(w http.ResponseWriter, r *http.Request, personID int64) {
+	hours, err := s.Store.HourlyTotals(personID, s.now())
+	if err != nil {
+		s.apiInternal(w, r, err)
+		return
+	}
+	from, to := hours[0].Start, hours[len(hours)-1].Start.Add(time.Hour)
+	apps, err := s.Store.AppUsage(personID, from, to)
+	if err != nil {
+		s.apiInternal(w, r, err)
+		return
+	}
+	total := 0
+	out := usageJSON{Hours: []dayJSON{}, Apps: []appJSON{}}
+	for _, h := range hours {
+		out.Hours = append(out.Hours, dayJSON{h.Start, h.Minutes})
+		total += h.Minutes
+	}
+	out.Days = []dayJSON{{from, total}}
 	for _, a := range top(apps, 20) {
 		out.Apps = append(out.Apps, appJSON{a.Key, a.Name, a.Minutes})
 	}

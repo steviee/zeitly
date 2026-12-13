@@ -236,5 +236,7 @@ export interface Schedule {
 
 export interface Usage {
 	days: { start: string; minutes: number }[];
+	/** Only with period=today: minutes per clock hour since midnight. */
+	hours?: { start: string; minutes: number }[];
 	apps: { key: string; name: string; minutes: number }[];
 }

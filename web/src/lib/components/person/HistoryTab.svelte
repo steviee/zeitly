@@ -1,44 +1,52 @@
 <script lang="ts">
-	// Minutes per day (7 or 30 days) and the most used apps.
+	// Minutes per hour (today, since midnight) or per day (7 or 30 days), and the most used apps.
 	import { get, type PersonDetail, type Usage } from '../../api.ts';
-	import { dur, locale, t } from '../../i18n.svelte.ts';
+	import { dur, hm, locale, t } from '../../i18n.svelte.ts';
 	import { live } from '../../state.svelte.ts';
 
 	let { person }: { person: PersonDetail } = $props();
-	let range = $state(7);
+	let range = $state(7); // 0 = today
 	let usage = $state<Usage | null>(null);
 
 	$effect(() => {
 		live.tick;
-		get<Usage>(`/persons/${person.id}/usage?days=${range}`)
+		get<Usage>(`/persons/${person.id}/usage?${range === 0 ? 'period=today' : 'days=' + range}`)
 			.then((u) => (usage = u))
 			.catch(() => (usage = { days: [], apps: [] }));
 	});
 
-	let max = $derived(Math.max(60, ...(usage?.days.map((d) => d.minutes) ?? [0])));
+	// Bars: one per clock hour for today, one per day otherwise.
+	let bars = $derived((range === 0 ? usage?.hours : usage?.days) ?? []);
+	let max = $derived(Math.max(60, ...bars.map((d) => d.minutes)));
 	let total = $derived(usage?.days.reduce((a, d) => a + d.minutes, 0) ?? 0);
 	let avg = $derived(usage && usage.days.length ? Math.round(total / usage.days.length) : 0);
-	const dayLabel = (s: string) =>
-		new Date(s).toLocaleDateString(locale(), range === 7 ? { weekday: 'short' } : { day: 'numeric' });
-	const fullLabel = (s: string) => new Date(s).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
+	const barLabel = (s: string) =>
+		range === 0
+			? String(new Date(s).getHours())
+			: new Date(s).toLocaleDateString(locale(), range === 7 ? { weekday: 'short' } : { day: 'numeric' });
+	const fullLabel = (s: string) =>
+		range === 0
+			? t('history.hour', hm(s), hm(new Date(new Date(s).getTime() + 3600_000)))
+			: new Date(s).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
 </script>
 
 <section class="card">
 	<div class="head">
 		<h2>{t('history.title')}</h2>
 		<select bind:value={range} aria-label={t('history.range')}>
+			<option value={0}>{t('history.today')}</option>
 			<option value={7}>{t('history.7')}</option>
 			<option value={30}>{t('history.30')}</option>
 		</select>
 	</div>
 	{#if usage}
-		<p class="hint">{t('history.avg', dur(avg))}</p>
-		<div class="bars" class:dense={range > 7} role="list">
-			{#each usage.days as d (d.start)}
+		<p class="hint">{range === 0 ? t('history.today_total', dur(total)) : t('history.avg', dur(avg))}</p>
+		<div class="bars" class:dense={range !== 7} class:hourly={range === 0} role="list">
+			{#each bars as d (d.start)}
 				<div class="bar" role="listitem" title={fullLabel(d.start) + ': ' + dur(d.minutes)}>
 					<span class="sr-only">{fullLabel(d.start)}: {dur(d.minutes)}</span>
 					<div class="fill" style:height="{(d.minutes / max) * 100}%"></div>
-					<small aria-hidden="true">{dayLabel(d.start)}</small>
+					<small aria-hidden="true">{barLabel(d.start)}</small>
 				</div>
 			{/each}
 		</div>
@@ -97,7 +105,8 @@
 	.dense small {
 		font-size: 0.6rem;
 	}
-	.dense .bar:nth-child(odd) small {
+	.dense:not(.hourly) .bar:nth-child(odd) small,
+	.hourly .bar:not(:nth-child(3n + 1)) small {
 		visibility: hidden;
 	}
 </style>

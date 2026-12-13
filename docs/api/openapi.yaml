@@ -416,9 +416,13 @@ paths:
       - name: days
         in: query
         schema: { type: integer, minimum: 1, maximum: 90, default: 7 }
+      - name: period
+        in: query
+        description: "`today`: the time since local midnight per clock hour (in `hours`); `days` is then ignored"
+        schema: { type: string, enum: [today] }
     get:
       tags: [persons]
-      summary: Minutes per day and per app
+      summary: Minutes per day (or per hour today) and per app
       responses:
         "200":
           description: Usage
@@ -430,6 +434,14 @@ paths:
                   days:
                     type: array
                     description: Oldest first, today last
+                    items:
+                      type: object
+                      properties:
+                        start: { type: string, format: date-time }
+                        minutes: { type: integer }
+                  hours:
+                    type: array
+                    description: Only with period=today. One entry per clock hour from midnight to the next (23 or 25 on DST days)
                     items:
                       type: object
                       properties:
