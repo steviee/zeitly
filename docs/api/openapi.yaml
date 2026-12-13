@@ -529,7 +529,7 @@ paths:
     post:
       tags: [requests]
       summary: Decide with the notification's token (no session needed)
-      description: Recorded as decided by "push", or by the parent if a session cookie comes along.
+      description: Recorded as decided by "push", or by the parent if a session cookie comes along. An approval may only grant the minutes asked for or 15, 30 or 60 (422 token_minutes otherwise).
       security: []
       requestBody:
         required: true
@@ -539,6 +539,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Decision" }
         "409": { $ref: "#/components/responses/Decided" }
+        "422": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
 
   /devices:
@@ -830,7 +831,7 @@ components:
           description: Stable code
           enum: [account, action_gone, already_decided, already_set_up, bad_json, busy, cross_origin, day, internal, language, login_failed,
             message_done, message_empty, message_too_long, name_missing, not_found, out_of_range, parent_exists, password_short, person, reset, rule_invalid, rule_missing,
-            self_delete, setup_home_only, state, throttled, unauthorized, undo_too_late, until_past, window_order, window_overlap,
+            self_delete, setup_home_only, state, throttled, token_minutes, unauthorized, undo_too_late, until_past, window_order, window_overlap,
             window_time, wizard_check, wizard_connect, wizard_done, wizard_expired, wizard_input, wizard_install, wizard_off]
         message: { type: string, description: A sentence in the request's language }
     Credentials:

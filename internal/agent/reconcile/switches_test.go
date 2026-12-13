@@ -216,3 +216,35 @@ func TestPartsWithSwitches(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+func TestNoLinger(t *testing.T) {
+	e, calls := groupEnv(t, "wheel:x:998:parent\n")
+	writeFile(t, filepath.Join(e.Root, lingerDir, "ben"), "")
+	p := noLinger{users: []string{"ben", "kim"}}
+	if ok, _ := p.Check(e); ok {
+		t.Fatal("check before apply")
+	}
+	if err := p.Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	rule, _ := os.ReadFile(filepath.Join(e.Root, lingerPolkitPath))
+	if !strings.Contains(string(rule), `"org.freedesktop.login1.set-self-linger"`) || !strings.Contains(string(rule), `subject.user == "kim"`) {
+		t.Errorf("rule:\n%s", rule)
+	}
+	if got := strings.Join(*calls, ";"); got != "loginctl disable-linger ben" {
+		t.Errorf("calls: %v", got)
+	}
+	os.Remove(filepath.Join(e.Root, lingerDir, "ben")) // what loginctl does
+	if ok, _ := p.Check(e); !ok {
+		t.Error("check after apply")
+	}
+	if err := p.Remove(e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(e.Root, lingerPolkitPath)); err == nil {
+		t.Error("rule left after remove")
+	}
+	if err := (noLinger{users: []string{"bad name"}}).Apply(e); err == nil {
+		t.Error("invalid account accepted")
+	}
+}

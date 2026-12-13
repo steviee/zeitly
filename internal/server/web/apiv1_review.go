@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,11 +68,27 @@ func (s *Server) apiActionDecide(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	// A token only stands in for a parent as far as the notification
+	// offered: the minutes asked for or one of the fixed choices. More
+	// needs a signed-in parent (security review: whoever reads the
+	// notification, e.g. on a public ntfy topic, must not grant 600 min).
+	if in.Approve && !tokenMinutes(q, in.Minutes) {
+		apiFail(w, r, http.StatusUnprocessableEntity, "token_minutes")
+		return
+	}
 	who := DecidedByNotification
 	if se, ok := s.session(r); ok {
 		who = se.AdminName // signed in after all: name the parent
 	}
 	s.answerDecision(w, r, q, in, who)
+}
+
+// tokenChoices are the minutes a notification offers besides the request's own.
+var tokenChoices = []int{15, 30, 60}
+
+// tokenMinutes reports whether a decision by token may grant m minutes.
+func tokenMinutes(q store.Request, m int) bool {
+	return m == q.Minutes || slices.Contains(tokenChoices, m)
 }
 
 // --- Undo a grant -----------------------------------------------------------------

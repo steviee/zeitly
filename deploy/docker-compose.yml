@@ -12,7 +12,10 @@ services:
     image: zeitly:${ZEITLY_VERSION:-dev}
     restart: unless-stopped
     ports:
-      - "8080:8080" # parent app and ntfy actions (HTTP; home network or behind a reverse proxy)
+      # Parent app and ntfy actions (plain HTTP). With the reverse proxy on
+      # this machine, set ZEITLY_HTTP_BIND=127.0.0.1 so the home network can
+      # only reach the app over HTTPS (Docker bypasses the host's firewall).
+      - "${ZEITLY_HTTP_BIND:-0.0.0.0}:8080:8080"
       - "8443:8443" # agent API (HTTPS, pinned certificate)
     environment:
       ZEITLY_PUBLIC_URL: "${ZEITLY_PUBLIC_URL:-http://zeitly.lan:8080}"
@@ -20,6 +23,9 @@ services:
       # Reverse proxy in front of the web UI (IP or CIDR, comma-separated),
       # e.g. ZEITLY_TRUSTED_PROXY=192.168.1.5 in deploy/.env.
       ZEITLY_TRUSTED_PROXY: "${ZEITLY_TRUSTED_PROXY:-}"
+      # Optional: IPs/CIDRs the server's SSH key on the PCs is limited to
+      # (from="..." in authorized_keys), e.g. the server's LAN address.
+      ZEITLY_SSH_FROM: "${ZEITLY_SSH_FROM:-}"
       TZ: "Europe/Berlin"
     volumes:
       - zeitly-data:/data

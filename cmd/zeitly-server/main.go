@@ -9,6 +9,8 @@
 //	ZEITLY_PUBLIC_URL   address of the parent app on the home network, for ntfy links
 //	ZEITLY_AGENT_URL    address of the agent API, written to the agent configuration
 //	ZEITLY_BIN          directory with zeitly-agent-<version> (default /opt/zeitly/bin)
+//	ZEITLY_SSH_FROM     IPs/CIDRs (comma-separated) the server's SSH key on the
+//	                    PCs is limited to (from="..." in authorized_keys)
 //	ZEITLY_TRUSTED_PROXY IPs/CIDRs of reverse proxies (comma-separated) whose
 //	                    X-Forwarded-For/-Proto are believed; needed when the
 //	                    web UI is published through a proxy
@@ -32,6 +34,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -91,6 +94,9 @@ func run() error {
 	signer, sshLine, err := provision.EnsureKeypair(data)
 	if err != nil {
 		return fmt.Errorf("ssh key: %w", err)
+	}
+	if sshLine, err = restrictKey(sshLine, os.Getenv("ZEITLY_SSH_FROM")); err != nil {
+		return fmt.Errorf("ZEITLY_SSH_FROM: %w", err)
 	}
 	if _, v, ok := api.LatestAgent(binDir); ok {
 		log.Printf("agent binary %s from %s", v, binDir)
@@ -191,4 +197,25 @@ func setupCode() string {
 		panic(err)
 	}
 	return hex.EncodeToString(b)
+}
+
+// restrictKey prefixes the authorized_keys line with from="..." when from
+// lists addresses (security review: the key opens root on every PC, so it
+// should only work from the server). The agents replace an older line of
+// the same key on their next sync.
+func restrictKey(line, from string) (string, error) {
+	var list []string
+	for _, f := range strings.Split(from, ",") {
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		if _, err := web.ParseProxies(f); err != nil {
+			return "", err
+		}
+		list = append(list, f)
+	}
+	if len(list) == 0 {
+		return line, nil
+	}
+	return `from="` + strings.Join(list, ",") + `" ` + line, nil
 }
