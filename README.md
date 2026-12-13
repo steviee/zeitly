@@ -287,3 +287,7 @@ Contributions are welcome, AI-assisted ones too: see [CONTRIBUTING.md](CONTRIBUT
 [GNU Affero General Public License v3.0](LICENSE). You may use, change and share zeitly
 freely; if you run a modified version as a service for others, you must publish your
 changes under the same license.
+
+---
+
+If zeitly is useful to you, a ⭐ on [GitHub](https://github.com/steviee/zeitly) helps others find it.
