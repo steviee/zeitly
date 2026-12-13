@@ -1,0 +1,36 @@
+# zeitly
+
+> Screen time for Linux family PCs at home: one daily budget per kid across every PC. A Go agent on each PC (CachyOS/Arch, GNOME) measures and enforces, a Go server in the home network keeps the rules and usage in SQLite, and a SvelteKit PWA lets parents watch, grant more time, lock and send messages from their phone. AGPL-3.0, English and German UI.
+
+Three programs in one repository with one version: `zeitly-agent` (cmd/zeitly-agent, internal/agent), `zeitly-server` (cmd/zeitly-server, internal/server) and the parent app (web/). Build and test with `make test`; main only takes pull requests with green CI.
+
+## Start here
+
+- [AGENTS.md](https://github.com/steviee/zeitly/blob/main/AGENTS.md): repository map, build and test commands, rules and gotchas for contributors and coding agents
+- [Architecture](https://github.com/steviee/zeitly/blob/main/docs/architecture.md): the pieces, the agent's loop, who may do what, where state lives
+- [README](https://github.com/steviee/zeitly/blob/main/README.md): features, how it works, quick start, limits, roadmap
+
+## Docs
+
+- [Design spec](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-01-zeitly-design.md): goals, agent and server behaviour, data model, acceptance scenarios
+- [JSON API (OpenAPI)](https://github.com/steviee/zeitly/blob/main/docs/api/openapi.yaml): the /api/v1 API behind the parent app
+- [Setting up the server](https://github.com/steviee/zeitly/blob/main/docs/install-server.md): Docker, Debian/Ubuntu, Raspberry Pi, Proxmox, Arch
+- [Releasing](https://github.com/steviee/zeitly/blob/main/docs/releasing.md): versions, release workflow, AUR package
+- [Docs index](https://github.com/steviee/zeitly/blob/main/docs/README.md): every spec with its status
+
+## Specs
+
+- [More time and status indicator](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-01-more-time-and-status-indicator.md)
+- [Status window](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-06-status-window.md)
+- [Time windows](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-07-time-windows.md)
+- [PWA and Web Push](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-07-pwa-and-web-push.md)
+- [Messages](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-12-messages.md)
+- [Packages](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-13-packages.md)
+
+## Optional
+
+- [Contributing](https://github.com/steviee/zeitly/blob/main/CONTRIBUTING.md): pull requests and AI-assisted contributions
+- [Changelog](https://github.com/steviee/zeitly/blob/main/CHANGELOG.md)
+- [Acceptance log](https://github.com/steviee/zeitly/blob/main/docs/acceptance.md): test runs on a real CachyOS/GNOME machine
+- [Wire protocol](https://github.com/steviee/zeitly/blob/main/internal/protocol/protocol.go): JSON types between agent and server
+- [Database schema](https://github.com/steviee/zeitly/blob/main/internal/server/store/migrations): SQLite migrations in order
