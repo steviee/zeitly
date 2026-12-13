@@ -9,7 +9,8 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
-  <img alt="Platform: Arch Linux + GNOME" src="https://img.shields.io/badge/platform-Arch%20%2B%20GNOME-1793d1">
+  <img alt="Target: CachyOS" src="https://img.shields.io/badge/target-CachyOS-00AA88?logo=cachyos&logoColor=white">
+  <img alt="Desktop: GNOME" src="https://img.shields.io/badge/desktop-GNOME-4A86CF?logo=gnome&logoColor=white">
   <img alt="Languages: English, Deutsch" src="https://img.shields.io/badge/UI-English%20%7C%20Deutsch-555">
 </p>
 
