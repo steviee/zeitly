@@ -95,7 +95,8 @@ func TestIsHTTPSAndHomeNetwork(t *testing.T) {
 		{"203.0.113.7:1", "", false},
 		{"192.168.1.5:1", "203.0.113.7", false}, // internet through the proxy
 		{"192.168.1.5:1", "192.168.2.40", true},
-		{"192.168.1.5:1", "", false}, // proxy without header: not trusted as home
+		{"192.168.1.5:1", "", false},            // proxy without header: not trusted as home
+		{"192.168.2.9:1", "203.0.113.7", false}, // a proxy ZEITLY_TRUSTED_PROXY does not name
 	} {
 		h := map[string]string{}
 		if c.xff != "" {
@@ -138,6 +139,14 @@ func TestThrottle(t *testing.T) {
 	now = now.Add(throttleWindow)
 	if w := g.Blocked("ip:a"); w != 0 {
 		t.Fatalf("after the window: %v", w)
+	}
+	// A name alone never locks, it only delays (a kid could otherwise lock
+	// a parent out).
+	for i := 0; i < throttleLock+5; i++ {
+		g.Failed("name:p")
+	}
+	if w := g.Blocked("ip:c", "name:p"); w != throttleMaxGap {
+		t.Fatalf("name after %d failures: %v", throttleLock+5, w)
 	}
 	g.Failed("name:z")
 	g.Succeeded("name:z")

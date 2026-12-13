@@ -445,13 +445,20 @@ func (p sshKeyPart) Check(e Env) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	found := false
 	for _, l := range strings.Split(string(b), "\n") {
-		if strings.TrimSpace(l) == p.key {
-			return true, nil
+		switch t := strings.TrimSpace(l); {
+		case t == p.key:
+			found = true
+		case isServerKeyLine(t):
+			return false, nil // an older line (e.g. without from="..."): replace it
 		}
 	}
-	return false, nil
+	return found, nil
 }
+
+// isServerKeyLine recognizes a line zeitly put into authorized_keys.
+func isServerKeyLine(t string) bool { return strings.HasSuffix(t, " zeitly-server") }
 
 func (p sshKeyPart) Apply(e Env) error {
 	if ok, err := p.Check(e); err != nil || ok {
@@ -472,7 +479,15 @@ func (p sshKeyPart) Apply(e Env) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	s := string(b)
+	// Keep everything but older zeitly lines, then add the current one.
+	var out strings.Builder
+	for _, l := range strings.SplitAfter(string(b), "\n") {
+		if t := strings.TrimSpace(l); isServerKeyLine(t) || t == p.key {
+			continue
+		}
+		out.WriteString(l)
+	}
+	s := out.String()
 	if s != "" && !strings.HasSuffix(s, "\n") {
 		s += "\n"
 	}
@@ -515,7 +530,7 @@ func (p sshKeyPart) removeFrom(e Env) error {
 	var out strings.Builder
 	for _, l := range strings.SplitAfter(string(b), "\n") {
 		t := strings.TrimSpace(l)
-		if (p.key != "" && t == p.key) || strings.HasSuffix(t, " zeitly-server") {
+		if (p.key != "" && t == p.key) || isServerKeyLine(t) {
 			continue
 		}
 		out.WriteString(l)

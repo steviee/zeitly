@@ -36,12 +36,15 @@ func switchParts(d protocol.DesiredState) []Part {
 	if d.AutoUpdates {
 		parts = append(parts, autoUpdates())
 	}
+	if len(d.ManagedUsers) > 0 {
+		parts = append(parts, noLinger{users: sorted(d.ManagedUsers)})
+	}
 	return parts
 }
 
 // allSwitchParts returns one instance of every switch part (for Remove).
 func allSwitchParts() []Part {
-	return []Part{polkitNetwork{}, groupPart{name: "no-admin", group: "wheel"}, sudoUpdates{}, autoUpdates()}
+	return []Part{polkitNetwork{}, groupPart{name: "no-admin", group: "wheel"}, sudoUpdates{}, autoUpdates(), noLinger{}}
 }
 
 func sorted(in []string) []string {
@@ -235,6 +238,72 @@ func polkitRule(users []string) string {
 	return "// managed by zeitly – do not edit\n" +
 		"polkit.addRule(function(action, subject) {\n" +
 		"    if (action.id.indexOf(\"org.freedesktop.NetworkManager.\") === 0 &&\n" +
+		"        (" + strings.Join(cond, " || ") + ")) {\n" +
+		"        return polkit.Result.NO;\n" +
+		"    }\n" +
+		"});\n"
+}
+
+// --- polkit: no lingering --------------------------------------------------
+
+// With lingering, an account's user services keep running after its
+// sessions are terminated (e.g. game streaming to another device). polkit
+// lets active users turn it on for themselves without a password, so
+// zeitly forbids it for managed accounts and turns it off where it is on.
+const (
+	lingerPolkitPath = "etc/polkit-1/rules.d/50-zeitly-linger.rules"
+	lingerDir        = "var/lib/systemd/linger"
+)
+
+type noLinger struct{ users []string }
+
+func (noLinger) Name() string { return "no-linger" }
+
+func (p noLinger) file() filePart {
+	return filePart{name: "no-linger", path: lingerPolkitPath, mode: 0o644, content: lingerRule(p.users)}
+}
+
+func (p noLinger) Check(e Env) (bool, error) {
+	if ok, err := p.file().Check(e); !ok || err != nil {
+		return ok, err
+	}
+	for _, u := range p.users {
+		if _, err := os.Lstat(e.Path(filepath.Join(lingerDir, u))); err == nil {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (p noLinger) Apply(e Env) error {
+	if err := checkUsers(p.users); err != nil {
+		return err
+	}
+	if err := p.file().Apply(e); err != nil {
+		return err
+	}
+	for _, u := range p.users {
+		if _, err := os.Lstat(e.Path(filepath.Join(lingerDir, u))); err != nil {
+			continue
+		}
+		if err := e.Exec("loginctl", "disable-linger", u); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (noLinger) Remove(e Env) error { return removeIfExists(e.Path(lingerPolkitPath)) }
+
+func lingerRule(users []string) string {
+	var cond []string
+	for _, u := range users {
+		q, _ := json.Marshal(u)
+		cond = append(cond, "subject.user == "+string(q))
+	}
+	return "// managed by zeitly – do not edit\n" +
+		"polkit.addRule(function(action, subject) {\n" +
+		"    if (action.id === \"org.freedesktop.login1.set-self-linger\" &&\n" +
 		"        (" + strings.Join(cond, " || ") + ")) {\n" +
 		"        return polkit.Result.NO;\n" +
 		"    }\n" +

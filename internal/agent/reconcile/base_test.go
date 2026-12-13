@@ -245,6 +245,19 @@ func TestServerSSHKey(t *testing.T) {
 	if ok, _ := p.Check(e); !ok {
 		t.Error("check after apply")
 	}
+	// The server limits its key with from="...": the old line is replaced.
+	limited := `from="192.168.2.25" ` + key
+	p = sshKeyPart{user: "root", key: limited}
+	if ok, _ := p.Check(e); ok {
+		t.Fatal("check with an older line")
+	}
+	p.Apply(e)
+	if got := read(t, filepath.Join(e.Root, "root/.ssh/authorized_keys")); got != "ssh-ed25519 OTHER parent@laptop\n"+limited+"\n" {
+		t.Errorf("limited: got %q", got)
+	}
+	if ok, _ := p.Check(e); !ok {
+		t.Error("check after the limited line")
+	}
 	p.Remove(e)
 	if got := read(t, filepath.Join(e.Root, "root/.ssh/authorized_keys")); got != "ssh-ed25519 OTHER parent@laptop\n" {
 		t.Errorf("after remove %q", got)

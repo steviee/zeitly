@@ -107,6 +107,7 @@
 	"part.auto-updates": "Automatic updates",
 	"part.no-admin": "No admin",
 	"part.pacman-hook": "pacman hook",
+	"part.no-linger": "Lingering off",
 	"part.pam": "Login lock (PAM)",
 	"part.polkit-network": "Lock network",
 	"part.server-ssh-key": "Server SSH key",

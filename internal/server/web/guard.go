@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -152,15 +153,41 @@ func hostOnly(h string) string {
 // tailnet: loopback, private (RFC 1918, ULA), link-local or Tailscale's
 // CGNAT range. A request through a trusted proxy without a usable
 // X-Forwarded-For does not count.
+//
+// A peer that is not a trusted proxy but sends X-Forwarded-For is most
+// likely a reverse proxy that ZEITLY_TRUSTED_PROXY does not name: its
+// private address says nothing about the client, so it does not count
+// either (security review: otherwise every request from the internet
+// would look like one from the home network).
 func (g *Guard) FromHomeNetwork(r *http.Request) bool {
 	ip, ok := g.ClientIP(r)
-	if !ok {
+	if !ok || g.UntrustedProxy(r) {
 		return false
 	}
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || tailnet.Contains(ip)
 }
 
 var tailnet = netip.MustParsePrefix("100.64.0.0/10")
+
+// UntrustedProxy reports whether the request carries X-Forwarded-For from
+// a peer that is not a trusted proxy. The first such request is logged,
+// since it usually means ZEITLY_TRUSTED_PROXY is missing: then logins
+// share one throttle and cookies lose Secure and the __Host- prefix.
+func (g *Guard) UntrustedProxy(r *http.Request) bool {
+	if r.Header.Get("X-Forwarded-For") == "" || g.viaProxy(r) {
+		return false
+	}
+	untrustedProxyWarning.Do(func() {
+		log.Printf("web: X-Forwarded-For from %s ignored, it is not a trusted proxy; if a reverse proxy runs there, set ZEITLY_TRUSTED_PROXY=%s", remoteAddr(r), remoteAddr(r))
+	})
+	return true
+}
+
+var untrustedProxyWarning sync.Once
+
+// nameKeyPrefix marks throttle keys for an account name; Blocked never
+// locks them for longer than throttleMaxGap.
+const nameKeyPrefix = "name:"
 
 // Blocked returns how long the keys still have to wait; 0 means go ahead.
 func (g *Guard) Blocked(keys ...string) time.Duration {
@@ -178,7 +205,14 @@ func (g *Guard) Blocked(keys ...string) time.Duration {
 			delete(g.fails, k)
 			continue
 		}
-		if w := f.last.Add(delayFor(f.n)).Sub(now); w > wait {
+		d := delayFor(f.n)
+		if strings.HasPrefix(k, nameKeyPrefix) {
+			// An account name alone only slows down, it never locks:
+			// otherwise anyone (a kid in the home network) could lock a
+			// parent out by typing a wrong password for their name.
+			d = min(d, throttleMaxGap)
+		}
+		if w := f.last.Add(d).Sub(now); w > wait {
 			wait = w
 		}
 	}

@@ -107,6 +107,7 @@
 	"part.auto-updates": "Automatische Updates",
 	"part.no-admin": "Kein Admin",
 	"part.pacman-hook": "pacman-Hook",
+	"part.no-linger": "Linger aus",
 	"part.pam": "Anmeldesperre (PAM)",
 	"part.polkit-network": "Netzwerk sperren",
 	"part.server-ssh-key": "Server-SSH-Key",

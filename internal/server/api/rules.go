@@ -133,6 +133,7 @@ func BuildDesired(s *store.Store, d store.Device, sshPubKey string) (protocol.De
 			}
 			persons[p.ID] = p
 		}
+		want.ManagedUsers = append(want.ManagedUsers, a.Username)
 		if p.NetLock {
 			want.NetworkLockUsers = append(want.NetworkLockUsers, a.Username)
 		}
@@ -146,6 +147,7 @@ func BuildDesired(s *store.Store, d store.Device, sshPubKey string) (protocol.De
 	sort.Strings(want.NetworkLockUsers)
 	sort.Strings(want.NoAdminUsers)
 	sort.Strings(want.UpdatesAllowedUsers)
+	sort.Strings(want.ManagedUsers)
 	return want, nil
 }
 

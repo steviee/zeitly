@@ -557,6 +557,10 @@ func TestAPIReviewAdditions(t *testing.T) {
 	}
 	q3, _ := c.st.CreateRequest(person, device, 1000, 60, "", testNow.Add(2*time.Minute))
 	c.st.AddActionToken(hashToken("tok-4"), q3.ID, testNow.Add(time.Hour))
+	// A token grants no more than the notification offered.
+	if resp := anon.call("POST", "/api/v1/action/tok-4", map[string]any{"approve": true, "minutes": 600}, &e); resp.StatusCode != http.StatusUnprocessableEntity || e.Error != "token_minutes" {
+		t.Fatalf("600 min by token: %d %+v", resp.StatusCode, e)
+	}
 	if resp := anon.call("POST", "/api/v1/action/tok-4", map[string]any{"approve": true, "minutes": 60}, nil); resp.StatusCode != 200 {
 		t.Fatalf("decide by token: %d", resp.StatusCode)
 	}

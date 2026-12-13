@@ -142,7 +142,12 @@ the app follows your phone's or browser's language, or the choice in its setting
    `ZEITLY_TRUSTED_PROXY` to the proxy's IP. zeitly then uses the real client address
    for login throttling, sets `Secure` `__Host-` cookies and HSTS over HTTPS, and allows
    the first setup only from the home network. Publish only port 8080; the agent API
-   (8443) stays inside the home network.
+   (8443) stays inside the home network. If the proxy runs on the same machine, set
+   `ZEITLY_HTTP_BIND=127.0.0.1` so the app is no longer reachable over plain HTTP in
+   the home network (where a password could be read on the Wi-Fi), and use the HTTPS
+   address at home too (and as `ZEITLY_PUBLIC_URL`).
+   Optional: `ZEITLY_SSH_FROM` (IPs/CIDRs) limits the server's SSH key on the PCs to
+   connections from those addresses (`from="…"` in `authorized_keys`).
 2. Start it:
    ```bash
    docker compose -f deploy/docker-compose.yml up -d --build
@@ -155,7 +160,9 @@ the app follows your phone's or browser's language, or the choice in its setting
    assign accounts to kids, done. New accounts on a PC show up later as "New account – not assigned yet".
 5. Optional: **Settings → Notifications (ntfy)** — enter an ntfy server and topic to get
    requests as push messages with +15 / +30 / No buttons. Each button carries a
-   one-time token that expires after 12 hours. This step goes away once Web Push from
+   one-time token that expires after 12 hours. Anyone who knows the topic can read
+   the messages and use the buttons, so pick a long random topic (or protect it with
+   an access token). This step goes away once Web Push from
    the app is built; ntfy is then removed.
 
 **Removing zeitly from a PC:** "Remove agent" on the computer's page. On the next sync the
@@ -183,6 +190,8 @@ zeitly raises the bar; it doesn't make a PC tamper-proof.
   that time.
 - **Fail-open login:** if the agent binary is missing but its PAM lines remain, logins
   are allowed rather than locking everyone out.
+- **User services:** zeitly ends a kid's sessions, and forbids managed accounts to turn
+  on lingering (which would keep their user services running without a session).
 - **Unlocking the lock screen** shows zeitly's message, but GNOME lets the user back in.
   That's why zeitly ends the session two minutes after locking.
 

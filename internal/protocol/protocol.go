@@ -134,7 +134,11 @@ type DesiredState struct {
 	NetworkLockUsers    []string `json:"network_lock_users"`
 	NoAdminUsers        []string `json:"no_admin_users"`
 	UpdatesAllowedUsers []string `json:"updates_allowed_users"`
-	AutoUpdates         bool     `json:"auto_updates"`
+	// ManagedUsers are all accounts assigned to a kid. They may not turn on
+	// lingering for themselves (user services would outlive the session).
+	// Older servers leave it out.
+	ManagedUsers []string `json:"managed_users,omitempty"`
+	AutoUpdates  bool     `json:"auto_updates"`
 }
 
 // AppRule maps child processes of a scope to their own app key.

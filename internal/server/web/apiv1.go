@@ -269,7 +269,10 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 			log.Printf("web: request through the trusted proxy without X-Forwarded-For; all its clients share one login throttle")
 		})
 	}
-	keys := []string{"ip:" + ip.String(), "name:" + strings.ToLower(c.Name)}
+	// ip+name may lock for the whole window, the name alone only delays
+	// (see nameKeyPrefix).
+	name := strings.ToLower(c.Name)
+	keys := []string{"ip:" + ip.String(), "ipname:" + ip.String() + "/" + name, nameKeyPrefix + name}
 	if wait := s.Guard.Blocked(keys...); wait > 0 {
 		secs := int((wait + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
