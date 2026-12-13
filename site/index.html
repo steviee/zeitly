@@ -43,6 +43,7 @@ pre{background:var(--card);border:1px solid var(--line);border-radius:12px;paddi
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 ol li{margin-bottom:8px}
 .note{color:var(--muted)}
+.banner{display:inline-block;margin:0 auto 24px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:.95rem}
 footer{border-top:1px solid var(--line);margin-top:72px;padding:24px 20px 48px;color:var(--muted);font-size:.9rem}
 footer a{color:inherit}
 </style>
@@ -54,6 +55,7 @@ footer a{color:inherit}
     <img src="assets/logo-light.svg" alt="zeitly">
   </picture>
   <p class="tag">Screen time for the family PCs at home: <b>one daily budget per kid, across every CachyOS machine.</b></p>
+  <p class="banner">Currently works <b>only on CachyOS with GNOME</b>. KDE Plasma and other desktops are not supported yet.</p>
   <div class="cta">
     <a class="btn primary" href="https://github.com/steviee/zeitly#quick-start">Get started</a>
     <a class="btn" href="https://github.com/steviee/zeitly">Source on GitHub</a>
@@ -97,7 +99,7 @@ footer a{color:inherit}
   <p>More detail: <a href="https://github.com/steviee/zeitly/blob/main/docs/architecture.md">architecture overview</a> and the <a href="https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-01-zeitly-design.md">design spec</a>.</p>
 
   <h2>Get started</h2>
-  <p>You need a machine for the server with Docker, and PCs running <b>CachyOS or Arch Linux with GNOME</b> (Wayland, GDM, systemd, NetworkManager).</p>
+  <p>You need a machine for the server with Docker, and PCs running <b>CachyOS with GNOME</b> (Wayland, GDM, systemd, NetworkManager). Plain Arch with GNOME should work but is untested; KDE Plasma and other desktops don't work yet (<a href="https://github.com/steviee/zeitly/issues/13">#13</a>).</p>
   <ol>
     <li>Start the server: <pre><code>git clone https://github.com/steviee/zeitly
 cd zeitly
