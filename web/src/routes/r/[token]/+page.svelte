@@ -56,7 +56,7 @@
 			<h1>{t('request.asks_full', req.person, dur(req.minutes))}</h1>
 			<p class="muted">
 				{req.device} · {ago(req.created_at)}
-				{#if req.reason}<br />„{req.reason}“{/if}
+				{#if req.reason}<br />{t('common.quote', req.reason)}{/if}
 			</p>
 			<div class="answers">
 				{#each choices as m (m)}
