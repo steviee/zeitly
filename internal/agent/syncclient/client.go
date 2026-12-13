@@ -183,3 +183,49 @@ func (c *Client) Wait(ctx context.Context, gen int64) (protocol.WaitResponse, er
 	}
 	return out, nil
 }
+
+// Enroll connects a newly installed agent with a one-time code from the
+// parent app and returns the device token. The client needs no token yet.
+func (c *Client) Enroll(ctx context.Context, r protocol.EnrollRequest) (protocol.EnrollResponse, error) {
+	var out protocol.EnrollResponse
+	resp, err := c.do(ctx, http.MethodPost, "/api/agent/enroll", r)
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&out); err != nil {
+		return out, fmt.Errorf("enroll answer: %w", err)
+	}
+	if out.Token == "" {
+		return out, errors.New("enroll answer without token")
+	}
+	return out, nil
+}
+
+// SaveConfig writes the configuration to dir (mode 0600, atomically).
+func SaveConfig(dir string, c Config) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(dir, configFile))
+}

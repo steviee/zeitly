@@ -172,6 +172,7 @@ export interface Device {
 	last_seen: string | null;
 	online: boolean;
 	auto_updates: boolean;
+	packaged: boolean;
 	part_state: 'ok' | 'repaired' | 'error' | 'unknown';
 	parts: { part: string; state: string; detail?: string }[];
 	uninstall_pending: boolean;

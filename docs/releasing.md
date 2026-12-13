@@ -33,38 +33,44 @@
    ```
 3. The [release workflow](../.github/workflows/release.yml) then checks that tag, `make
    version` and the changelog agree, runs the tests, and
-   - builds `zeitly-agent-0.1.0-linux-x86_64.tar.gz` and
-     `zeitly-server-0.1.0-linux-x86_64.tar.gz` plus `sha256sums.txt` (`make app dist`),
+   - builds `zeitly-agent-0.1.0-linux-x86_64.tar.gz`,
+     `zeitly-server-0.1.0-linux-x86_64.tar.gz` and
+     `zeitly-server-0.1.0-linux-aarch64.tar.gz` plus `sha256sums.txt` (`make app dist`),
    - creates a **draft** GitHub release with the changelog section as notes,
-   - pushes the image `ghcr.io/steviee/zeitly:0.1.0` (plus `:0.1` and `:latest`).
+   - pushes the image `ghcr.io/steviee/zeitly:0.1.0` (plus `:0.1` and `:latest`) for
+     linux/amd64 and linux/arm64.
 4. Check the draft release and publish it on GitHub.
-5. Update the AUR package (below).
+5. Update the AUR packages (below).
 
-On the server: set `ZEITLY_VERSION=0.1.0` and use the image from GHCR, or keep building
-from source with `docker compose … up -d --build`.
+Installing and updating the server: [install-server.md](install-server.md).
 
-## AUR package `zeitly-agent`
+## AUR packages
 
-The PKGBUILD lives in [`packaging/aur/zeitly-agent/`](../packaging/aur/zeitly-agent).
-It builds the agent from the release's source tarball, installs it to
-`/usr/lib/zeitly/zeitly-agent` with a systemd unit and a marker file
-`/usr/lib/zeitly/packaged`.
+The PKGBUILD in [`packaging/aur/zeitly/`](../packaging/aur/zeitly) builds both packages
+from the release's source tarball, with the same version:
 
-**Still a draft:** before the first upload the agent needs a package mode, see
-[issue #16](https://github.com/steviee/zeitly/issues/16): no self-update when the
-marker exists, the unit from the package instead of one in `/etc/systemd/system`,
-connecting to the server without SSH, and a clean `pacman -R`.
+- **zeitly-agent** (x86_64): the agent in `/usr/lib/zeitly/`, its systemd unit, a pacman
+  hook and the marker `/usr/lib/zeitly/packaged`. With the marker the agent does not
+  update itself and leaves unit and hook to the package. The PC connects with
+  `zeitly-agent enroll` and a one-time code from the app; `pacman -R` runs
+  `zeitly-agent uninstall` first, which takes back PAM, polkit and the rest.
+- **zeitly-server** (x86_64, aarch64): the server as a systemd service, plus the x86_64
+  agent it hands out over SSH. See [install-server.md](install-server.md#arch-linux).
 
-Updating the package for a release (on an Arch machine):
+The two do not depend on each other: the agent goes on the PCs, the server on the home
+server. Both need the same version only so that the server can hand out its agent;
+packaged agents of the same MINOR version work with the server (see above).
+
+Updating the packages for a release (on an Arch machine):
 
 ```bash
-cd packaging/aur/zeitly-agent
+cd packaging/aur/zeitly
 # set pkgver=0.1.0, pkgrel=1
-updpkgsums                     # fills in sha256sums from the release tarball
+updpkgsums                     # fills in sha256sums, incl. the release tarball
 makepkg -f && namcap PKGBUILD *.pkg.tar.zst
 makepkg --printsrcinfo > .SRCINFO
 ```
 
-Then copy `PKGBUILD`, `.SRCINFO`, `zeitly-agent.install` and `zeitly-agent.service`
-into the AUR repository (`ssh://aur@aur.archlinux.org/zeitly-agent.git`), commit and
-push. Commit the same PKGBUILD here too.
+Then copy all files of the directory except `README.md` into the AUR repository
+(`ssh://aur@aur.archlinux.org/zeitly.git`), commit and push. Commit the updated
+PKGBUILD here too.

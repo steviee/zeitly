@@ -157,7 +157,7 @@ func reconcileCmd() {
 	if st.Desired != nil {
 		desired = *st.Desired
 	}
-	status, applied := reconcile.Run(hostEnv(), reconcile.Parts(desired), st.AppliedParts)
+	status, applied := reconcile.Run(hostEnv(), reconcile.PartsFor(hostEnv(), desired), st.AppliedParts)
 	st.AppliedParts = applied
 	for _, s := range status {
 		if s.State == protocol.PartRepaired || s.State == protocol.PartError {
@@ -195,15 +195,28 @@ func uninstall() {
 	if failed {
 		os.Exit(1)
 	}
+	packaged := hostEnv().Packaged()
 	cleanupFiles()
 	stopUnit()
+	if packaged {
+		fmt.Println("zeitly settings removed; remove the package with: pacman -R zeitly-agent")
+		return
+	}
 	fmt.Println("zeitly removed")
 }
 
 func cleanupFiles() {
 	// End status indicators in running sessions.
 	_ = exec.Command("pkill", "-f", reconcile.AgentBinary+" indicator").Run()
-	for _, p := range []string{"/usr/lib/zeitly", state.DefaultDir, "/run/zeitly"} {
+	paths := []string{state.DefaultDir, "/run/zeitly"}
+	if hostEnv().Packaged() {
+		// pacman owns /usr/lib/zeitly and the unit; keep the service from
+		// starting again until the package is removed or enrolled anew.
+		_ = exec.Command("systemctl", "disable", unitName).Run()
+	} else {
+		paths = append(paths, "/usr/lib/zeitly")
+	}
+	for _, p := range paths {
 		if err := os.RemoveAll(p); err != nil {
 			log.Printf("zeitly: removing %s: %v", p, err)
 		}

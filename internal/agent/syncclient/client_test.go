@@ -138,3 +138,34 @@ func TestWait(t *testing.T) {
 		t.Fatalf("old server: %v", err)
 	}
 }
+
+func TestEnrollAndSaveConfig(t *testing.T) {
+	srv, fp := newServer(t, func(w http.ResponseWriter, r *http.Request) {
+		var req protocol.EnrollRequest
+		json.NewDecoder(r.Body).Decode(&req)
+		if r.URL.Path != "/api/agent/enroll" || req.Code != "abcd" || req.Hostname != "pc" {
+			http.Error(w, "invalid or expired code", http.StatusForbidden)
+			return
+		}
+		json.NewEncoder(w).Encode(protocol.EnrollResponse{Token: "new-token"})
+	})
+	c := NewClient(Config{ServerURL: srv.URL, CertSHA256: fp})
+	if _, err := c.Enroll(context.Background(), protocol.EnrollRequest{Code: "wrong", Hostname: "pc"}); err == nil || err.Error() != "invalid or expired code" {
+		t.Fatalf("wrong code: %v", err)
+	}
+	resp, err := c.Enroll(context.Background(), protocol.EnrollRequest{Code: "abcd", Hostname: "pc"})
+	if err != nil || resp.Token != "new-token" {
+		t.Fatalf("%+v %v", resp, err)
+	}
+	dir := filepath.Join(t.TempDir(), "zeitly")
+	cfg := Config{ServerURL: srv.URL, Token: resp.Token, CertSHA256: fp}
+	if err := SaveConfig(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LoadConfig(dir); err != nil || got != cfg {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if fi, _ := os.Stat(filepath.Join(dir, "config.json")); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode())
+	}
+}

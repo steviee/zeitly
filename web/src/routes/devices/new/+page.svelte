@@ -98,10 +98,49 @@
 	}
 
 	async function copyKey() {
+		await copy(sshKey);
+	}
+
+	async function copy(text: string) {
 		try {
-			await navigator.clipboard.writeText(sshKey);
+			await navigator.clipboard.writeText(text);
 		} catch {
 			/* the text is selectable anyway */
+		}
+	}
+
+	// A PC with the zeitly-agent package connects itself with a one-time
+	// code (packages spec): show the command, then wait for the new device.
+	let enroll = $state<{ code: string; command: string; expires_at: string } | null>(null);
+	let enrolled = $state<Device | null>(null);
+	let known = new Set<number>();
+
+	async function showCommand() {
+		busy = true;
+		error = '';
+		try {
+			known = new Set((await get<Device[]>('/devices')).map((d) => d.id));
+			enroll = await post('/devices/enroll', {});
+			clearInterval(poll);
+			poll = setInterval(waitEnrolled, 3000);
+		} catch (err) {
+			error = msg(err);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function waitEnrolled() {
+		try {
+			const fresh = (await get<Device[]>('/devices')).find((d) => !known.has(d.id));
+			if (fresh) {
+				enrolled = fresh;
+				clearInterval(poll);
+			} else if (enroll && Date.parse(enroll.expires_at) < Date.now()) {
+				clearInterval(poll);
+			}
+		} catch {
+			/* try again on the next tick */
 		}
 	}
 </script>
@@ -140,6 +179,22 @@
 		</label>
 		<button disabled={busy}>{busy ? t('wizard.connecting') : t('wizard.connect')}</button>
 	</form>
+	<section class="card" aria-live="polite">
+		<h2>{t('enroll.title')}</h2>
+		{#if enrolled}
+			<p class="ok"><Icon name="check" /> {t('enroll.done', enrolled.hostname)}</p>
+			<p class="hint">{t('enroll.assign')}</p>
+			<a class="button" href={resolve('/devices/[id]', { id: String(enrolled.id) })}>{t('enroll.to_device')}</a>
+		{:else if enroll}
+			<p class="hint">{t('enroll.run')}</p>
+			<pre>{enroll.command}</pre>
+			<button type="button" class="secondary" onclick={() => copy(enroll?.command ?? '')}>{t('wizard.copy_key')}</button>
+			<p class="hint" aria-busy="true">{t('enroll.waiting')}</p>
+		{:else}
+			<p class="hint">{t('enroll.intro')}</p>
+			<button type="button" class="secondary" onclick={showCommand} disabled={busy}>{t('enroll.show')}</button>
+		{/if}
+	</section>
 {:else if step === 2 && wiz}
 	<section class="card">
 		<h2>{wiz.hostname || wiz.host}</h2>

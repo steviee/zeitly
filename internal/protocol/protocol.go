@@ -61,13 +61,16 @@ type PartStatus struct {
 
 // SyncRequest is what the agent sends on every sync.
 type SyncRequest struct {
-	AgentVersion string         `json:"agent_version"`
-	Hostname     string         `json:"hostname"`
-	Accounts     []Account      `json:"accounts"`
-	Minutes      []MinuteReport `json:"minutes"`
-	Events       []Event        `json:"events"`
-	Parts        []PartStatus   `json:"parts"`
-	ClockUnix    int64          `json:"clock_unix"`
+	AgentVersion string `json:"agent_version"`
+	Hostname     string `json:"hostname"`
+	// Packaged: installed from a package (AUR); the agent does not update
+	// itself, pacman does.
+	Packaged  bool           `json:"packaged,omitempty"`
+	Accounts  []Account      `json:"accounts"`
+	Minutes   []MinuteReport `json:"minutes"`
+	Events    []Event        `json:"events"`
+	Parts     []PartStatus   `json:"parts"`
+	ClockUnix int64          `json:"clock_unix"`
 }
 
 // AccountRules are the rules for one account, as the server sees them.
@@ -209,4 +212,19 @@ type TimeRequest struct {
 type WaitResponse struct {
 	Gen     int64 `json:"gen"`
 	Changed bool  `json:"changed"`
+}
+
+// EnrollRequest connects an agent installed from a package to the server
+// with a one-time code from the parent app (POST /api/agent/enroll, no
+// token yet).
+type EnrollRequest struct {
+	Code         string    `json:"code"`
+	Hostname     string    `json:"hostname"`
+	AgentVersion string    `json:"agent_version"`
+	Accounts     []Account `json:"accounts"`
+}
+
+// EnrollResponse carries the new device's token.
+type EnrollResponse struct {
+	Token string `json:"token"`
 }

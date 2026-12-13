@@ -16,6 +16,37 @@ import (
 // AgentBinary is the path of the agent binary on the client.
 const AgentBinary = "/usr/lib/zeitly/zeitly-agent"
 
+// PackagedMarker exists when the agent was installed from a package
+// (packaging/aur). pacman then owns the binary, the systemd unit and the
+// pacman hook: the agent neither writes those nor updates itself.
+const PackagedMarker = "/usr/lib/zeitly/packaged"
+
+// Packaged reports whether the agent under Root was installed from a package.
+func (e Env) Packaged() bool {
+	_, err := os.Stat(e.Path(PackagedMarker))
+	return err == nil
+}
+
+// packageOwned are the parts a package brings along as its own files.
+var packageOwned = map[string]bool{"agent-unit": true, "pacman-hook": true}
+
+// PartsFor returns Parts(d) without the parts the package owns, if the
+// agent under e was installed from a package. A unit or hook left from an
+// earlier installation over SSH is then removed.
+func PartsFor(e Env, d protocol.DesiredState) []Part {
+	parts := Parts(d)
+	if !e.Packaged() {
+		return parts
+	}
+	out := parts[:0]
+	for _, p := range parts {
+		if !packageOwned[p.Name()] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // Parts returns the parts of the desired state: base parts and switches.
 func Parts(d protocol.DesiredState) []Part {
 	parts := []Part{agentUnit(), pamPart{}, pacmanHook()}
@@ -118,9 +149,19 @@ func agentUnit() filePart {
 			}
 			return e.Exec("systemctl", "enable", unitName)
 		},
-		before: func(e Env) error { return e.Exec("systemctl", "disable", unitName) },
+		before: func(e Env) error {
+			if e.Packaged() {
+				return nil // the package's unit has the same name and stays enabled
+			}
+			return e.Exec("systemctl", "disable", unitName)
+		},
 		removed: func(e Env) error {
-			return e.Exec("systemctl", "daemon-reload")
+			if err := e.Exec("systemctl", "daemon-reload"); err != nil || !e.Packaged() {
+				return err
+			}
+			// The enable link pointed at the removed file in /etc; point
+			// it at the package's unit.
+			return e.Exec("systemctl", "reenable", unitName)
 		},
 	}
 }

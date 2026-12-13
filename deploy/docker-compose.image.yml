@@ -1,0 +1,25 @@
+# zeitly from the prebuilt image on GitHub Container Registry (amd64, arm64).
+# Start: docker compose -f deploy/docker-compose.image.yml up -d
+# Set the two addresses for your own server first, here or in deploy/.env:
+#   ZEITLY_PUBLIC_URL=http://192.168.1.10:8080
+#   ZEITLY_AGENT_URL=https://192.168.1.10:8443
+# See docs/install-server.md.
+services:
+  zeitly:
+    image: ghcr.io/steviee/zeitly:${ZEITLY_VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      # Parent app (plain HTTP). With a reverse proxy on this machine, set
+      # ZEITLY_HTTP_BIND=127.0.0.1 so the home network only reaches it over HTTPS.
+      - "${ZEITLY_HTTP_BIND:-0.0.0.0}:8080:8080"
+      - "8443:8443" # agent API (HTTPS, pinned certificate), home network only
+    environment:
+      ZEITLY_PUBLIC_URL: "${ZEITLY_PUBLIC_URL:-http://zeitly.lan:8080}"
+      ZEITLY_AGENT_URL: "${ZEITLY_AGENT_URL:-https://zeitly.lan:8443}"
+      ZEITLY_TRUSTED_PROXY: "${ZEITLY_TRUSTED_PROXY:-}"
+      TZ: "${TZ:-Europe/Berlin}"
+    volumes:
+      - zeitly-data:/data
+
+volumes:
+  zeitly-data:

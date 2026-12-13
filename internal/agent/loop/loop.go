@@ -225,7 +225,7 @@ func (l *Loop) PushSync(now time.Time) {
 		l.mu.Unlock()
 		return
 	}
-	req := protocol.SyncRequest{AgentVersion: l.Version, Hostname: l.Hostname, ClockUnix: now.Unix()}
+	req := protocol.SyncRequest{AgentVersion: l.Version, Hostname: l.Hostname, Packaged: l.Env.Packaged(), ClockUnix: now.Unix()}
 	l.mu.Unlock()
 	l.sync(now, req, math.MinInt64)
 	l.Enforce(time.Now())
@@ -317,7 +317,7 @@ func (l *Loop) QuickSync(now time.Time) {
 		l.mu.Unlock()
 		return
 	}
-	req := protocol.SyncRequest{AgentVersion: l.Version, Hostname: l.Hostname, ClockUnix: now.Unix()}
+	req := protocol.SyncRequest{AgentVersion: l.Version, Hostname: l.Hostname, Packaged: l.Env.Packaged(), ClockUnix: now.Unix()}
 	l.mu.Unlock()
 	l.sync(now, req, math.MinInt64)
 }
@@ -708,7 +708,7 @@ func (l *Loop) reconcile(now time.Time) {
 	if l.Env.Exec == nil {
 		return
 	}
-	status, applied := reconcile.Run(l.Env, reconcile.Parts(l.desired()), l.State.AppliedParts)
+	status, applied := reconcile.Run(l.Env, reconcile.PartsFor(l.Env, l.desired()), l.State.AppliedParts)
 	l.State.AppliedParts = applied
 	l.parts = status
 	for _, st := range status {
@@ -749,6 +749,7 @@ func (l *Loop) syncRequest(now time.Time) (protocol.SyncRequest, int64, bool) {
 	req := protocol.SyncRequest{
 		AgentVersion: l.Version,
 		Hostname:     l.Hostname,
+		Packaged:     l.Env.Packaged(),
 		Accounts:     accounts,
 		Minutes:      append([]protocol.MinuteReport(nil), l.State.Pending...),
 		Events:       append([]protocol.Event(nil), l.State.Events...),
@@ -855,6 +856,9 @@ func (l *Loop) pendingUpdate(now time.Time) *update {
 	d := l.State.Desired
 	if d == nil || d.AgentVersion == "" || d.AgentSHA256 == "" || d.AgentVersion == l.Version || l.BinaryPath == "" {
 		return nil
+	}
+	if l.Env.Packaged() {
+		return nil // pacman owns the binary; updates come with the package
 	}
 	if l.State.UpdateTried == nil {
 		l.State.UpdateTried = map[string]int64{}

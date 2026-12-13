@@ -131,6 +131,10 @@ the app follows your phone's or browser's language, or the choice in its setting
 **Requirements:** a machine for the server with Docker (any OS), and PCs running
 **CachyOS or Arch Linux with GNOME** (Wayland, GDM, systemd, NetworkManager).
 
+This is the quickest way with Docker and the source. For the prebuilt image, a
+Raspberry Pi, a Proxmox container, a server without Docker or the Arch package, see
+**[Setting up the server](docs/install-server.md)**.
+
 1. Set the two addresses in a file `deploy/.env` (or directly in
    [`deploy/docker-compose.yml`](deploy/docker-compose.yml)):
    - `ZEITLY_PUBLIC_URL` — the app as seen from your home network, e.g.
@@ -157,6 +161,11 @@ the app follows your phone's or browser's language, or the choice in its setting
 4. **Computers → Add computer:** zeitly shows its SSH public key. Add it to
    `~/.ssh/authorized_keys` of `root` (or a sudo user) on the PC, enter the host name,
    assign accounts to kids, done. New accounts on a PC show up later as "New account – not assigned yet".
+
+   **Or with the AUR package:** install `zeitly-agent` on the PC (`yay -S zeitly-agent`),
+   choose **Installed from a package → Show command** in the same screen and run the
+   command it shows on the PC (`sudo zeitly-agent enroll …`, a one-time code). Then
+   assign the PC's accounts on its page. The agent then updates with pacman.
 5. Optional: **Settings → Notifications (ntfy)** — enter an ntfy server and topic to get
    requests as push messages with +15 / +30 / No buttons. Each button carries a
    one-time token that expires after 12 hours. Anyone who knows the topic can read
@@ -166,9 +175,10 @@ the app follows your phone's or browser's language, or the choice in its setting
 
 **Removing zeitly from a PC:** "Remove agent" on the computer's page. On the next sync the
 agent reverts all its changes and deletes itself. Via SSH:
-`/usr/lib/zeitly/zeitly-agent uninstall`.
+`/usr/lib/zeitly/zeitly-agent uninstall`. With the package, `sudo pacman -R zeitly-agent`
+reverts all changes too.
 
-Without Docker: `make all`, place the agent binary as `<bin>/zeitly-agent-<version>`, and
+Without Docker from the source: `make all`, place the agent binary as `<bin>/zeitly-agent-<version>`, and
 start `bin/zeitly-server` with `ZEITLY_DATA`, `ZEITLY_BIN`, `ZEITLY_PUBLIC_URL`,
 `ZEITLY_AGENT_URL` and, behind a proxy, `ZEITLY_TRUSTED_PROXY`.
 
@@ -198,10 +208,11 @@ zeitly raises the bar; it doesn't make a PC tamper-proof.
 
 zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
 
-- [ ] **Packages:** an AUR package for the agent (`zeitly-agent`) as an alternative to
-      SSH provisioning, and a prebuilt server image on GitHub Container Registry
-      ([#16](https://github.com/steviee/zeitly/issues/16)). Versions, release workflow
-      and a draft PKGBUILD are in place ([releasing](docs/releasing.md)).
+- [x] **Packages and releases:** versioned releases with tarballs (server also for
+      arm64), a prebuilt image on GitHub Container Registry (amd64, arm64), AUR packages
+      `zeitly-agent` (connects with a one-time code, no SSH) and `zeitly-server`
+      ([#16](https://github.com/steviee/zeitly/issues/16), [releasing](docs/releasing.md),
+      [server setup](docs/install-server.md)).
 - [ ] **Arch Linux + GNOME in general,** tested beyond CachyOS (plain Arch, EndeavourOS).
 - [ ] **Weekly budget** in addition to the daily limit; per-weekday limits.
 - [x] **Time windows** ("not after 21:00", "not before school"): set per weekday on a

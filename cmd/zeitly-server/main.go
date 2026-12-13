@@ -110,6 +110,8 @@ func run() error {
 
 	agentAPI := api.NewHandler(st, binDir, time.Now)
 	agentAPI.SSHPubKey = sshLine
+	enroll := &api.Enrollments{}
+	agentAPI.Enroll = enroll
 	hub := api.NewHub()
 	agentAPI.Hub = hub
 	live := api.NewHub() // wakes the parent app's event streams
@@ -136,7 +138,7 @@ func run() error {
 		log.Printf("no parent login yet: set up from the home network, or open /setup?code=%s", ui.SetupCode)
 	}
 	if agentURL != "" {
-		ui.Wizard = &web.Wizard{Signer: signer, HostKeys: provision.NewHostKeys(data), AgentURL: agentURL, CertSHA256: fp, BinDir: binDir}
+		ui.Wizard = &web.Wizard{Signer: signer, HostKeys: provision.NewHostKeys(data), AgentURL: agentURL, CertSHA256: fp, BinDir: binDir, Enroll: enroll}
 	}
 	if publicURL != "" {
 		if v, _ := st.Setting(notify.SettingPublicURL); v == "" {

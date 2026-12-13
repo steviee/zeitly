@@ -7,7 +7,9 @@ All notable changes to zeitly. The format follows
 
 ## [Unreleased]
 
-First release candidate, planned as 0.1.0.
+## [0.1.0] - 2026-12-13
+
+The first release.
 
 ### Added
 
@@ -22,7 +24,14 @@ First release candidate, planned as 0.1.0.
 - Time windows per weekday, enforced on the PCs.
 - Messages to a kid, optionally with read receipt and sound.
 - Requests for more time, answered from the app or from an ntfy push message.
-- Release tooling: `make dist`, CI workflow, release workflow (tarballs, checksums,
-  image on GHCR) and a draft PKGBUILD for the AUR.
+- Releases: tarballs with checksums for the agent (x86_64) and the server (x86_64,
+  aarch64), the image `ghcr.io/steviee/zeitly` for amd64 and arm64.
+- AUR packages `zeitly-agent` and `zeitly-server` from one PKGBUILD. A packaged agent
+  does not update itself, connects to the server with `zeitly-agent enroll` and a
+  one-time code from the app (Computers → Add computer → Installed from a package),
+  and `pacman -R` takes back all its changes.
+- Guide for setting up the server: Docker, Debian/Ubuntu, Raspberry Pi, Proxmox LXC,
+  without Docker, Arch ([docs/install-server.md](docs/install-server.md)).
 
-[Unreleased]: https://github.com/steviee/zeitly/commits/main
+[Unreleased]: https://github.com/steviee/zeitly/compare/v0.1.0...main
+[0.1.0]: https://github.com/steviee/zeitly/releases/tag/v0.1.0

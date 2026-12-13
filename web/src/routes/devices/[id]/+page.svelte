@@ -102,10 +102,15 @@
 				{d.online ? t('devices.online') : d.last_seen ? t('devices.offline_since', ago(d.last_seen)) : t('devices.never')}
 				{#if d.uninstall_pending}<br /><span class="warning">{t('devices.uninstalling')}</span>{/if}
 			</dd>
-			<dt>{t('device.address')}</dt>
-			<dd>{d.ssh_user}@{d.ssh_host}</dd>
+			{#if d.ssh_host}
+				<dt>{t('device.address')}</dt>
+				<dd>{d.ssh_user}@{d.ssh_host}</dd>
+			{/if}
 			<dt>{t('device.version')}</dt>
-			<dd>{d.agent_version || '–'}</dd>
+			<dd>
+				{d.agent_version || '–'}
+				{#if d.packaged}<br /><span class="hint">{t('device.packaged')}</span>{/if}
+			</dd>
 		</dl>
 		<label class="check">
 			<input type="checkbox" checked={d.auto_updates} onchange={(e) => change({ auto_updates: e.currentTarget.checked })} />
@@ -172,6 +177,7 @@
 
 	<Sheet bind:open={removeOpen} title={t('device.remove')}>
 		<p>{t('device.uninstall_text', d.hostname)}</p>
+		{#if d.packaged}<p class="hint">{t('device.uninstall_packaged')}</p>{/if}
 		<p><button class="danger" onclick={uninstall} disabled={d.uninstall_pending || !d.online}>{t('device.uninstall')}</button></p>
 		<p class="hint">{t('device.forget_text')}</p>
 		<button class="secondary" onclick={forget}>{t('device.forget')}</button>

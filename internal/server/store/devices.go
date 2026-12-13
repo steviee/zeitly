@@ -18,16 +18,17 @@ type Device struct {
 	AgentVersion string
 	LastSeen     time.Time // zero time: never seen
 	AutoUpdates  bool
+	Packaged     bool // installed from a package: no self-update
 	Parts        []protocol.PartStatus
 }
 
-const deviceCols = `id, hostname, ssh_host, ssh_user, agent_version, last_seen, auto_updates, parts_json`
+const deviceCols = `id, hostname, ssh_host, ssh_user, agent_version, last_seen, auto_updates, packaged, parts_json`
 
 func scanDevice(sc interface{ Scan(...any) error }) (Device, error) {
 	var d Device
 	var seen int64
 	var parts string
-	err := sc.Scan(&d.ID, &d.Hostname, &d.SSHHost, &d.SSHUser, &d.AgentVersion, &seen, &d.AutoUpdates, &parts)
+	err := sc.Scan(&d.ID, &d.Hostname, &d.SSHHost, &d.SSHUser, &d.AgentVersion, &seen, &d.AutoUpdates, &d.Packaged, &parts)
 	if err != nil {
 		return d, err
 	}
@@ -92,6 +93,12 @@ func (s *Store) DeviceSeen(id int64, hostname, version string, parts []protocol.
 	}
 	_, err = s.db.Exec(`UPDATE device SET hostname = COALESCE(NULLIF(?, ''), hostname), agent_version = ?, last_seen = ?, parts_json = ? WHERE id = ?`,
 		hostname, version, now.Unix(), string(b), id)
+	return err
+}
+
+// SetPackaged stores whether the device's agent comes from a package.
+func (s *Store) SetPackaged(id int64, on bool) error {
+	_, err := s.db.Exec(`UPDATE device SET packaged = ? WHERE id = ?`, b2i(on), id)
 	return err
 }
 
