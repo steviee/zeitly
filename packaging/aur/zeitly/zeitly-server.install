@@ -1,0 +1,17 @@
+post_install() {
+  cat <<'MSG'
+==> zeitly-server: set the addresses in /etc/zeitly/server.env, then
+      sudo systemctl enable --now zeitly-server
+    Guide: /usr/share/doc/zeitly-server*/install-server.md
+MSG
+}
+
+post_upgrade() {
+  systemctl daemon-reload >/dev/null 2>&1 || :
+  systemctl try-restart zeitly-server.service >/dev/null 2>&1 || :
+}
+
+pre_remove() {
+  # Data in /var/lib/zeitly-server stays (database, certificate, SSH key).
+  systemctl disable --now zeitly-server.service >/dev/null 2>&1 || :
+}

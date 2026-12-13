@@ -1,5 +1,6 @@
 # Runs when a version tag vMAJOR.MINOR.PATCH is pushed (see docs/releasing.md):
-# builds the agent tarball and the server tarballs (x86_64, aarch64) with checksums, creates a draft GitHub
+# builds the agent tarball and the server tarballs (x86_64, aarch64) with the
+# docs, the prebuilt Arch packages and checksums, creates a draft GitHub
 # release from the CHANGELOG.md section and pushes the Docker image
 # (linux/amd64, linux/arm64) to GHCR.
 name: Release
@@ -41,6 +42,13 @@ jobs:
       - run: make app
       - run: make dist
 
+      - name: Arch packages from the binaries (x86_64, aarch64)
+        run: |
+          docker run --rm -e VERSION -v "$PWD:/repo" -w /repo archlinux:base-devel bash -c \
+            'useradd -m b && chown -R b dist && su b -c "packaging/build-bin-packages.sh $VERSION dist"'
+          sudo chown -R "$(id -u):$(id -g)" dist
+          cd dist && sha256sum *.tar.gz $(ls *.pkg.tar.zst 2>/dev/null) > sha256sums.txt && cat sha256sums.txt
+
       - name: Release notes from CHANGELOG.md
         run: |
           awk -v v="$VERSION" '
@@ -56,7 +64,7 @@ jobs:
         run: |
           pre=""
           case "$VERSION" in *-*) pre="--prerelease" ;; esac
-          gh release create "$TAG" dist/*.tar.gz dist/sha256sums.txt \
+          gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag $pre \
             --title "zeitly $VERSION" --notes-file notes.md
 

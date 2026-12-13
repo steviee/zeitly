@@ -38,9 +38,14 @@ func enroll(args []string) {
 	}
 	requireRoot()
 	serverURL, code, fp := pos[0], pos[1], pos[2]
-	if _, err := os.Stat(filepath.Join(state.DefaultDir, "config.json")); err == nil && !force {
-		fail("this PC is already connected to a zeitly server; add --force to connect it anew")
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	replacing := false
+	if _, err := os.Stat(filepath.Join(state.DefaultDir, "config.json")); err == nil {
+		if !force {
+			fail("this PC is already connected to a zeitly server (maybe set up over SSH before).\n" +
+				"To connect it to this server instead, run the same command with --force at the end.")
+		}
+		replacing = true
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		fail(err.Error())
 	}
 
@@ -65,7 +70,12 @@ func enroll(args []string) {
 		fail("saving the configuration failed: " + err.Error())
 	}
 	// A fresh start: the state of an earlier server must not carry over.
+	// Its parts go too (e.g. automatic updates the new server may not
+	// want); the first sync with the new server applies what it wants.
 	_ = exec.Command("systemctl", "stop", unitName).Run()
+	if replacing {
+		_ = removeParts()
+	}
 	_ = os.Remove(filepath.Join(state.DefaultDir, "state.json"))
 	if out, err := exec.Command("systemctl", "enable", unitName).CombinedOutput(); err != nil {
 		fail(fmt.Sprintf("systemctl enable: %v: %s", err, out))

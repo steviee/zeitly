@@ -71,18 +71,22 @@ package_zeitly-agent() {
 
   cd "zeitly-$pkgver"
   install -Dm755 zeitly-agent "$pkgdir/usr/lib/zeitly/zeitly-agent"
+  install -dm755 "$pkgdir/usr/bin"
+  ln -s /usr/lib/zeitly/zeitly-agent "$pkgdir/usr/bin/zeitly-agent"
   # Marks the binary as owned by pacman: the agent does not update itself
   # and leaves unit and hook to the package.
   install -Dm644 /dev/null "$pkgdir/usr/lib/zeitly/packaged"
   install -Dm644 "$srcdir/zeitly-agent.service" "$pkgdir/usr/lib/systemd/system/zeitly-agent.service"
   install -Dm644 "$srcdir/zeitly.hook" "$pkgdir/usr/share/libalpm/hooks/zeitly.hook"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md CHANGELOG.md docs/install-server.md -t "$pkgdir/usr/share/doc/$pkgname/"
 }
 
 package_zeitly-server() {
   pkgdesc='zeitly server: the parent app and the API for the zeitly agents on the family PCs'
   depends=('systemd')
   backup=('etc/zeitly/server.env')
+  install=zeitly-server.install
 
   cd "zeitly-$pkgver"
   install -Dm755 zeitly-server "$pkgdir/usr/bin/zeitly-server"
@@ -92,4 +96,5 @@ package_zeitly-server() {
   install -Dm640 "$srcdir/zeitly-server.env" "$pkgdir/etc/zeitly/server.env"
   install -Dm644 "$srcdir/zeitly-server.sysusers" "$pkgdir/usr/lib/sysusers.d/zeitly-server.conf"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md CHANGELOG.md docs/install-server.md -t "$pkgdir/usr/share/doc/$pkgname/"
 }

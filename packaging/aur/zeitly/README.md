@@ -1,4 +1,15 @@
-# AUR package base `zeitly`
+# Arch package base `zeitly`
+
+Not on the AUR yet (it does not accept new accounts at the moment). Every release has
+prebuilt packages from [`../zeitly-bin`](../zeitly-bin), which
+[`scripts/install-arch.sh agent|server`](../../../scripts/install-arch.sh) installs. This
+directory builds from source (`install-arch.sh --source`), or by hand:
+
+```bash
+makepkg -s
+sudo pacman -U zeitly-agent-*.pkg.tar.zst     # on a kid's PC
+sudo pacman -U zeitly-server-*.pkg.tar.zst    # on the server
+```
 
 One PKGBUILD, two packages of the same version:
 

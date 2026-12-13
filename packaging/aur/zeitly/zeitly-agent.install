@@ -1,4 +1,16 @@
+_unit=zeitly-agent.service
+_config=/var/lib/zeitly/config.json
+
 post_install() {
+  systemctl daemon-reload >/dev/null 2>&1 || :
+  if [ -e "$_config" ]; then
+    # Already connected (taken over from an installation over SSH, or the
+    # other zeitly-agent package replaced): run the packaged agent now.
+    systemctl enable "$_unit" >/dev/null 2>&1 || :
+    systemctl restart "$_unit" >/dev/null 2>&1 || :
+    echo "==> zeitly-agent: connected to its server, service restarted."
+    return
+  fi
   cat <<'MSG'
 ==> zeitly-agent is installed but not connected to a server yet.
     In the zeitly app: Computers -> Add computer -> Installed from a package.
@@ -8,13 +20,20 @@ MSG
 }
 
 post_upgrade() {
-  systemctl try-restart zeitly-agent.service >/dev/null 2>&1 || :
+  systemctl try-restart "$_unit" >/dev/null 2>&1 || :
 }
 
 pre_remove() {
-  # Take back PAM, polkit and everything else the agent changed, delete its
-  # configuration and stop the service. The files of the package stay for
-  # pacman to remove.
-  /usr/lib/zeitly/zeitly-agent uninstall >/dev/null 2>&1 || :
-  systemctl disable --now zeitly-agent.service >/dev/null 2>&1 || :
+  systemctl disable --now "$_unit" >/dev/null 2>&1 || :
+  # Taking back PAM, polkit and the rest needs pacman's lock (the status
+  # indicator package) and must not happen when the package is only being
+  # replaced by zeitly-agent-bin or zeitly-agent. So a copy of the agent
+  # finishes 20 seconds after the transaction: it takes everything back if
+  # the agent is gone, or starts the service again if it is still there.
+  # Until then a login is allowed even if the agent is gone (fail-open).
+  if install -Dm755 /usr/lib/zeitly/zeitly-agent /run/zeitly-remove/zeitly-agent 2>/dev/null; then
+    systemd-run --quiet --unit=zeitly-agent-finish-remove --on-active=20 \
+      /run/zeitly-remove/zeitly-agent finish-remove >/dev/null 2>&1 \
+      || echo "==> zeitly-agent: run 'sudo /run/zeitly-remove/zeitly-agent finish-remove' to take back its changes"
+  fi
 }

@@ -168,8 +168,10 @@ Raspberry Pi, a Proxmox container, a server without Docker or the Arch package, 
    `~/.ssh/authorized_keys` of `root` (or a sudo user) on the PC, enter the host name,
    assign accounts to kids, done. New accounts on a PC show up later as "New account – not assigned yet".
 
-   **Or with the AUR package:** install `zeitly-agent` on the PC (`yay -S zeitly-agent`),
-   choose **Installed from a package → Show command** in the same screen and run the
+   **Or with the package:** install the prebuilt `zeitly-agent-bin` package of the newest
+   release on the PC with [`scripts/install-arch.sh`](scripts/install-arch.sh) (no
+   compiler needed; not on the AUR yet):
+   `curl -fsSL https://raw.githubusercontent.com/steviee/zeitly/main/scripts/install-arch.sh | bash -s -- agent`. Then choose **Installed from a package → Show command** in the same screen and run the
    command it shows on the PC (`sudo zeitly-agent enroll …`, a one-time code). Then
    assign the PC's accounts on its page. The agent then updates with pacman.
 5. Optional: **Settings → Notifications (ntfy)** — enter an ntfy server and topic to get
@@ -215,8 +217,9 @@ zeitly raises the bar; it doesn't make a PC tamper-proof.
 zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
 
 - [x] **Packages and releases:** versioned releases with tarballs (server also for
-      arm64), a prebuilt image on GitHub Container Registry (amd64, arm64), AUR packages
-      `zeitly-agent` (connects with a one-time code, no SSH) and `zeitly-server`
+      arm64), a prebuilt image on GitHub Container Registry (amd64, arm64), prebuilt Arch packages
+      `zeitly-agent-bin` (connects with a one-time code, no SSH) and `zeitly-server-bin`
+      as release assets for x86_64 and aarch64, source PKGBUILD too (AUR upload pending)
       ([#16](https://github.com/steviee/zeitly/issues/16), [releasing](docs/releasing.md),
       [server setup](docs/install-server.md)).
 - [ ] **Arch Linux + GNOME in general,** tested beyond CachyOS (plain Arch, EndeavourOS).

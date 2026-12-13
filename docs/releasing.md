@@ -11,7 +11,7 @@
   database in incompatible ways; a PATCH version never does. From 1.0 on, only a MAJOR
   version may.
 - **Compatibility rule for packaged agents:** a server of version X.Y serves every agent
-  of X.Y (any patch level). Agents from the AUR update with the system, not with the
+  of X.Y (any patch level). Packaged agents update with the system, not with the
   server, so they may lag a few patch versions behind.
 - The binaries get the version at build time (`-X main.version=…`) from
   `git describe`, without the leading `v` (`make version`):
@@ -35,19 +35,36 @@
    version` and the changelog agree, runs the tests, and
    - builds `zeitly-agent-0.1.0-linux-x86_64.tar.gz`,
      `zeitly-server-0.1.0-linux-x86_64.tar.gz` and
-     `zeitly-server-0.1.0-linux-aarch64.tar.gz` plus `sha256sums.txt` (`make app dist`),
+     `zeitly-server-0.1.0-linux-aarch64.tar.gz` (each with the docs; `make app dist`),
+     the Arch packages `zeitly-agent-bin` (x86_64) and `zeitly-server-bin` (x86_64,
+     aarch64), and `sha256sums.txt` over all of them,
    - creates a **draft** GitHub release with the changelog section as notes,
    - pushes the image `ghcr.io/steviee/zeitly:0.1.0` (plus `:0.1` and `:latest`) for
      linux/amd64 and linux/arm64.
 4. Check the draft release and publish it on GitHub.
-5. Update the AUR packages (below).
+5. Update the PKGBUILD (below).
 
 Installing and updating the server: [install-server.md](install-server.md).
 
-## AUR packages
+## Arch packages
 
-The PKGBUILD in [`packaging/aur/zeitly/`](../packaging/aur/zeitly) builds both packages
-from the release's source tarball, with the same version:
+**Not on the AUR yet:** the AUR does not accept new accounts at the moment
+([#16](https://github.com/steviee/zeitly/issues/16)). Until then the PKGBUILD stays in
+this repository, and every release carries ready packages that
+[`scripts/install-arch.sh`](../scripts/install-arch.sh) installs (see
+[install-server.md](install-server.md#adding-pcs)).
+
+There are two package bases:
+
+- [`packaging/aur/zeitly-bin/`](../packaging/aur/zeitly-bin): `zeitly-agent-bin` and
+  `zeitly-server-bin` from the release tarballs (static binaries, nothing is compiled).
+  The release workflow builds them with
+  [`packaging/build-bin-packages.sh`](../packaging/build-bin-packages.sh) for x86_64 and
+  aarch64 and attaches them to the release. They provide and conflict with the source
+  packages. Pre-releases (`0.2.0-rc.1`) get no Arch packages, because `pkgver` cannot
+  contain `-`.
+- [`packaging/aur/zeitly/`](../packaging/aur/zeitly) builds the same packages from the
+  release's source tarball (`install-arch.sh --source`, `makepkg -s`):
 
 - **zeitly-agent** (x86_64): the agent in `/usr/lib/zeitly/`, its systemd unit, a pacman
   hook and the marker `/usr/lib/zeitly/packaged`. With the marker the agent does not
@@ -71,6 +88,6 @@ makepkg -f && namcap PKGBUILD *.pkg.tar.zst
 makepkg --printsrcinfo > .SRCINFO
 ```
 
-Then copy all files of the directory except `README.md` into the AUR repository
+Once an AUR account exists, copy all files of the directory except `README.md` into the AUR repository
 (`ssh://aur@aur.archlinux.org/zeitly.git`), commit and push. Commit the updated
 PKGBUILD here too.

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -174,6 +175,22 @@ func uninstall() {
 	requireRoot()
 	// Stop the service first, or it restores the desired state.
 	_ = exec.Command("systemctl", "stop", unitName).Run()
+	if !removeParts() {
+		os.Exit(1)
+	}
+	packaged := hostEnv().Packaged()
+	cleanupFiles()
+	stopUnit()
+	if packaged {
+		fmt.Println("zeitly settings removed; remove the package with: pacman -R zeitly-agent")
+		return
+	}
+	fmt.Println("zeitly removed")
+}
+
+// removeParts takes back every part zeitly applied or knows, and reports
+// whether all of them went.
+func removeParts() bool {
 	st := loadState()
 	names := append([]string(nil), st.AppliedParts...)
 	seen := map[string]bool{}
@@ -185,22 +202,42 @@ func uninstall() {
 			names = append(names, n)
 		}
 	}
-	failed := false
+	ok := true
 	for _, s := range reconcile.RemoveAll(hostEnv(), names) {
 		if s.State == protocol.PartError {
-			failed = true
+			ok = false
 			fmt.Fprintf(os.Stderr, "zeitly: %s: %s\n", s.Part, s.Detail)
 		}
 	}
-	if failed {
-		os.Exit(1)
+	return ok
+}
+
+// RemoveDir holds the copy of the agent that finishes a package removal.
+const RemoveDir = "/run/zeitly-remove"
+
+// finishRemove runs from a copy in RemoveDir shortly after pacman removed
+// or replaced the package (see packaging/aur/zeitly/zeitly-agent.install):
+// outside the transaction, so pacman's lock is free again. If the agent is
+// still installed (replaced by zeitly-agent-bin, reinstalled), it only
+// makes sure the service runs; otherwise it takes back everything, also
+// when a part fails, because nothing would run it again.
+func finishRemove() {
+	requireRoot()
+	defer os.RemoveAll(RemoveDir)
+	if _, err := os.Stat(reconcile.AgentBinary); err == nil {
+		if _, err := os.Stat(filepath.Join(state.DefaultDir, "config.json")); err == nil {
+			_ = exec.Command("systemctl", "enable", "--now", unitName).Run()
+		}
+		fmt.Println("zeitly: the agent is still installed, nothing to remove")
+		return
 	}
-	packaged := hostEnv().Packaged()
+	_ = exec.Command("systemctl", "stop", unitName).Run()
+	ok := removeParts()
 	cleanupFiles()
 	stopUnit()
-	if packaged {
-		fmt.Println("zeitly settings removed; remove the package with: pacman -R zeitly-agent")
-		return
+	if !ok {
+		fmt.Fprintln(os.Stderr, "zeitly: removed, but some parts could not be taken back (see above)")
+		os.Exit(1)
 	}
 	fmt.Println("zeitly removed")
 }
