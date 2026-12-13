@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zeitly: screen time for the family PCs at home</title>
+<meta name="description" content="One daily screen-time budget per kid across every Linux PC at home. Open source agent and server, a parent app for your phone, English and German.">
+<link rel="canonical" href="https://zeitly.steviee.dev/">
+<meta property="og:title" content="zeitly: screen time for the family PCs at home">
+<meta property="og:description" content="One daily budget per kid across every Linux PC. Approve more time from your phone.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zeitly.steviee.dev/">
+<meta property="og:image" content="https://zeitly.steviee.dev/screenshots/app-today.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt">
+<style>
+:root{--bg:#f6f7f9;--fg:#1d2330;--muted:#5f6879;--card:#fff;--line:#dde1e8;--brand:#52d6ba;--accent:#137a66;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#14171d;--fg:#e6e9ef;--muted:#9aa3b5;--card:#1d212a;--line:#2c3240;--accent:#52d6ba}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Cantarell,sans-serif}
+a{color:var(--accent)}
+main,header,footer{max-width:1040px;margin:0 auto;padding:0 20px}
+header{text-align:center;padding-top:56px}
+header img{width:300px;max-width:80%}
+.tag{font-size:1.35rem;margin:8px auto 24px;max-width:640px}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;padding:10px 20px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--fg);text-decoration:none;font-weight:600}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (prefers-color-scheme:dark){.btn.primary{color:#0b1512}}
+.shots{display:flex;gap:16px;justify-content:center;margin:48px 0 8px;overflow-x:auto;padding-bottom:8px}
+.shots img{width:220px;flex:none;border-radius:18px;border:1px solid var(--line);box-shadow:0 8px 28px #0002}
+.caption{text-align:center;color:var(--muted);font-size:.9rem}
+h2{font-size:1.6rem;margin:64px 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.card h3{margin:0 0 6px;font-size:1.05rem}
+.card p{margin:0;color:var(--muted)}
+.pc{display:grid;grid-template-columns:2fr 1fr;gap:16px;align-items:center}
+.pc img{width:100%;max-width:340px;justify-self:center;border-radius:12px;border:1px solid var(--line)}
+@media (max-width:720px){.pc{grid-template-columns:1fr}}
+pre{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-x:auto;font-size:.9rem}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+ol li{margin-bottom:8px}
+.note{color:var(--muted)}
+footer{border-top:1px solid var(--line);margin-top:72px;padding:24px 20px 48px;color:var(--muted);font-size:.9rem}
+footer a{color:inherit}
+</style>
+</head>
+<body>
+<header>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" alt="zeitly">
+  </picture>
+  <p class="tag">Screen time for the family PCs at home: <b>one daily budget per kid, across every Linux machine.</b></p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/steviee/zeitly#quick-start">Get started</a>
+    <a class="btn" href="https://github.com/steviee/zeitly">Source on GitHub</a>
+    <a class="btn" href="https://github.com/steviee/zeitly/blob/main/docs/install-server.md">Server setup</a>
+  </div>
+  <div class="shots">
+    <img src="screenshots/app-today.png" alt="The parent app's Today screen: a request for 30 more minutes with +15, +30, +60 and No, and one card per kid" loading="lazy" width="220">
+    <img src="screenshots/app-kid.png" alt="A kid's day: active on gaming-pc, 46 minutes left, open apps, quick buttons and a chronicle" loading="lazy" width="220">
+    <img src="screenshots/app-history.png" alt="History: screen time of the last 7 days and the most used apps" loading="lazy" width="220">
+  </div>
+  <p class="caption">The parent app on your phone: requests, every kid at a glance, history.</p>
+</header>
+
+<main>
+  <h2>Why zeitly?</h2>
+  <p>Kids don't use <i>a</i> computer. They use the gaming PC in their room, the laptop in the living room and the old desktop in the basement. Built-in parental controls work per machine, so a limit on one PC just means switching to the next, and every "can I have 15 more minutes?" means walking up three floors to type a password.</p>
+  <div class="grid">
+    <div class="card"><h3>One budget, all PCs</h3><p>Minutes on any machine count against the same daily limit. Two PCs at once don't count twice.</p></div>
+    <div class="card"><h3>See what they do</h3><p>Time per app and game, including Steam, GOG/Heroic, Flatpaks and other launchers.</p></div>
+    <div class="card"><h3>"More time, please"</h3><p>Kids ask from the warning or the top bar; you answer +15, +30 or No from your phone.</p></div>
+    <div class="card"><h3>Time windows</h3><p>Say when screen time is allowed, per weekday, with several windows a day.</p></div>
+    <div class="card"><h3>Lock now, send a message</h3><p>Lock a kid on every PC with one tap, or pop up "Dinner is ready" with a read receipt.</p></div>
+    <div class="card"><h3>Works offline</h3><p>Each PC enforces the rules on its own. Pulling the cable starts a countdown, not free time.</p></div>
+  </div>
+
+  <h2>On the kid's PC</h2>
+  <div class="pc">
+    <div>
+      <img src="screenshots/warning.png" alt="A warning ten minutes before the end with an 'Ask for more time' button; the remaining time sits in the top bar" loading="lazy">
+      <p>The remaining time sits in the top bar. Warnings come at 10, 5 and 1 minute, then the screen locks and the session ends two minutes later. Kids keep normal accounts, and parents on the same PC are never affected.</p>
+    </div>
+    <img src="screenshots/status-window.png" alt="The status window: an unread message, 46 minutes left, a pending request and today's apps" loading="lazy">
+  </div>
+
+  <h2>How it works</h2>
+  <div class="grid">
+    <div class="card"><h3>zeitly-server</h3><p>One container (or package) in your home network: the parent app, its JSON API, the API for the agents and a SQLite database. Runs on a Raspberry Pi too.</p></div>
+    <div class="card"><h3>zeitly-agent</h3><p>One static binary per PC, running under systemd. Measures, warns, locks and refuses logins via PAM, and repairs its setup after OS updates.</p></div>
+    <div class="card"><h3>Parent app</h3><p>An installable web app for phones and desktops, live while open, in English and German.</p></div>
+  </div>
+  <p>More detail: <a href="https://github.com/steviee/zeitly/blob/main/docs/architecture.md">architecture overview</a> and the <a href="https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-01-zeitly-design.md">design spec</a>.</p>
+
+  <h2>Get started</h2>
+  <p>You need a machine for the server with Docker, and PCs running <b>CachyOS or Arch Linux with GNOME</b> (Wayland, GDM, systemd, NetworkManager).</p>
+  <ol>
+    <li>Start the server: <pre><code>git clone https://github.com/steviee/zeitly
+cd zeitly
+docker compose -f deploy/docker-compose.yml up -d --build</code></pre>
+    Set <code>ZEITLY_PUBLIC_URL</code> and <code>ZEITLY_AGENT_URL</code> first, as described in the <a href="https://github.com/steviee/zeitly#quick-start">quick start</a>.</li>
+    <li>Open the app in your home network, create the first parent login and add it to your phone's home screen.</li>
+    <li>Add each PC: from the app over SSH, or install <code>zeitly-agent</code> from the AUR and connect it with a one-time code.</li>
+  </ol>
+  <p class="note">zeitly is a hurdle, not a fortress. Read the <a href="https://github.com/steviee/zeitly#limits">limits</a> before you install it.</p>
+
+  <h2>Open source</h2>
+  <p>zeitly is licensed under the <a href="https://github.com/steviee/zeitly/blob/main/LICENSE">AGPL-3.0</a>. It was largely written with Claude under human direction; see the <a href="https://github.com/steviee/zeitly#ai-disclosure">AI disclosure</a>. Contributions are welcome: start with <a href="https://github.com/steviee/zeitly/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> and <a href="https://github.com/steviee/zeitly/blob/main/AGENTS.md">AGENTS.md</a>, which coding agents read too.</p>
+</main>
+
+<footer>
+  <a href="https://github.com/steviee/zeitly">GitHub</a> ·
+  <a href="https://github.com/steviee/zeitly/tree/main/docs">Docs</a> ·
+  <a href="https://github.com/steviee/zeitly/issues">Issues</a> ·
+  <a href="llms.txt">llms.txt</a>
+</footer>
+</body>
+</html>
