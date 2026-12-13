@@ -1,6 +1,6 @@
 # zeitly
 
-> Screen time for Linux family PCs at home: one daily budget per kid across every PC. A Go agent on each PC (CachyOS/Arch, GNOME) measures and enforces, a Go server in the home network keeps the rules and usage in SQLite, and a SvelteKit PWA lets parents watch, grant more time, lock and send messages from their phone. AGPL-3.0, English and German UI.
+> Screen time for the family PCs at home (CachyOS with GNOME): one daily budget per kid across every PC. A Go agent on each PC (CachyOS/Arch, GNOME) measures and enforces, a Go server in the home network keeps the rules and usage in SQLite, and a SvelteKit PWA lets parents watch, grant more time, lock and send messages from their phone. AGPL-3.0, English and German UI.
 
 Three programs in one repository with one version: `zeitly-agent` (cmd/zeitly-agent, internal/agent), `zeitly-server` (cmd/zeitly-server, internal/server) and the parent app (web/). Build and test with `make test`; main only takes pull requests with green CI.
 
