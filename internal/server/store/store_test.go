@@ -298,3 +298,23 @@ func TestLanguageMigration(t *testing.T) {
 		t.Fatalf("invalid value: %s", s.Language())
 	}
 }
+
+func TestHourlyTotals(t *testing.T) {
+	s := open(t)
+	p, a, b := setup(t, s)
+	midnight := day.Add(-4 * time.Hour)
+	check(t, s.RecordMinutes(a, minutes(midnight.Add(30*time.Minute), 10, nil)))              // 00:30, before the reset time
+	check(t, s.RecordMinutes(a, minutes(midnight.Add(14*time.Hour+50*time.Minute), 20, nil))) // 14:50 to 15:09
+	check(t, s.RecordMinutes(b, minutes(midnight.Add(15*time.Hour), 5, nil)))                 // parallel, counts once
+	check(t, s.RecordMinutes(a, minutes(midnight.Add(-5*time.Minute), 5, nil)))               // yesterday
+	hours := must[[]HourTotal](t)(s.HourlyTotals(p, midnight.Add(16*time.Hour)))
+	if len(hours) != 24 || !hours[0].Start.Equal(midnight) {
+		t.Fatalf("hours=%+v", hours)
+	}
+	want := map[int]int{0: 10, 14: 10, 15: 10}
+	for i, h := range hours {
+		if h.Minutes != want[i] {
+			t.Fatalf("hour %d: %d minutes, want %d", i, h.Minutes, want[i])
+		}
+	}
+}

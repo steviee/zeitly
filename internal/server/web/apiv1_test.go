@@ -256,6 +256,12 @@ func TestAPIPersons(t *testing.T) {
 	if len(u.Days) != 7 || u.Days[6].Minutes != 30 || len(u.Apps) != 1 {
 		t.Fatalf("usage: %+v", u)
 	}
+	var today usageJSON
+	c.call("GET", path+"/usage?period=today", nil, &today)
+	if len(today.Hours) != 24 || today.Hours[14].Minutes != 30 || today.Hours[15].Minutes != 0 ||
+		len(today.Days) != 1 || today.Days[0].Minutes != 30 || today.Days[0].Start.Hour() != 0 || len(today.Apps) != 1 {
+		t.Fatalf("usage today: %+v", today)
+	}
 
 	// A request shows up in the overview and is decided once.
 	q, _ := c.st.CreateRequest(person, device, 1000, 30, "Hausaufgaben", testNow)

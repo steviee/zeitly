@@ -133,6 +133,41 @@ func (s *Store) DailyTotals(personID int64, resetHHMM string, now time.Time, day
 	return out, nil
 }
 
+// HourTotal is the time used in one clock hour.
+type HourTotal struct {
+	Start   time.Time
+	Minutes int
+}
+
+// HourlyTotals returns a person's minutes per clock hour from the local
+// midnight before now up to the next midnight (24 hours, 23 or 25 on DST
+// days). Parallel minutes on several devices count once.
+func (s *Store) HourlyTotals(personID int64, now time.Time) ([]HourTotal, error) {
+	y, m, d := now.Date()
+	from := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	to := from.AddDate(0, 0, 1)
+	var out []HourTotal
+	for h := from; h.Before(to); h = h.Add(time.Hour) {
+		out = append(out, HourTotal{Start: h})
+	}
+	rows, err := s.db.Query(`SELECT DISTINCT minute FROM usage_minute WHERE person_id = ? AND minute >= ? AND minute < ?`,
+		personID, from.Unix(), to.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var minute int64
+		if err := rows.Scan(&minute); err != nil {
+			return nil, err
+		}
+		if i := int((minute - from.Unix()) / 3600); i >= 0 && i < len(out) {
+			out[i].Minutes++
+		}
+	}
+	return out, rows.Err()
+}
+
 // LastActivity is a person's most recently reported minute.
 type LastActivity struct {
 	DeviceID int64
