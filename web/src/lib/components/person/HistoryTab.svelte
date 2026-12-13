@@ -55,14 +55,18 @@
 	{/if}
 </section>
 
-{#if usage?.apps.length}
+{#if usage?.apps.length || usage?.no_app_min}
 	<section class="card">
 		<h2>{t('history.apps')}</h2>
 		<ul class="list">
 			{#each usage.apps as a (a.key)}
 				<li><span>{a.name}</span><span class="muted">{dur(a.minutes)}</span></li>
 			{/each}
+			{#if usage.no_app_min}
+				<li><span class="muted">{t('history.no_app')}</span><span class="muted">{dur(usage.no_app_min)}</span></li>
+			{/if}
 		</ul>
+		{#if usage.apps.length > 1}<p class="hint">{t('history.apps_hint')}</p>{/if}
 	</section>
 {/if}
 

@@ -111,6 +111,18 @@ func (s *Store) AppUsage(personID int64, from, to time.Time) ([]AppMinutes, erro
 	return out, rows.Err()
 }
 
+// NoAppMinutes returns how many of a person's minutes in [from, to) have no
+// app at all on any device (the agent saw use but no app it could name).
+// Only per-minute data counts, so days older than KeepMinutes add nothing.
+func (s *Store) NoAppMinutes(personID int64, from, to time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(DISTINCT m.minute) FROM usage_minute m
+		WHERE m.person_id = ? AND m.minute >= ? AND m.minute < ?
+		AND NOT EXISTS (SELECT 1 FROM usage_minute_app a WHERE a.person_id = m.person_id AND a.minute = m.minute)`,
+		personID, from.Unix(), to.Unix()).Scan(&n)
+	return n, err
+}
+
 // DayTotal is the total time of one day.
 type DayTotal struct {
 	DayStart time.Time

@@ -239,4 +239,6 @@ export interface Usage {
 	/** Only with period=today: minutes per clock hour since midnight. */
 	hours?: { start: string; minutes: number }[];
 	apps: { key: string; name: string; minutes: number }[];
+	/** Time without any named app in the period. */
+	no_app_min?: number;
 }

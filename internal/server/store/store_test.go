@@ -318,3 +318,15 @@ func TestHourlyTotals(t *testing.T) {
 		}
 	}
 }
+
+func TestNoAppMinutes(t *testing.T) {
+	s := open(t)
+	p, a, b := setup(t, s)
+	at := day.Add(10 * time.Hour)
+	check(t, s.RecordMinutes(a, minutes(at, 10, nil)))                                            // 10:00-10:09 without apps
+	check(t, s.RecordMinutes(b, minutes(at.Add(5*time.Minute), 10, map[string]string{"x": "X"}))) // 10:05-10:14 with an app
+	n := must[int](t)(s.NoAppMinutes(p, day, day.AddDate(0, 0, 1)))
+	if n != 5 {
+		t.Fatalf("no app minutes = %d, want 5", n)
+	}
+}

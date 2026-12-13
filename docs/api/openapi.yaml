@@ -456,6 +456,9 @@ paths:
                         key: { type: string }
                         name: { type: string }
                         minutes: { type: integer }
+                  no_app_min:
+                    type: integer
+                    description: Minutes in the period without any named app (per-minute data only, last 30 days). Apps run side by side, so their minutes add up to more than the total.
 
   /persons/{id}/timeline:
     parameters:

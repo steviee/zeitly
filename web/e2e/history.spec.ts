@@ -48,7 +48,12 @@ test('history for today shows minutes per hour', async ({ page }) => {
 			queries.push(url.search);
 			if (url.searchParams.get('period') === 'today') {
 				return route.fulfill({
-					json: { days: [{ start: midnight.toISOString(), minutes: 45 }], hours, apps: [{ key: 'steam:1', name: 'Space Game', minutes: 45 }] }
+					json: {
+						days: [{ start: midnight.toISOString(), minutes: 45 }],
+						hours,
+						apps: [{ key: 'steam:1', name: 'Space Game', minutes: 30 }],
+						no_app_min: 15
+					}
 				});
 			}
 			return route.fulfill({ json: { days: week, apps: [] } });
@@ -70,5 +75,6 @@ test('history for today shows minutes per hour', async ({ page }) => {
 	await expect(page.getByText(/Heute bisher 45/)).toBeVisible();
 	await expect(page.getByRole('listitem').filter({ hasText: /^14:00 bis 15:00: 30/ })).toHaveCount(1);
 	await expect(page.getByText('Space Game')).toBeVisible();
+	await expect(page.getByRole('listitem').filter({ hasText: 'Keine App erkannt' })).toContainText('15');
 	expect(queries).toContain('?period=today');
 });
