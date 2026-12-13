@@ -17,6 +17,7 @@
 	"common.details": "Details",
 	"common.edit": "Change",
 	"common.loading": "Loading …",
+	"common.quote": "“{0}”",
 	"common.remove": "Remove",
 	"common.retry": "Try again",
 	"common.save": "Save",

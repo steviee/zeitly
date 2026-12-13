@@ -78,13 +78,13 @@ zeitly fixes that:
     <td colspan="3" align="center">On the kid's PC: remaining time in the top bar, warning with "Ask for more time"</td>
   </tr>
   <tr>
-    <td width="33%"><img src="docs/screenshots/status-window-pending.png" alt="The status window on the kid's PC: time left today, the apps used and a pending request for more time"></td>
-    <td width="33%"><img src="docs/screenshots/app-requests.png" alt="The Requests screen of the parent app with Ben's open request"></td>
+    <td width="33%"><img src="docs/screenshots/status-window.png" alt="The status window on the kid's PC: an unread message with a Read button, 46 minutes left, a pending request for 30 more minutes and today's apps"></td>
+    <td width="33%"><img src="docs/screenshots/app-message.png" alt="Sending Mia a message from the parent app: quick picks, a read receipt and sound"></td>
     <td width="33%"><img src="docs/screenshots/app-schedule.png" alt="Mia's schedule: time windows per weekday, with buttons to change Mon–Fri or Sat–Sun at once"></td>
   </tr>
   <tr>
-    <td align="center">The status window kids ask from</td>
-    <td align="center">The request on your phone</td>
+    <td align="center">The status window on the PC</td>
+    <td align="center">A message to a kid</td>
     <td align="center">Time windows per weekday</td>
   </tr>
 </table>
@@ -124,8 +124,7 @@ talk about screen time, not for locking down an adversary.
 
 The UI speaks **English and German**. On the PCs, the language follows each account's
 locale (any German locale like `de_DE`, `de_AT`, `de_CH` → German, otherwise English);
-the app follows your phone's or browser's language, or the choice in its settings
-([German screenshot](docs/screenshots/app-today-de.png)).
+the app follows your phone's or browser's language, or the choice in its settings.
 
 ## Quick start
 
@@ -243,7 +242,8 @@ While working on it, `npm run dev` serves it with hot reload and forwards `/api`
 running server (`ZEITLY_DEV_API`, default `http://localhost:8080`). `npm run check` type-checks it,
 `npm test` runs its unit tests (Vitest) and `npm run test:e2e` drives it in a browser against a
 mocked API (Playwright; once `npx playwright install chromium`, or `PW_CHANNEL=chrome` to use an
-installed Chrome).
+installed Chrome). `node scripts/screenshots.mjs` takes the app screenshots in this README
+with made-up demo data.
 
 Both binaries are static (`CGO_ENABLED=0`). On the PCs the agent only needs systemd,
 logind, NetworkManager, `notify-send`, `zenity` and `runuser`; the status window also

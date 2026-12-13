@@ -55,7 +55,7 @@
 				<li>
 					<span>
 						<strong>{t('request.asks', r.person, dur(r.minutes))}</strong>
-						{#if r.reason}<span class="muted">„{r.reason}“</span>{/if}
+						{#if r.reason}<span class="muted">{t('common.quote', r.reason)}</span>{/if}
 						<br /><span class="hint">{outcome(r)}</span>
 					</span>
 					<span class="hint">{when(r.created_at)}</span>

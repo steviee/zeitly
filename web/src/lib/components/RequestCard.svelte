@@ -17,7 +17,7 @@
 
 <article class="card request">
 	<p class="who"><strong>{t('request.asks', req.person, dur(req.minutes))}</strong></p>
-	{#if req.reason}<p class="reason">„{req.reason}“</p>{/if}
+	{#if req.reason}<p class="reason">{t('common.quote', req.reason)}</p>{/if}
 	<p class="meta muted">{req.device} · {ago(req.created_at)}</p>
 	<div class="answers">
 		{#each choices as m}
