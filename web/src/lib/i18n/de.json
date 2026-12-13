@@ -71,7 +71,7 @@
 	"ends.window": "Zeitfenster endet {0} Uhr",
 	"enroll.assign": "Seine Konten haben noch keine Grenzen. Wähle, zu welchem Kind jedes gehört.",
 	"enroll.done": "{0} ist verbunden.",
-	"enroll.intro": "Auf dem Computer ist das Paket zeitly-agent aus dem AUR installiert? Dann verbindet er sich mit einem Einmal-Code selbst, ganz ohne SSH.",
+	"enroll.intro": "Auf dem Computer ist das Paket zeitly-agent installiert? Dann verbindet er sich mit einem Einmal-Code selbst, ganz ohne SSH.",
 	"enroll.run": "Führe das auf dem Computer aus. Der Code gilt einmal und 30 Minuten lang.",
 	"enroll.show": "Befehl anzeigen",
 	"enroll.title": "Aus einem Paket installiert",

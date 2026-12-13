@@ -71,7 +71,7 @@
 	"ends.window": "Time window ends {0}",
 	"enroll.assign": "Its accounts have no limits yet. Choose which kid each one belongs to.",
 	"enroll.done": "{0} is connected.",
-	"enroll.intro": "The computer has the zeitly-agent package from the AUR? Then it connects itself with a one-time code, no SSH needed.",
+	"enroll.intro": "The computer has the zeitly-agent package installed? Then it connects itself with a one-time code, no SSH needed.",
 	"enroll.run": "Run this on the computer. The code works once, for 30 minutes.",
 	"enroll.show": "Show command",
 	"enroll.title": "Installed from a package",

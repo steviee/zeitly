@@ -1,0 +1,67 @@
+# Maintainer: Stephan <steviee at github>
+#
+# The zeitly packages from the prebuilt release binaries (static Go, no
+# compiler needed). Same files as the source build in ../zeitly:
+#   zeitly-agent-bin   the agent for the kids' PCs (x86_64, GNOME)
+#   zeitly-server-bin  the server with the parent app (x86_64 or aarch64),
+#                      with the matching x86_64 agent for adding PCs over SSH
+# scripts/install-arch.sh uses this by default. See docs/releasing.md.
+
+pkgbase=zeitly-bin
+pkgname=('zeitly-agent-bin' 'zeitly-server-bin')
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Screen time for the family PCs: one daily budget per kid across every Linux machine (prebuilt)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/steviee/zeitly'
+license=('AGPL-3.0-only')
+options=('!debug' '!strip')
+_rel="$url/releases/download/v$pkgver"
+source=('zeitly-agent.service' 'zeitly.hook')
+source_x86_64=("$_rel/zeitly-agent-$pkgver-linux-x86_64.tar.gz"
+               "$_rel/zeitly-server-$pkgver-linux-x86_64.tar.gz")
+source_aarch64=("$_rel/zeitly-server-$pkgver-linux-aarch64.tar.gz")
+# Release: updpkgsums fills these in (docs/releasing.md); the values are the
+# lines of the release's sha256sums.txt.
+sha256sums=('SKIP' 'SKIP')
+sha256sums_x86_64=('SKIP' 'SKIP')
+sha256sums_aarch64=('SKIP')
+
+package_zeitly-agent-bin() {
+  pkgdesc='zeitly agent: screen time limits for kids accounts on a GNOME PC (prebuilt)'
+  arch=('x86_64')
+  depends=('systemd' 'pam' 'polkit' 'networkmanager' 'gnome-shell' 'libnotify' 'zenity'
+           'glib2' 'util-linux' 'shadow' 'procps-ng')
+  optdepends=('sudo: needed by the "No admin" switch to check its sudoers file'
+              'gjs: status window with GTK 4 and libadwaita (otherwise zenity)'
+              'libadwaita: status window with GTK 4 and libadwaita (otherwise zenity)'
+              'flatpak: app names and automatic updates for Flatpak apps')
+  provides=("zeitly-agent=$pkgver")
+  conflicts=('zeitly-agent')
+  install=zeitly-agent.install
+
+  cd "zeitly-agent-$pkgver-linux-x86_64"
+  install -Dm755 zeitly-agent "$pkgdir/usr/lib/zeitly/zeitly-agent"
+  install -Dm644 /dev/null "$pkgdir/usr/lib/zeitly/packaged"
+  install -Dm644 "$srcdir/zeitly-agent.service" "$pkgdir/usr/lib/systemd/system/zeitly-agent.service"
+  install -Dm644 "$srcdir/zeitly.hook" "$pkgdir/usr/share/libalpm/hooks/zeitly.hook"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md CHANGELOG.md docs/*.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}
+
+package_zeitly-server-bin() {
+  pkgdesc='zeitly server: the parent app and the API for the zeitly agents (prebuilt)'
+  depends=('systemd')
+  provides=("zeitly-server=$pkgver")
+  conflicts=('zeitly-server')
+  backup=('etc/zeitly/server.env')
+
+  cd "zeitly-server-$pkgver-linux-$CARCH"
+  install -Dm755 zeitly-server "$pkgdir/usr/bin/zeitly-server"
+  install -Dm755 "bin/zeitly-agent-$pkgver" "$pkgdir/usr/lib/zeitly-server/bin/zeitly-agent-$pkgver"
+  install -Dm644 zeitly-server.service "$pkgdir/usr/lib/systemd/system/zeitly-server.service"
+  install -Dm640 zeitly-server.env "$pkgdir/etc/zeitly/server.env"
+  install -Dm644 zeitly-server.sysusers "$pkgdir/usr/lib/sysusers.d/zeitly-server.conf"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md CHANGELOG.md docs/*.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}

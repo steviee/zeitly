@@ -24,9 +24,12 @@ The first release.
 - Time windows per weekday, enforced on the PCs.
 - Messages to a kid, optionally with read receipt and sound.
 - Requests for more time, answered from the app or from an ntfy push message.
-- Releases: tarballs with checksums for the agent (x86_64) and the server (x86_64,
-  aarch64), the image `ghcr.io/steviee/zeitly` for amd64 and arm64.
-- AUR packages `zeitly-agent` and `zeitly-server` from one PKGBUILD. A packaged agent
+- Releases: tarballs with the docs and checksums for the agent (x86_64) and the server
+  (x86_64, aarch64), the image `ghcr.io/steviee/zeitly` for amd64 and arm64.
+- Arch packages for every release: prebuilt `zeitly-agent-bin` (x86_64) and
+  `zeitly-server-bin` (x86_64, aarch64) as release assets, installed by
+  `scripts/install-arch.sh` without a compiler; the source PKGBUILD in
+  `packaging/aur/zeitly` builds `zeitly-agent` and `zeitly-server` (not on the AUR yet). A packaged agent
   does not update itself, connects to the server with `zeitly-agent enroll` and a
   one-time code from the app (Computers → Add computer → Installed from a package),
   and `pacman -R` takes back all its changes.

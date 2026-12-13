@@ -11,7 +11,7 @@ SQLite database. It needs very little (a Raspberry Pi is plenty) and should run
 | Raspberry Pi 4/5 (64-bit OS) | Docker image or arm64 binary | [Raspberry Pi](#raspberry-pi) |
 | Proxmox | LXC container | [Proxmox](#proxmox-lxc-container) |
 | Without Docker, any systemd Linux | release tarball | [Without Docker](#without-docker-systemd) |
-| Arch Linux | AUR package `zeitly-server` | [Arch Linux](#arch-linux) |
+| Arch Linux | package `zeitly-server` | [Arch Linux](#arch-linux) |
 
 Afterwards: [first start](#first-start), [adding PCs](#adding-pcs),
 [updates and backups](#updates-and-backups).
@@ -164,8 +164,8 @@ A full VM works as well; then treat it like any [Debian](#debian-or-ubuntu) mach
 
 ## Without Docker (systemd)
 
-The release tarballs contain the server, the agent it hands out, a systemd unit and a
-settings file. Replace `0.1.0` with the current version and pick `x86_64` or `aarch64`.
+The release tarballs contain the server, the agent it hands out, a systemd unit, a
+settings file and this guide (`docs/`). Replace `0.1.0` with the current version and pick `x86_64` or `aarch64`.
 
 ```bash
 VERSION=0.1.0
@@ -193,13 +193,24 @@ The service runs as user `zeitly` and keeps its data in `/var/lib/zeitly-server`
 
 ## Arch Linux
 
-The AUR package base `zeitly` builds the server as `zeitly-server`:
+Every GitHub release has ready Arch packages for x86_64 and aarch64
+(`zeitly-server-bin`, `zeitly-agent-bin`), with the docs in `/usr/share/doc`. No
+compiler is needed. The packages are not on the AUR yet.
+
+The script [`scripts/install-arch.sh`](../scripts/install-arch.sh) installs the newest
+release's package after checking its checksum (run it as your normal user; it uses
+sudo for pacman):
 
 ```bash
-yay -S zeitly-server        # or: git clone https://aur.archlinux.org/zeitly.git && makepkg -si
+curl -fsSL https://raw.githubusercontent.com/steviee/zeitly/main/scripts/install-arch.sh | bash -s -- server
 sudoedit /etc/zeitly/server.env
 sudo systemctl enable --now zeitly-server
 ```
+
+Or install the package from the [release page](https://github.com/steviee/zeitly/releases)
+directly, e.g. `sudo pacman -U https://github.com/steviee/zeitly/releases/download/v0.1.0/zeitly-server-bin-0.1.0-1-x86_64.pkg.tar.zst`.
+To build from source instead: `install-arch.sh server --source`, or `makepkg -s` in
+[`packaging/aur/zeitly`](../packaging/aur/zeitly).
 
 Files and paths are the same as in [Without Docker](#without-docker-systemd).
 
@@ -233,8 +244,16 @@ The PCs run CachyOS or Arch Linux with GNOME. There are two ways:
 - **Over SSH from the app:** **Computers → Add computer**, add the server's SSH key to
   `root` (or a sudo user) on the PC, enter its name, assign the accounts. The server
   installs the agent and keeps it up to date.
-- **With the AUR package:** install `zeitly-agent` on the PC (`yay -S zeitly-agent`),
-  then **Computers → Add computer → Installed from a package → Show command** and run
+- **With the package:** install the agent package of the newest release on the PC, as
+  your normal user (no compiler needed; not on the AUR yet):
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/steviee/zeitly/main/scripts/install-arch.sh | bash -s -- agent
+  ```
+
+  or directly: `sudo pacman -U https://github.com/steviee/zeitly/releases/download/v0.1.0/zeitly-agent-bin-0.1.0-1-x86_64.pkg.tar.zst`.
+
+  Then **Computers → Add computer → Installed from a package → Show command** and run
   the command on the PC:
 
   ```bash
@@ -254,7 +273,8 @@ The PCs run CachyOS or Arch Linux with GNOME. There are two ways:
 - Without Docker: install the new tarball as above, remove the old
   `/usr/lib/zeitly-server/bin/zeitly-agent-<old version>`, then
   `sudo systemctl restart zeitly-server`.
-- Arch: with the system (`yay -Syu`).
+- Arch: run `scripts/install-arch.sh` again (it installs the newest release), or update
+  with the system once the packages are on the AUR.
 
 PCs added over SSH update their agent by themselves within a few minutes. PCs with the
 package update with pacman; a server of version X.Y works with every agent of X.Y.

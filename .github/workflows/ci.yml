@@ -23,7 +23,11 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: make all && ./bin/zeitly-agent --version
-      - run: make dist && cat dist/sha256sums.txt
+      - run: make dist VERSION=0.0.0 && cat dist/sha256sums.txt
+      - name: Arch packages from the binaries
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo archlinux:base-devel bash -c \
+            'useradd -m b && chown -R b dist && su b -c "packaging/build-bin-packages.sh 0.0.0 dist"'
 
   app:
     runs-on: ubuntu-latest
