@@ -42,6 +42,8 @@ package_zeitly-agent-bin() {
 
   cd "zeitly-agent-$pkgver-linux-x86_64"
   install -Dm755 zeitly-agent "$pkgdir/usr/lib/zeitly/zeitly-agent"
+  install -dm755 "$pkgdir/usr/bin"
+  ln -s /usr/lib/zeitly/zeitly-agent "$pkgdir/usr/bin/zeitly-agent"
   install -Dm644 /dev/null "$pkgdir/usr/lib/zeitly/packaged"
   install -Dm644 "$srcdir/zeitly-agent.service" "$pkgdir/usr/lib/systemd/system/zeitly-agent.service"
   install -Dm644 "$srcdir/zeitly.hook" "$pkgdir/usr/share/libalpm/hooks/zeitly.hook"
@@ -55,6 +57,7 @@ package_zeitly-server-bin() {
   provides=("zeitly-server=$pkgver")
   conflicts=('zeitly-server')
   backup=('etc/zeitly/server.env')
+  install=zeitly-server.install
 
   cd "zeitly-server-$pkgver-linux-$CARCH"
   install -Dm755 zeitly-server "$pkgdir/usr/bin/zeitly-server"

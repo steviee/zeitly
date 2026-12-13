@@ -41,6 +41,8 @@ func main() {
 		uninstall()
 	case "enroll":
 		enroll(os.Args[2:])
+	case "finish-remove": // only from the package's pre_remove
+		finishRemove()
 	default:
 		usage()
 	}

@@ -72,7 +72,7 @@
 	"enroll.assign": "Seine Konten haben noch keine Grenzen. Wähle, zu welchem Kind jedes gehört.",
 	"enroll.done": "{0} ist verbunden.",
 	"enroll.intro": "Auf dem Computer ist das Paket zeitly-agent installiert? Dann verbindet er sich mit einem Einmal-Code selbst, ganz ohne SSH.",
-	"enroll.run": "Führe das auf dem Computer aus. Der Code gilt einmal und 30 Minuten lang.",
+	"enroll.run": "Führe das auf dem Computer aus. Der Code gilt einmal und 30 Minuten lang. War zeitly dort vorher per SSH eingerichtet, hänge --force an.",
 	"enroll.show": "Befehl anzeigen",
 	"enroll.title": "Aus einem Paket installiert",
 	"enroll.to_device": "Konten zuordnen",

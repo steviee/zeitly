@@ -260,8 +260,9 @@ The PCs run CachyOS or Arch Linux with GNOME. There are two ways:
   sudo zeitly-agent enroll https://192.168.1.10:8443 abcd-efgh-ijkl-mnop-qrst-uvwx <fingerprint>
   ```
 
-  The code works once, for 30 minutes. Then assign the PC's accounts on its page in the
-  app. The agent updates with pacman, like any package; `pacman -R zeitly-agent` takes
+  The code works once, for 30 minutes. If the PC had zeitly before (set up over SSH),
+  add `--force` at the end; the package takes over that agent. Then assign the PC's
+  accounts on its page in the app. The agent updates with pacman, like any package; `pacman -R zeitly-agent` takes
   back all its changes.
 
 ## Updates and backups

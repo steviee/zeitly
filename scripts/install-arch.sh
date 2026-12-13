@@ -23,6 +23,10 @@
 # script asks sudo only for pacman. See docs/install-server.md.
 set -euo pipefail
 
+# Everything runs from main, called on the last line: with "curl ... | bash"
+# bash has read the whole script before anything runs.
+main() {
+
 REPO=${ZEITLY_REPO:-https://github.com/steviee/zeitly.git}
 RELEASES=${ZEITLY_RELEASES:-https://github.com/steviee/zeitly/releases/download}
 what=""
@@ -125,7 +129,16 @@ if [[ $what == agent && -e /usr/lib/zeitly/zeitly-agent ]] && ! pacman -Qo /usr/
   args+=(--overwrite '/usr/lib/zeitly/*')
 fi
 echo "==> Installing $(basename "$pkg") (sudo)"
-sudo pacman "${args[@]}"
+if [[ -t 0 ]]; then
+  sudo pacman "${args[@]}"
+elif [[ -r /dev/tty ]]; then
+  # Run as "curl ... | bash": pacman's questions go to the terminal, not
+  # to the pipe.
+  # shellcheck disable=SC2024 # the redirect is meant for the user, not root
+  sudo pacman "${args[@]}" </dev/tty
+else
+  sudo pacman --noconfirm "${args[@]}"
+fi
 
 echo
 if [[ $what == agent ]]; then
@@ -143,3 +156,6 @@ Done. Now set the server's addresses and start it:
 See https://github.com/steviee/zeitly/blob/main/docs/install-server.md
 MSG
 fi
+}
+
+main "$@"

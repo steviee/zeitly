@@ -71,6 +71,8 @@ package_zeitly-agent() {
 
   cd "zeitly-$pkgver"
   install -Dm755 zeitly-agent "$pkgdir/usr/lib/zeitly/zeitly-agent"
+  install -dm755 "$pkgdir/usr/bin"
+  ln -s /usr/lib/zeitly/zeitly-agent "$pkgdir/usr/bin/zeitly-agent"
   # Marks the binary as owned by pacman: the agent does not update itself
   # and leaves unit and hook to the package.
   install -Dm644 /dev/null "$pkgdir/usr/lib/zeitly/packaged"
@@ -84,6 +86,7 @@ package_zeitly-server() {
   pkgdesc='zeitly server: the parent app and the API for the zeitly agents on the family PCs'
   depends=('systemd')
   backup=('etc/zeitly/server.env')
+  install=zeitly-server.install
 
   cd "zeitly-$pkgver"
   install -Dm755 zeitly-server "$pkgdir/usr/bin/zeitly-server"
