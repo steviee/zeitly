@@ -122,9 +122,10 @@ talk about screen time, not for locking down an adversary.
   systemd scopes GNOME starts apps in (locked screens and 3 minutes without input don't count), enforces
   the budget even without network, and refuses logins for locked accounts via PAM —
   while other accounts can still log in.
-- **Adding a PC** is done from the app over SSH: zeitly checks the machine, lists its
-  accounts, you pick which ones belong to which kid (or "not managed"), and it installs
-  the agent. Everything else the agent sets up and keeps in shape by itself.
+- **Adding a PC** takes one command: the app shows it, you paste it into a terminal on the
+  PC. The PC fetches the agent from your server and connects itself; you pick which of
+  its accounts belong to which kid (or "not managed"). Everything else the agent sets up
+  and keeps in shape by itself, and it updates itself from your server.
 
 The UI speaks **English and German**. On the PCs, the language follows each account's
 locale (any German locale like `de_DE`, `de_AT`, `de_CH` → German, otherwise English);
@@ -137,56 +138,81 @@ the app follows your phone's or browser's language, or the choice in its setting
 should work but is untested; KDE Plasma and other desktops don't work yet
 ([#13](https://github.com/steviee/zeitly/issues/13)).
 
-This is the quickest way with Docker and the source. For the prebuilt image, a
-Raspberry Pi, a Proxmox container, a server without Docker or the Arch package, see
-**[Setting up the server](docs/install-server.md)**.
+### 1. Set up the server
 
-1. Set the two addresses in a file `deploy/.env` (or directly in
-   [`deploy/docker-compose.yml`](deploy/docker-compose.yml)):
-   - `ZEITLY_PUBLIC_URL` — the app as seen from your home network, e.g.
-     `http://zeitly.lan:8080` (the buttons in push messages link here),
-   - `ZEITLY_AGENT_URL` — the agent API, e.g. `https://zeitly.lan:8443`.
+This is the quickest way, with Docker and the prebuilt image. For a Raspberry Pi, a
+Proxmox container, a server without Docker, the Arch package or a build from the source,
+see **[Setting up the server](docs/install-server.md)**.
 
-   If the app is published through a reverse proxy (HTTPS from outside), also set
-   `ZEITLY_TRUSTED_PROXY` to the proxy's IP. zeitly then uses the real client address
-   for login throttling, sets `Secure` `__Host-` cookies and HSTS over HTTPS, and allows
-   the first setup only from the home network. Publish only port 8080; the agent API
-   (8443) stays inside the home network. If the proxy runs on the same machine, set
-   `ZEITLY_HTTP_BIND=127.0.0.1` so the app is no longer reachable over plain HTTP in
-   the home network (where a password could be read on the Wi-Fi), and use the HTTPS
-   address at home too (and as `ZEITLY_PUBLIC_URL`).
-   Optional: `ZEITLY_SSH_FROM` (IPs/CIDRs) limits the server's SSH key on the PCs to
-   connections from those addresses (`from="…"` in `authorized_keys`).
+1. On the machine that will be the server, create a directory with this `compose.yaml`.
+   Replace `192.168.1.10` with the machine's own address (give it a fixed one in your
+   router):
+   ```yaml
+   services:
+     zeitly:
+       image: ghcr.io/steviee/zeitly:latest
+       restart: unless-stopped
+       ports:
+         - "8080:8080" # parent app
+         - "8443:8443" # agent API, home network only
+       environment:
+         ZEITLY_PUBLIC_URL: http://192.168.1.10:8080
+         ZEITLY_AGENT_URL: https://192.168.1.10:8443
+         TZ: Europe/Berlin # your time zone
+       volumes:
+         - zeitly-data:/data
+   volumes:
+     zeitly-data:
+   ```
 2. Start it:
    ```bash
-   docker compose -f deploy/docker-compose.yml up -d --build
+   docker compose up -d
    ```
-3. Open `http://zeitly.lan:8080` from the home network and create the first parent
+3. Open `http://192.168.1.10:8080` from the home network and create the first parent
    login. (From outside, the server log shows a one-time `/setup?code=…` link.) On your
    phone, add the app to the home screen ("Add to Home Screen" / "Install app").
-4. **Computers → Add computer:** zeitly shows its SSH public key. Add it to
-   `~/.ssh/authorized_keys` of `root` (or a sudo user) on the PC, enter the host name,
-   assign accounts to kids, done. New accounts on a PC show up later as "New account – not assigned yet".
 
-   **Or with the package:** install the prebuilt `zeitly-agent-bin` package of the newest
-   release on the PC with [`scripts/install-arch.sh`](scripts/install-arch.sh) (no
-   compiler needed; not on the AUR yet):
-   `curl -fsSL https://raw.githubusercontent.com/steviee/zeitly/main/scripts/install-arch.sh | bash -s -- agent`. Then choose **Installed from a package → Show command** in the same screen and run the
-   command it shows on the PC (`sudo zeitly-agent enroll …`, a one-time code). Then
-   assign the PC's accounts on its page. The agent then updates with pacman.
-5. Optional: **Settings → Notifications (ntfy)** — enter an ntfy server and topic to get
-   requests as push messages with +15 / +30 / No buttons. Each button carries a
-   one-time token that expires after 12 hours. Anyone who knows the topic can read
-   the messages and use the buttons, so pick a long random topic (or protect it with
-   an access token). This step goes away once Web Push from
-   the app is built; ntfy is then removed.
+To reach the app from outside through a reverse proxy, publish only port 8080 and set
+`ZEITLY_TRUSTED_PROXY`; the agent API (8443) stays inside the home network. See
+[Reverse proxy](docs/install-server.md#first-start).
 
-**Removing zeitly from a PC:** "Remove agent" on the computer's page. On the next sync the
-agent reverts all its changes and deletes itself. Via SSH:
-`/usr/lib/zeitly/zeitly-agent uninstall`. With the package, `sudo pacman -R zeitly-agent`
+### 2. Add the PCs
+
+On each PC, right after installing CachyOS with GNOME:
+
+1. Open zeitly in the PC's browser and go to **Computers → Add computer**.
+2. Copy the command shown there, paste it into a terminal and enter the password of the
+   administrator account. It works once, for 30 minutes:
+   ```bash
+   curl -sSk --pinnedpubkey 'sha256//…' 'https://192.168.1.10:8443/install/…' | sudo sh
+   ```
+3. The app shows the PC after a few seconds. Choose which account belongs to which kid.
+   New accounts on a PC show up later as "New account – not assigned yet".
+
+The PC needs no SSH and no package, and your server keeps its agent up to date. Running
+the command on a PC that already has zeitly is safe: accounts, rules and history stay.
+Other ways (over SSH, or the Arch package that updates with pacman) are in
+[Adding PCs](docs/install-server.md#adding-pcs).
+
+### 3. Push messages (optional)
+
+**Settings → Notifications (ntfy)** — enter an ntfy server and topic to get
+requests as push messages with +15 / +30 / No buttons. Each button carries a
+one-time token that expires after 12 hours. Anyone who knows the topic can read
+the messages and use the buttons, so pick a long random topic (or protect it with
+an access token). This step goes away once Web Push from
+the app is built; ntfy is then removed.
+
+### Removing zeitly from a PC
+
+"Remove agent" on the computer's page. On the next sync the
+agent reverts all its changes and deletes itself. On the PC itself:
+`sudo /usr/lib/zeitly/zeitly-agent uninstall`. With the package, `sudo pacman -R zeitly-agent`
 reverts all changes too.
 
-Without Docker from the source: `make all`, place the agent binary as `<bin>/zeitly-agent-<version>`, and
+### From the source
+
+Without Docker: `make all`, place the agent binary as `<bin>/zeitly-agent-<version>`, and
 start `bin/zeitly-server` with `ZEITLY_DATA`, `ZEITLY_BIN`, `ZEITLY_PUBLIC_URL`,
 `ZEITLY_AGENT_URL` and, behind a proxy, `ZEITLY_TRUSTED_PROXY`.
 
@@ -218,10 +244,12 @@ zeitly works today on CachyOS with GNOME and is being tested at home. Next up:
 
 - [x] **Packages and releases:** versioned releases with tarballs (server also for
       arm64), a prebuilt image on GitHub Container Registry (amd64, arm64), prebuilt Arch packages
-      `zeitly-agent-bin` (connects with a one-time code, no SSH) and `zeitly-server-bin`
+      `zeitly-agent-bin` and `zeitly-server-bin`
       as release assets for x86_64 and aarch64, source PKGBUILD too (AUR upload pending)
       ([#16](https://github.com/steviee/zeitly/issues/16), [releasing](docs/releasing.md),
       [server setup](docs/install-server.md)).
+- [x] **Add a PC with one command,** agent and updates straight from your server
+      ([spec](docs/specs/2026-12-28-one-command-install.md)).
 - [ ] **Arch Linux + GNOME in general,** tested beyond CachyOS (plain Arch, EndeavourOS).
 - [ ] **Weekly budget** in addition to the daily limit; per-weekday limits.
 - [x] **Time windows** ("not after 21:00", "not before school"): set per weekday on a

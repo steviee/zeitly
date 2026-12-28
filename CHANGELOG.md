@@ -7,6 +7,8 @@ All notable changes to zeitly. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Added
 
 - **Add a PC with one command.** Computers → Add computer shows a command to paste into a
@@ -72,6 +74,7 @@ The first release.
 - Guide for setting up the server: Docker, Debian/Ubuntu, Raspberry Pi, Proxmox LXC,
   without Docker, Arch ([docs/install-server.md](docs/install-server.md)).
 
-[Unreleased]: https://github.com/steviee/zeitly/compare/v0.1.1...main
+[Unreleased]: https://github.com/steviee/zeitly/compare/v0.2.0...main
+[0.2.0]: https://github.com/steviee/zeitly/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/steviee/zeitly/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/steviee/zeitly/releases/tag/v0.1.0

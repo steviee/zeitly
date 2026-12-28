@@ -80,7 +80,7 @@ Works on any 64-bit Linux with Docker (x86_64 or arm64). The image
    ```bash
    ZEITLY_PUBLIC_URL=http://192.168.1.10:8080
    ZEITLY_AGENT_URL=https://192.168.1.10:8443
-   # ZEITLY_VERSION=0.1.1   # pin a version instead of latest
+   # ZEITLY_VERSION=0.2.0   # pin a version instead of latest
    ```
 
 3. Start it and look at the log:
@@ -165,10 +165,10 @@ A full VM works as well; then treat it like any [Debian](#debian-or-ubuntu) mach
 ## Without Docker (systemd)
 
 The release tarballs contain the server, the agent it hands out, a systemd unit, a
-settings file and this guide (`docs/`). Replace `0.1.1` with the current version and pick `x86_64` or `aarch64`.
+settings file and this guide (`docs/`). Replace `0.2.0` with the current version and pick `x86_64` or `aarch64`.
 
 ```bash
-VERSION=0.1.1
+VERSION=0.2.0
 ARCH=x86_64        # or aarch64 (Raspberry Pi)
 BASE=https://github.com/steviee/zeitly/releases/download/v$VERSION
 curl -fLO $BASE/zeitly-server-$VERSION-linux-$ARCH.tar.gz
@@ -208,7 +208,7 @@ sudo systemctl enable --now zeitly-server
 ```
 
 Or install the package from the [release page](https://github.com/steviee/zeitly/releases)
-directly, e.g. `sudo pacman -U https://github.com/steviee/zeitly/releases/download/v0.1.1/zeitly-server-bin-0.1.1-1-x86_64.pkg.tar.zst`.
+directly, e.g. `sudo pacman -U https://github.com/steviee/zeitly/releases/download/v0.2.0/zeitly-server-bin-0.2.0-1-x86_64.pkg.tar.zst`.
 To build from source instead: `install-arch.sh server --source`, or `makepkg -s` in
 [`packaging/aur/zeitly`](../packaging/aur/zeitly).
 
@@ -239,31 +239,43 @@ zeitly.example.org {
 
 ## Adding PCs
 
-The PCs run CachyOS or Arch Linux with GNOME. There are two ways:
+The PCs run CachyOS (or, untested, Arch Linux) with GNOME.
 
-- **Over SSH from the app:** **Computers → Add computer**, add the server's SSH key to
-  `root` (or a sudo user) on the PC, enter its name, assign the accounts. The server
-  installs the agent and keeps it up to date.
-- **With the package:** install the agent package of the newest release on the PC, as
-  your normal user (no compiler needed; not on the AUR yet):
+**With one command** (recommended, works right after installing the PC):
 
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/steviee/zeitly/main/scripts/install-arch.sh | bash -s -- agent
-  ```
+1. Open zeitly in the browser of the PC: **Computers → Add computer**.
+2. Copy the command, paste it into a terminal on the PC and enter the password of the
+   administrator account:
 
-  or directly: `sudo pacman -U https://github.com/steviee/zeitly/releases/download/v0.1.1/zeitly-agent-bin-0.1.1-1-x86_64.pkg.tar.zst`.
+   ```bash
+   curl -sSk --pinnedpubkey 'sha256//…' 'https://192.168.1.10:8443/install/…' | sudo sh
+   ```
 
-  Then **Computers → Add computer → Installed from a package → Show command** and run
-  the command on the PC:
+3. The app shows the PC. Assign its accounts to your kids.
 
-  ```bash
-  sudo zeitly-agent enroll https://192.168.1.10:8443 abcd-efgh-ijkl-mnop-qrst-uvwx <fingerprint>
-  ```
+The command works once, for 30 minutes. It checks the server's key, fetches the agent from
+your server, installs missing packages and connects the PC. The PC only needs to reach
+port `8443`; nothing on it has to be open. From then on the server updates the agent.
 
-  The code works once, for 30 minutes. If the PC had zeitly before (set up over SSH),
-  add `--force` at the end; the package takes over that agent. Then assign the PC's
-  accounts on its page in the app. The agent updates with pacman, like any package; `pacman -R zeitly-agent` takes
-  back all its changes.
+On a PC that already has zeitly, the command renews the agent and keeps accounts, rules and
+history. It also replaces an installed `zeitly-agent` package, so that the server updates
+the agent instead of pacman. A PC that was reinstalled shows up as a new computer; remove
+the old one on its page.
+
+**Over SSH:** the same page, **Over SSH instead**. The PC needs a running SSH server that
+its firewall lets through (`sudo systemctl enable --now sshd`, `sudo ufw allow ssh`).
+Enter its name and an administrator account with its password, or add the server's SSH
+key to the account first. The server installs the agent and keeps it up to date.
+
+**With the package:** for PCs where pacman should update the agent. Install the package of
+the newest release as your normal user (not on the AUR yet):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/steviee/zeitly/main/scripts/install-arch.sh | bash -s -- agent
+```
+
+Then open **Computers → Add computer → The zeitly-agent package is installed** and run the
+command shown there. `sudo pacman -R zeitly-agent` takes back all changes.
 
 ## Updates and backups
 

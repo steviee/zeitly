@@ -9,7 +9,7 @@
 
 pkgbase=zeitly
 pkgname=('zeitly-agent' 'zeitly-server')
-pkgver=0.1.1
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Screen time for the family PCs: one daily budget per kid across every Linux machine'
 arch=('x86_64' 'aarch64')
