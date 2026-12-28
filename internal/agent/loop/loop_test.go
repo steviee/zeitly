@@ -808,3 +808,125 @@ func TestLogAppsOnlyOnChange(t *testing.T) {
 		t.Errorf("log:\n%s", got)
 	}
 }
+
+// At boot the network comes up after the agent. FirstSync must fetch the
+// rules as soon as it does and lock at once, not at the next minute ticks.
+func TestFirstSyncAppliesNewRulesOnceLinkIsUp(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 0)) // saved before the shutdown: allowed
+	r := limited(1000, 60, 60)               // changed while the PC was off
+	h.client.err, h.client.resp = nil, protocol.SyncResponse{Rules: []protocol.AccountRules{r}, ServerTime: t0.Unix()}
+	h.link.Set(false)
+	h.active(1000, "1")
+	h.l.Tick(t0)
+
+	if h.l.FirstSync(t0.Add(time.Second)) {
+		t.Fatal("done without a network")
+	}
+	if len(h.client.reqs) != 0 || len(h.sessions.Locked) != 0 {
+		t.Fatalf("synced or locked without a network: %d, %v", len(h.client.reqs), h.sessions.Locked)
+	}
+
+	h.link.Set(true)
+	h.client.err = errors.New("no route yet")
+	if h.l.FirstSync(t0.Add(2 * time.Second)) {
+		t.Fatal("done although the server did not answer")
+	}
+	h.client.err = nil
+	if !h.l.FirstSync(t0.Add(3 * time.Second)) {
+		t.Fatal("not done after a successful sync")
+	}
+	if got := h.sessions.Locked; len(got) != 1 || got[0] != "1" {
+		t.Fatalf("locked = %v, want [1]", got)
+	}
+	// The child can ask for more time right away: the link counts as up.
+	if n := h.runner.Notified; len(n) != 1 || !n[0].RequestButton {
+		t.Fatalf("notified = %+v, want one with a request button", n)
+	}
+}
+
+// When the first tick already reached the server, FirstSync only applies
+// what it brought.
+func TestFirstSyncAfterOnlineTick(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 0))
+	h.client.err, h.client.resp = nil, protocol.SyncResponse{Rules: []protocol.AccountRules{limited(1000, 60, 60)}, ServerTime: t0.Unix()}
+	h.active(1000, "1")
+	h.l.Tick(t0)
+	if !h.l.FirstSync(t0.Add(time.Second)) {
+		t.Fatal("not done")
+	}
+	if len(h.client.reqs) != 1 || len(h.sessions.Locked) != 1 {
+		t.Fatalf("syncs = %d, locked = %v; want 1 and [1]", len(h.client.reqs), h.sessions.Locked)
+	}
+}
+
+func TestFirstSyncWithoutServer(t *testing.T) {
+	h := newHarness(t, limited(1000, 60, 0))
+	h.l.Client = nil
+	h.l.Tick(t0)
+	if !h.l.FirstSync(t0) {
+		t.Fatal("must not wait for a server that is not configured")
+	}
+}
+
+// An automatic login during a lock starts its session after the tick: Guard
+// must lock it within seconds.
+func TestGuardLocksNewSession(t *testing.T) {
+	r := limited(1000, 60, 0)
+	r.ManualLock = true
+	h := newHarness(t, r)
+	h.l.Tick(t0)
+	h.active(1000, "1")
+	h.l.Guard(t0.Add(5 * time.Second))
+	if strings.Join(h.sessions.Locked, ",") != "1" {
+		t.Fatalf("locked = %v, want [1]", h.sessions.Locked)
+	}
+	if len(h.runner.Notified) != 1 {
+		t.Fatalf("notified = %v, want the lock reason", h.runner.Notified)
+	}
+	h.l.Guard(t0.Add(10 * time.Second))
+	if len(h.sessions.Locked) != 1 || len(h.runner.Notified) != 1 {
+		t.Fatal("locked or notified twice")
+	}
+}
+
+// Right after an automatic login GNOME can't show notifications yet.
+func TestLockNotificationRetriesWhileDesktopStarts(t *testing.T) {
+	r := limited(1000, 60, 0)
+	r.ManualLock = true
+	h := newHarness(t, r)
+	h.l.LockNotifyRetry = time.Millisecond
+	h.runner.NotifyErrs = []error{errors.New("no bus"), errors.New("no shell")}
+	h.active(1000, "1")
+	h.l.Tick(t0)
+	if len(h.runner.Notified) != 1 {
+		t.Fatalf("notified = %v, want one after two failures", h.runner.Notified)
+	}
+}
+
+// The PC was shut down during a lock. After the boot logind hands out the
+// session ID "1" again: that session must be locked with a reason, not ended
+// at once. A restart of the agent alone keeps the running grace period.
+func TestLockFromBeforeBootIsForgotten(t *testing.T) {
+	for name, tc := range map[string]struct {
+		boot       time.Time
+		locked     int
+		terminated int
+	}{
+		"booted since":    {t0.Add(-time.Minute), 1, 0},
+		"agent restarted": {t0.Add(-24 * time.Hour), 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := limited(1000, 60, 0)
+			r.ManualLock = true
+			h := newHarness(t, r)
+			at := t0.Add(-time.Hour).Unix()
+			h.l.State.Enforce = map[int]*enforce.Memory{1000: {LockedAt: at, LockedSessions: map[string]int64{"1": at}}}
+			h.l.BootTime = tc.boot
+			h.active(1000, "1")
+			h.l.Tick(t0)
+			if len(h.sessions.Locked) != tc.locked || len(h.sessions.Terminated) != tc.terminated {
+				t.Fatalf("locked = %v, terminated = %v", h.sessions.Locked, h.sessions.Terminated)
+			}
+		})
+	}
+}

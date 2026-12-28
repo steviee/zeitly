@@ -139,6 +139,20 @@ func New(m map[int]*Memory) *Enforcer {
 // Memory returns the memory to persist.
 func (e *Enforcer) Memory() map[int]*Memory { return e.m }
 
+// ForgetSessionsBefore drops the sessions locked before the PC started.
+// logind counts session IDs from 1 again at every boot, so the first session
+// after it would otherwise pass for one whose grace period is long over and
+// be ended at once, without a lock or a reason.
+func (e *Enforcer) ForgetSessionsBefore(boot time.Time) {
+	for _, m := range e.m {
+		for id, at := range m.LockedSessions {
+			if at < boot.Unix() {
+				delete(m.LockedSessions, id)
+			}
+		}
+	}
+}
+
 // Step evaluates one account and returns the actions needed.
 func (e *Enforcer) Step(in Input) []Action {
 	mem := e.m[in.UID]

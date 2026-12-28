@@ -86,6 +86,13 @@ type Loop struct {
 	// lock screen wakes the monitors, which GNOME switches off at once when
 	// the session was idle before the lock. 0: no delay (tests).
 	LockNotifyDelay time.Duration
+	// LockNotifyRetry is the wait between attempts to show the notification
+	// of a new lock while the desktop can't show it yet: right after an
+	// automatic login GNOME is still starting. 0: one attempt (tests).
+	LockNotifyRetry time.Duration
+	// BootTime is when the PC started. Locks of sessions from before it are
+	// forgotten. Zero: unknown, keep them.
+	BootTime time.Time
 
 	mu            sync.Mutex
 	syncMu        sync.Mutex
@@ -124,6 +131,9 @@ func (l *Loop) init() {
 		l.State = state.New()
 	}
 	l.enf = enforce.New(l.State.Enforce)
+	if !l.BootTime.IsZero() {
+		l.enf.ForgetSessionsBefore(l.BootTime)
+	}
 	l.State.Enforce = l.enf.Memory()
 	l.seen = map[string]bool{}
 	l.lastPartErr = map[string]string{}
@@ -238,6 +248,46 @@ func (l *Loop) PushSync(now time.Time) {
 	l.Enforce(time.Now())
 }
 
+// FirstSyncEvery is the interval of FirstSync after the start.
+const FirstSyncEvery = 2 * time.Second
+
+// FirstSync gets the rules from the server as soon as the network is up
+// after the start and applies them at once. At boot the first Tick usually
+// runs before the network is there; without FirstSync, rules changed while
+// the PC was off would arrive with the next minute tick and lock a child
+// one more tick later, in the middle of a game. The caller calls it every
+// FirstSyncEvery until it reports done.
+func (l *Loop) FirstSync(now time.Time) (done bool) {
+	l.mu.Lock()
+	l.init()
+	if l.uninstalled || l.Client == nil {
+		l.mu.Unlock()
+		return true
+	}
+	if !l.started {
+		l.mu.Unlock()
+		return false
+	}
+	if !l.online {
+		l.updateNet(now)
+		if !l.linkUp {
+			l.mu.Unlock()
+			return false
+		}
+		req := protocol.SyncRequest{AgentVersion: l.Version, Hostname: l.Hostname, Packaged: l.Env.Packaged(), ClockUnix: now.Unix()}
+		l.mu.Unlock()
+		l.sync(now, req, math.MinInt64)
+		l.mu.Lock()
+		if !l.online {
+			l.mu.Unlock()
+			return false
+		}
+	}
+	l.mu.Unlock()
+	l.Enforce(now)
+	return true
+}
+
 // Enforce runs warnings, locks and terminations outside the minute tick,
 // without counting minutes or syncing.
 func (l *Loop) Enforce(now time.Time) {
@@ -263,8 +313,9 @@ const QuickEvery = 5 * time.Second
 
 // Guard locks sessions again that were unlocked while their account is
 // locked (GNOME's lock screen unlocks even when the PAM account check
-// refuses). The caller calls it every QuickEvery; it only looks at the
-// sessions while some account is in its grace period after a lock.
+// refuses), and locks sessions that started since the last tick, such as
+// an automatic login at boot. The caller calls it every QuickEvery; it only
+// looks at the sessions while some account is locked.
 func (l *Loop) Guard(now time.Time) {
 	l.mu.Lock()
 	l.init()
@@ -284,6 +335,11 @@ func (l *Loop) Guard(now time.Time) {
 		if !ok {
 			continue
 		}
+		if ev.verdict.Locked() && l.newSession(uid, sessions) {
+			l.mu.Unlock()
+			l.Enforce(now) // also locks unlocked sessions again
+			return
+		}
 		in := enforce.Input{Now: now, UID: uid, Verdict: ev.verdict, Sessions: sessions, RequestOpen: ev.rules.RequestOpen}
 		for _, a := range l.enf.Relock(in) {
 			later = append(later, l.act(now, a, ev.verdict)...)
@@ -297,6 +353,23 @@ func (l *Loop) Guard(now time.Time) {
 	for _, f := range later {
 		l.async(f)
 	}
+}
+
+// newSession reports whether the account has a session that was not locked yet.
+func (l *Loop) newSession(uid int, sessions []enforce.Session) bool {
+	m := l.enf.Memory()[uid]
+	for _, s := range sessions {
+		if s.UID != uid {
+			continue
+		}
+		if m == nil {
+			return true
+		}
+		if _, ok := m.LockedSessions[s.ID]; !ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (l *Loop) anyLocked() bool {
@@ -558,13 +631,11 @@ func (l *Loop) enforce(now time.Time, sessions []enforce.Session) []func() {
 			locks = locks || a.Kind == enforce.Lock
 		}
 		for _, a := range acts {
-			fs := l.act(now, a, ev.verdict)
-			if locks && a.Kind == enforce.Notify && l.LockNotifyDelay > 0 {
-				for i, f := range fs {
-					fs[i] = func() { time.Sleep(l.LockNotifyDelay); f() }
-				}
+			if locks && a.Kind == enforce.Notify {
+				later = append(later, func() { l.notifyLock(a) })
+				continue
 			}
-			later = append(later, fs...)
+			later = append(later, l.act(now, a, ev.verdict)...)
 		}
 	}
 	return later
@@ -599,14 +670,49 @@ func (l *Loop) act(now time.Time, a enforce.Action, v budget.Verdict) []func() {
 			"uid": strconv.Itoa(a.UID), "session": a.SessionID,
 		})
 	case enforce.Notify:
-		return []func(){func() {
-			clicked, err := l.Runner.Notify(a.UID, a)
-			if err == nil && clicked {
-				l.requestFlow(a.UID, a.Lang)
-			}
-		}}
+		return []func(){func() { _ = l.notify(a) }}
 	}
 	return nil
+}
+
+// notify shows a notification and follows a click on its request button.
+func (l *Loop) notify(a enforce.Action) error {
+	clicked, err := l.Runner.Notify(a.UID, a)
+	if err == nil && clicked {
+		l.requestFlow(a.UID, a.Lang)
+	}
+	return err
+}
+
+// lockNotifyTries limits the attempts of notifyLock.
+const lockNotifyTries = 15
+
+// notifyLock shows the notification that goes with a new lock. If the
+// desktop can't show it yet, it tries again while the account is locked:
+// otherwise a child whose PC logs in automatically never learns why the
+// screen is locked, and nothing wakes the monitors.
+func (l *Loop) notifyLock(a enforce.Action) {
+	if l.LockNotifyDelay > 0 {
+		time.Sleep(l.LockNotifyDelay)
+	}
+	for try := 1; ; try++ {
+		err := l.notify(a)
+		if err == nil {
+			return
+		}
+		if l.LockNotifyRetry <= 0 || try == lockNotifyTries || !l.locked(a.UID) {
+			log.Printf("lock notification for %d not shown after %d attempts: %v", a.UID, try, err)
+			return
+		}
+		time.Sleep(l.LockNotifyRetry)
+	}
+}
+
+func (l *Loop) locked(uid int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ev, ok := l.evaluate(time.Now(), uid)
+	return ok && ev.verdict.Locked()
 }
 
 // requestFlow opens the status window at the request, or, where it is not

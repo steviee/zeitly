@@ -155,6 +155,9 @@ Every minute, for managed accounts only:
   is one minute of usage. Agents report minutes with a timestamp (minute boundary); the
   server counts each minute once per person. Per app and per PC, every report stays
   visible. *(My decision: a person can only sit in one place.)*
+- **At boot** the network usually comes up after the agent. The agent then syncs as soon as
+  it is up (checked every 2 seconds) and applies the rules at once, not with the next
+  minute.
 - If the server is unreachable but the network is up, the agent keeps calculating with the
   last known state. If the same person uses two PCs at the same time during this period,
   the budget can be exceeded by that parallel time. This is accepted.

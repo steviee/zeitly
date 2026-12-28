@@ -56,7 +56,9 @@ flowchart LR
 4. **Sync.** `internal/agent/syncclient` sends minutes, events, accounts and the state
    of each reconcile part to `POST /api/agent/sync` and gets the rules back. A parallel
    long poll (`GET /api/agent/wait`) wakes the agent at once when a parent grants time,
-   locks or sends a message.
+   locks or sends a message. After the start the agent asks every two seconds until the
+   network is up and the first sync worked, then applies the rules at once, so changes made
+   while the PC was off take effect before a game is running.
 5. **Save.** `internal/agent/state` writes everything to `/var/lib/zeitly`, so a restart
    neither repeats a warning nor lifts a lock, and unsent minutes are kept.
 
