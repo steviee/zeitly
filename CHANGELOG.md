@@ -7,6 +7,8 @@ All notable changes to zeitly. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-28
+
 ### Fixed
 
 - Black screen at boot with GDM automatic login while a kid is locked: the PAM check no
@@ -47,5 +49,6 @@ The first release.
 - Guide for setting up the server: Docker, Debian/Ubuntu, Raspberry Pi, Proxmox LXC,
   without Docker, Arch ([docs/install-server.md](docs/install-server.md)).
 
-[Unreleased]: https://github.com/steviee/zeitly/compare/v0.1.0...main
+[Unreleased]: https://github.com/steviee/zeitly/compare/v0.1.1...main
+[0.1.1]: https://github.com/steviee/zeitly/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/steviee/zeitly/releases/tag/v0.1.0
