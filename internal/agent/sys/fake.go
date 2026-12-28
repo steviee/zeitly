@@ -77,7 +77,9 @@ func (f *FakeLink) Up() (bool, error) {
 type FakeRunner struct {
 	mu       sync.Mutex
 	Notified []enforce.Action
-	Infos    []string // "title|body"
+	// NotifyErrs are returned by the next Notify calls, which then record nothing.
+	NotifyErrs []error
+	Infos      []string // "title|body"
 	// Langs records the language of every Info and RequestDialog call.
 	Langs []i18n.Lang
 
@@ -101,6 +103,11 @@ type FakeRunner struct {
 func (f *FakeRunner) Notify(uid int, a enforce.Action) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(f.NotifyErrs) > 0 {
+		err := f.NotifyErrs[0]
+		f.NotifyErrs = f.NotifyErrs[1:]
+		return false, err
+	}
 	f.Notified = append(f.Notified, a)
 	return f.Click && a.RequestButton, nil
 }

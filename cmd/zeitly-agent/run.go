@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -56,6 +57,22 @@ func loadState() *state.State {
 	return st
 }
 
+// bootTime reads when the PC started ("btime" in /proc/stat); zero if unknown.
+func bootTime(path string) time.Time {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return time.Time{}
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "btime "); ok {
+			if sec, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+				return time.Unix(sec, 0)
+			}
+		}
+	}
+	return time.Time{}
+}
+
 // run is the service: one tick per minute, plus the local socket.
 func run() {
 	requireRoot()
@@ -95,6 +112,8 @@ func run() {
 		Hostname:        host,
 		BinaryPath:      reconcile.AgentBinary,
 		LockNotifyDelay: 2 * time.Second,
+		LockNotifyRetry: 3 * time.Second,
+		BootTime:        bootTime("/proc/stat"),
 		Exit:            func() { os.Exit(0) }, // systemd starts the new binary
 		Uninstall: func() {
 			cleanupFiles()
@@ -111,6 +130,15 @@ func run() {
 	}()
 
 	l.Tick(time.Now())
+	go func() {
+		for !l.FirstSync(time.Now()) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(loop.FirstSyncEvery):
+			}
+		}
+	}()
 	if c, ok := client.(*syncclient.Client); ok {
 		go push(ctx, c, l)
 	}

@@ -51,3 +51,16 @@ func TestRemoveStalePamMessage(t *testing.T) {
 	}
 	removeStalePamMessage(path, now) // missing file: no panic
 }
+
+func TestBootTime(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "stat")
+	if err := os.WriteFile(p, []byte("cpu  1 2 3\nbtime 1798195054\nprocesses 7\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := bootTime(p).Unix(); got != 1798195054 {
+		t.Errorf("bootTime = %d", got)
+	}
+	if !bootTime(p + ".missing").IsZero() {
+		t.Error("missing file must give the zero time")
+	}
+}

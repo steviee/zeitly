@@ -7,6 +7,17 @@ All notable changes to zeitly. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Black screen at boot with GDM automatic login while a kid is locked: the PAM check no
+  longer applies to the automatic login. The PC logs in, locks at once, shows the reason
+  and returns to the login screen after two minutes.
+- The reason for a lock also shows when GNOME is still starting, and wakes the monitors.
+- A lock from before a shutdown no longer ends the first session after the next start
+  at once and without a reason.
+- Rules changed while a PC was off apply as soon as its network is up, not one or two
+  minutes after the login.
+
 ## [0.1.0] - 2026-12-13
 
 The first release.
