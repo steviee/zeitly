@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -26,24 +27,18 @@ type Facts struct {
 	HasSystemd    bool
 }
 
-// Missing lists missing prerequisites (empty: everything is there).
-// The entries are program names and need no translation.
+// Missing lists the packages Install adds with pacman (empty: everything
+// is there).
 func (f Facts) Missing() []string {
 	var m []string
-	if !f.HasSystemd {
-		m = append(m, "systemd")
-	}
-	if !f.HasGNOME {
-		m = append(m, "GNOME")
-	}
 	if !f.HasNotifySend {
-		m = append(m, "notify-send (libnotify)")
+		m = append(m, "libnotify")
 	}
 	if !f.HasZenity {
 		m = append(m, "zenity")
 	}
 	if !f.HasNM {
-		m = append(m, "NetworkManager")
+		m = append(m, "networkmanager")
 	}
 	return m
 }
@@ -98,6 +93,9 @@ func Check(r Runner) (Facts, error) {
 	if f.Arch != "x86_64" {
 		return f, fmt.Errorf("not supported: architecture %s", f.Arch)
 	}
+	if !f.HasSystemd || !f.HasGNOME {
+		return f, errors.New("not supported: systemd and GNOME are required")
+	}
 	return f, nil
 }
 
@@ -131,9 +129,10 @@ func ListAccounts(r Runner) ([]protocol.Account, error) {
 type InstallParams struct {
 	AgentBinary []byte
 	Config      syncclient.Config
+	Packages    []string // Facts.Missing: installed first
 }
 
-// Install copies binary, configuration and unit and starts the service.
+// Install adds the missing packages, copies binary, configuration and unit and starts the service.
 // The agent sets up the rest (PAM, hooks, switches) itself.
 func Install(r Runner, p InstallParams) error {
 	cfg, err := json.MarshalIndent(p.Config, "", "  ")
@@ -149,6 +148,11 @@ func Install(r Runner, p InstallParams) error {
 		{"umask 077 && cat > /var/lib/zeitly/config.json.new && mv -f /var/lib/zeitly/config.json.new /var/lib/zeitly/config.json", append(cfg, '\n')},
 		{"cat > /etc/systemd/system/zeitly-agent.service", []byte(reconcile.UnitContent)},
 		{"systemctl daemon-reload && systemctl enable zeitly-agent.service && systemctl restart zeitly-agent.service", nil},
+	}
+	if len(p.Packages) > 0 {
+		if _, err := r.Run("pacman -S --needed --noconfirm "+strings.Join(p.Packages, " "), nil); err != nil {
+			return fmt.Errorf("pacman: %w", err)
+		}
 	}
 	for _, s := range steps {
 		if _, err := r.Run(s.cmd, s.stdin); err != nil {

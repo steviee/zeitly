@@ -13,5 +13,6 @@
 | [superpowers/plans/2026-12-01-zeitly.md](superpowers/plans/2026-12-01-zeitly.md) | The original task-by-task implementation plan, kept as a historical record. |
 | [install-server.md](install-server.md) | Setting up the server: Docker, Debian/Ubuntu, Raspberry Pi, Proxmox, without Docker, Arch; updates and backups. |
 | [specs/2026-12-13-packages.md](specs/2026-12-13-packages.md) | Packages: the agent from the AUR, connecting it with a one-time code, what changes in package mode. |
+| [specs/2026-12-28-one-command-install.md](specs/2026-12-28-one-command-install.md) | Adding a PC with one command from the app: agent and script come from the server; also replaces the package. Implemented. |
 | [releasing.md](releasing.md) | Version numbers (SemVer, one version for server, agent and app), how to make a release, and the AUR package. |
 | [acceptance.md](acceptance.md) | Log of the acceptance runs on a real CachyOS/GNOME test machine, with bugs found and open points. |

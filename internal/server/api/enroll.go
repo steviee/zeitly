@@ -5,6 +5,7 @@ import (
 	"encoding/base32"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/steviee/zeitly/internal/protocol"
+	"github.com/steviee/zeitly/internal/server/store"
 )
 
 // EnrollTTL is how long a one-time code from the parent app stays valid.
@@ -25,13 +27,19 @@ const (
 	enrollFailWindow = 10 * time.Minute
 )
 
-// Enrollments are the open one-time codes with which an agent installed
-// from a package connects to the server (packages spec). They live in
+// Enrollments are the one-time codes with which a PC installs the agent and
+// connects itself (one-command and packages specs). They live in
 // memory: a server restart drops them, and the parent asks for a new one.
 type Enrollments struct {
 	mu    sync.Mutex
 	codes map[string]time.Time // HashToken(code) → expiry
 	fails []time.Time
+	used  map[string]usedCode // HashToken(code) → the PC that used it
+}
+
+type usedCode struct {
+	device int64
+	expiry time.Time
 }
 
 var codeEnc = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -59,6 +67,11 @@ func (e *Enrollments) New(now time.Time) (string, time.Time) {
 			delete(e.codes, k)
 		}
 	}
+	for k, u := range e.used {
+		if now.After(u.expiry) {
+			delete(e.used, k)
+		}
+	}
 	e.codes[HashToken(normalizeCode(code))] = exp
 	return code, exp
 }
@@ -67,8 +80,37 @@ func normalizeCode(c string) string {
 	return strings.ToLower(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(c)))
 }
 
-// take uses up a code. throttled: too many failed attempts lately.
+// Status tells the parent app what became of a code: the device that used
+// it (0: none yet), and whether it can still be used.
+func (e *Enrollments) Status(code string, now time.Time) (device int64, open bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	k := HashToken(normalizeCode(code))
+	exp, found := e.codes[k]
+	return e.used[k].device, found && !now.After(exp)
+}
+
+func (e *Enrollments) usedBy(code string, device int64, now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.used == nil {
+		e.used = map[string]usedCode{}
+	}
+	e.used[HashToken(normalizeCode(code))] = usedCode{device, now.Add(EnrollTTL)}
+}
+
+// check tells whether a code is valid, without using it up. throttled: too
+// many failed attempts lately.
+func (e *Enrollments) check(code string, now time.Time) (ok, throttled bool) {
+	return e.try(code, now, false)
+}
+
+// take uses up a code.
 func (e *Enrollments) take(code string, now time.Time) (ok, throttled bool) {
+	return e.try(code, now, true)
+}
+
+func (e *Enrollments) try(code string, now time.Time, use bool) (ok, throttled bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	recent := e.fails[:0]
@@ -83,7 +125,7 @@ func (e *Enrollments) take(code string, now time.Time) (ok, throttled bool) {
 	}
 	k := HashToken(normalizeCode(code))
 	exp, found := e.codes[k]
-	if found {
+	if found && (use || now.After(exp)) {
 		delete(e.codes, k)
 	}
 	if !found || now.After(exp) {
@@ -101,9 +143,10 @@ func newToken() string {
 	return hex.EncodeToString(b)
 }
 
-// enroll creates a device for an agent that brings a valid one-time code.
-// Its accounts start as "not assigned yet", like new accounts on a PC
-// added over SSH.
+// enroll connects an agent that brings a valid one-time code. A PC that
+// also proves with its device token that the server knows it already stays
+// the same device: token, assignments and history are kept. Otherwise a new
+// device is created, and its accounts start as "not assigned yet".
 func (h *Handler) enroll(w http.ResponseWriter, r *http.Request) {
 	if h.Enroll == nil {
 		http.Error(w, "not found", http.StatusNotFound)
@@ -130,8 +173,25 @@ func (h *Handler) enroll(w http.ResponseWriter, r *http.Request) {
 	if len(host) > 253 {
 		host = host[:253]
 	}
-	token := newToken()
-	id, err := h.Store.CreateDevice(host, "", "", HashToken(token))
+	var id int64
+	token, kept := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	var err error
+	if kept = kept && token != ""; kept {
+		var d store.Device
+		d, err = h.Store.DeviceByToken(HashToken(token))
+		if errors.Is(err, store.ErrNotFound) { // deleted in the app
+			kept, err = false, nil
+		}
+		id = d.ID
+	}
+	if kept && err == nil {
+		// Installed anew on purpose: a pending "remove agent" is off.
+		err = h.Store.SetSetting(UninstallSetting(id), "")
+	}
+	if !kept && err == nil {
+		token = newToken()
+		id, err = h.Store.CreateDevice(host, "", "", HashToken(token))
+	}
 	if err == nil && len(req.Accounts) > 0 {
 		err = h.Store.SetAccounts(id, req.Accounts)
 	}
@@ -139,14 +199,15 @@ func (h *Handler) enroll(w http.ResponseWriter, r *http.Request) {
 		err = h.Store.DeviceSeen(id, host, req.AgentVersion, nil, h.Now())
 	}
 	if err == nil {
-		err = h.Store.SetPackaged(id, true)
+		err = h.Store.SetPackaged(id, req.Packaged)
 	}
 	if err != nil {
 		internal(w, err)
 		return
 	}
-	log.Printf("api: device %d (%s) enrolled from a package", id, host)
+	h.Enroll.usedBy(req.Code, id, h.Now())
+	log.Printf("api: device %d (%s) enrolled (known before: %t)", id, host, kept)
 	h.reported()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(protocol.EnrollResponse{Token: token})
+	_ = json.NewEncoder(w).Encode(protocol.EnrollResponse{Token: token, Kept: kept})
 }

@@ -11,7 +11,7 @@ import (
 
 func TestEnroll(t *testing.T) {
 	e := newEnv(t)
-	req := protocol.EnrollRequest{Code: "nope", Hostname: "gaming-pc", AgentVersion: "0.1.0",
+	req := protocol.EnrollRequest{Code: "nope", Hostname: "gaming-pc", AgentVersion: "0.1.0", Packaged: true,
 		Accounts: []protocol.Account{{UID: 1000, Username: "mia"}}}
 	if rec := e.post(t, "/api/agent/enroll", "", req); rec.Code != http.StatusNotFound {
 		t.Fatalf("without Enroll: %d", rec.Code)
@@ -44,6 +44,58 @@ func TestEnroll(t *testing.T) {
 	// One-time: the same code again is refused.
 	if rec := e.post(t, "/api/agent/enroll", "", req); rec.Code != http.StatusForbidden {
 		t.Fatalf("second use: %d", rec.Code)
+	}
+}
+
+// A PC the server knows stays the same device: assignments and token are
+// kept, and it is no longer a packaged one.
+func TestEnrollKeepsKnownDevice(t *testing.T) {
+	e := newEnv(t)
+	e.h.Enroll = &Enrollments{}
+	kid, err := e.s.CreatePerson("Mia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accs := []protocol.Account{{UID: 1000, Username: "mia"}}
+	id, _ := e.s.CreateDevice("kid-pc", "", "", HashToken("old-token"))
+	e.s.SetAccounts(id, accs)
+	e.s.AssignAccount(id, 1000, &kid)
+	e.s.SetPackaged(id, true)
+	e.s.SetSetting(UninstallSetting(id), "1")
+
+	code, _ := e.h.Enroll.New(now)
+	if dev, open := e.h.Enroll.Status(code, now); dev != 0 || !open {
+		t.Fatalf("before: %d %t", dev, open)
+	}
+	req := protocol.EnrollRequest{Code: code, Hostname: "kid-pc", AgentVersion: "0.2.0", Accounts: accs}
+	rec := e.post(t, "/api/agent/enroll", "old-token", req)
+	var resp protocol.EnrollResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || !resp.Kept || resp.Token != "old-token" {
+		t.Fatalf("%v %+v", err, resp)
+	}
+	d, _ := e.s.GetDevice(id)
+	got, _ := e.s.Accounts(id)
+	if d.Packaged || d.AgentVersion != "0.2.0" || len(got) != 1 || got[0].PersonID == nil || *got[0].PersonID != kid {
+		t.Fatalf("%+v %+v", d, got)
+	}
+	if v, _ := e.s.Setting(UninstallSetting(id)); v != "" {
+		t.Fatal("uninstall still pending")
+	}
+	if dev, open := e.h.Enroll.Status(code, now); dev != id || open {
+		t.Fatalf("after: %d %t", dev, open)
+	}
+
+	// The token alone, without a valid code, does nothing.
+	if rec := e.post(t, "/api/agent/enroll", "old-token", req); rec.Code != http.StatusForbidden {
+		t.Fatalf("used code: %d", rec.Code)
+	}
+	// Deleted in the app: a new device.
+	e.s.DeleteDevice(id)
+	req.Code, _ = e.h.Enroll.New(now)
+	resp = protocol.EnrollResponse{}
+	rec = e.post(t, "/api/agent/enroll", "old-token", req)
+	if json.Unmarshal(rec.Body.Bytes(), &resp); resp.Kept || resp.Token == "old-token" || resp.Token == "" {
+		t.Fatalf("%+v", resp)
 	}
 }
 

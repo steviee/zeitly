@@ -7,6 +7,29 @@ All notable changes to zeitly. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Add a PC with one command.** Computers → Add computer shows a command to paste into a
+  terminal on the new PC. It downloads the agent from your server, installs missing
+  packages and connects the PC; no SSH, no key, no package. The app notices by itself.
+  The command works once, for 30 minutes, and checks that it talks to your server.
+- The same command moves a PC from the `zeitly-agent` package to the agent from your
+  server, which then keeps it up to date. Accounts, rules and history stay.
+- Adding a PC over SSH works with a password too, not only with the server's key.
+
+### Changed
+
+- Connecting a PC again to the same server (`zeitly-agent enroll --force`) keeps it as the
+  same computer instead of creating a second one.
+
+### Fixed
+
+- Adding a PC over SSH: missing packages are now really installed, and a PC without GNOME
+  is refused before anything is installed.
+- Adding a reinstalled PC over SSH no longer needs an edit of `known_hosts` on the
+  server: the app asks whether it was reinstalled.
+- Failed SSH connections say why (not reachable, login refused).
+
 ## [0.1.1] - 2026-12-28
 
 ### Fixed

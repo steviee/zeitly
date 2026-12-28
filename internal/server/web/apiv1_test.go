@@ -636,13 +636,46 @@ func TestAPIEnroll(t *testing.T) {
 	}
 	enroll := &api.Enrollments{}
 	c = apiClient(t, func(s *Server) {
-		s.Wizard = &Wizard{AgentURL: "https://zeitly.lan:8443", CertSHA256: "ff", Enroll: enroll}
+		s.Wizard = &Wizard{AgentURL: "https://zeitly.lan:8443", CertSHA256: "ff", KeyPin: "sha256//cGlu", Enroll: enroll}
 	})
 	var out enrollJSON
 	if resp := c.call("POST", "/api/v1/devices/enroll", map[string]any{}, &out); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("enroll: %d", resp.StatusCode)
 	}
-	if out.Command != "sudo zeitly-agent enroll https://zeitly.lan:8443 "+out.Code+" ff" || out.ExpiresAt.IsZero() {
+	if out.PackageCommand != "sudo zeitly-agent enroll https://zeitly.lan:8443 "+out.Code+" ff" ||
+		out.Command != "curl -sSk --pinnedpubkey 'sha256//cGlu' 'https://zeitly.lan:8443/install/"+out.Code+"' | sudo sh" || out.ExpiresAt.IsZero() {
 		t.Fatalf("%+v", out)
+	}
+	var st enrollStatusJSON
+	if c.call("GET", "/api/v1/devices/enroll/"+out.Code, nil, &st); st.State != "waiting" || st.DeviceID != 0 {
+		t.Fatalf("%+v", st)
+	}
+	if c.call("GET", "/api/v1/devices/enroll/nope", nil, &st); st.State != "expired" {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestAPIWizardDialErrors(t *testing.T) {
+	var dialErr error
+	hk := provision.NewHostKeys(t.TempDir())
+	os.WriteFile(hk.Path, []byte("kid-pc ssh-ed25519 OLD\nother ssh-ed25519 KEEP\n"), 0o600)
+	c := apiClient(t, func(s *Server) {
+		s.Wizard = &Wizard{AgentURL: "https://zeitly.lan:8443", HostKeys: hk,
+			Dial: func(h, u string, pw []byte) (provision.Runner, error) { return nil, dialErr }}
+	})
+	for err, want := range map[error]string{provision.ErrAuth: "wizard_auth", provision.ErrUnreachable: "wizard_unreachable",
+		provision.ErrHostKey: "wizard_host_key", os.ErrInvalid: "wizard_connect"} {
+		dialErr = err
+		var e apiError
+		if c.call("POST", "/api/v1/wizard", map[string]any{"host": "kid-pc"}, &e); e.Error != want {
+			t.Errorf("%v: %+v", err, e)
+		}
+	}
+	if b, _ := os.ReadFile(hk.Path); !strings.Contains(string(b), "OLD") {
+		t.Fatal("host key forgotten without the parent's word")
+	}
+	c.call("POST", "/api/v1/wizard", map[string]any{"host": "kid-pc", "forget_host_key": true}, nil)
+	if b, _ := os.ReadFile(hk.Path); string(b) != "other ssh-ed25519 KEEP\n" {
+		t.Fatalf("known_hosts: %q", b)
 	}
 }

@@ -91,6 +91,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("certificate: %w", err)
 	}
+	keyPin, err := tlsutil.KeyPin(cert)
+	if err != nil {
+		return fmt.Errorf("certificate: %w", err)
+	}
 	signer, sshLine, err := provision.EnsureKeypair(data)
 	if err != nil {
 		return fmt.Errorf("ssh key: %w", err)
@@ -112,6 +116,7 @@ func run() error {
 	agentAPI.SSHPubKey = sshLine
 	enroll := &api.Enrollments{}
 	agentAPI.Enroll = enroll
+	agentAPI.AgentURL, agentAPI.CertSHA256, agentAPI.KeyPin = agentURL, fp, keyPin
 	hub := api.NewHub()
 	agentAPI.Hub = hub
 	live := api.NewHub() // wakes the parent app's event streams
@@ -138,7 +143,7 @@ func run() error {
 		log.Printf("no parent login yet: set up from the home network, or open /setup?code=%s", ui.SetupCode)
 	}
 	if agentURL != "" {
-		ui.Wizard = &web.Wizard{Signer: signer, HostKeys: provision.NewHostKeys(data), AgentURL: agentURL, CertSHA256: fp, BinDir: binDir, Enroll: enroll}
+		ui.Wizard = &web.Wizard{Signer: signer, HostKeys: provision.NewHostKeys(data), AgentURL: agentURL, CertSHA256: fp, KeyPin: keyPin, BinDir: binDir, Enroll: enroll}
 	}
 	if publicURL != "" {
 		if v, _ := st.Setting(notify.SettingPublicURL); v == "" {

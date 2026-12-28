@@ -18,9 +18,10 @@ type Wizard struct {
 	HostKeys   *provision.HostKeys
 	AgentURL   string // written to the agent configuration
 	CertSHA256 string
+	KeyPin     string // curl's pin of the certificate's key
 	BinDir     string
-	// Enroll hands out one-time codes for agents installed from a package;
-	// the agent API takes them (nil: no enrolling).
+	// Enroll hands out one-time codes for PCs that connect themselves; the
+	// agent API takes them (nil: no enrolling).
 	Enroll *api.Enrollments
 	// Dial can be replaced in tests.
 	Dial func(host, user string, sudoPassword []byte) (provision.Runner, error)
@@ -109,6 +110,7 @@ func (s *Server) installAgent(st *wizardState, bin []byte, assign map[int]*int64
 	}
 	err = provision.Install(st.Runner, provision.InstallParams{
 		AgentBinary: bin,
+		Packages:    st.Facts.Missing(),
 		Config:      syncclient.Config{ServerURL: z.AgentURL, Token: token, CertSHA256: z.CertSHA256},
 	})
 	provision.Close(st.Runner) // drop the connection and the sudo password

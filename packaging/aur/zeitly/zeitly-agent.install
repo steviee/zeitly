@@ -13,7 +13,7 @@ post_install() {
   fi
   cat <<'MSG'
 ==> zeitly-agent is installed but not connected to a server yet.
-    In the zeitly app: Computers -> Add computer -> Installed from a package.
+    In the zeitly app: Computers -> Add computer -> The zeitly-agent package is installed.
     Then run the command shown there on this PC, e.g.
       sudo zeitly-agent enroll https://zeitly.lan:8443 <code> <fingerprint>
 MSG

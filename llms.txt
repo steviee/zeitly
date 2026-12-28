@@ -27,6 +27,7 @@ Three programs in one repository with one version: `zeitly-agent` (cmd/zeitly-ag
 - [Time windows](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-07-time-windows.md)
 - [PWA and Web Push](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-07-pwa-and-web-push.md)
 - [Messages](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-12-messages.md)
+- [One-command install](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-28-one-command-install.md)
 - [Packages](https://github.com/steviee/zeitly/blob/main/docs/specs/2026-12-13-packages.md)
 
 ## Optional
