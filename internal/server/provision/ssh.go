@@ -106,7 +106,7 @@ func (h *HostKeys) Callback(hostname string, remote net.Addr, key ssh.PublicKey)
 			if f[1] == want {
 				return nil
 			}
-			return fmt.Errorf("SSH host key of %s has changed (%s). If the device was reinstalled, delete its line in %s", hostname, ssh.FingerprintSHA256(key), h.Path)
+			return fmt.Errorf("%w: %s now has %s", ErrHostKey, hostname, ssh.FingerprintSHA256(key))
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(h.Path), 0o700); err != nil {
@@ -119,6 +119,39 @@ func (h *HostKeys) Callback(hostname string, remote net.Addr, key ssh.PublicKey)
 	defer f.Close()
 	_, err = fmt.Fprintf(f, "%s %s\n", host, want)
 	return err
+}
+
+// Forget drops the stored key of host, as given to Dial, after a parent
+// confirmed that the device was reinstalled.
+func (h *HostKeys) Forget(host string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b, err := os.ReadFile(h.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	name := knownHostKey(withPort(host))
+	var keep []string
+	for _, l := range strings.SplitAfter(string(b), "\n") {
+		if n, _, _ := strings.Cut(l, " "); n != name {
+			keep = append(keep, l)
+		}
+	}
+	tmp := h.Path + ".new"
+	if err := os.WriteFile(tmp, []byte(strings.Join(keep, "")), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, h.Path)
+}
+
+// withPort adds port 22 if host names none.
+func withPort(host string) string {
+	if _, _, err := net.SplitHostPort(host); err != nil {
+		return net.JoinHostPort(host, "22")
+	}
+	return host
 }
 
 func knownHostKey(hostname string) string {
@@ -141,23 +174,52 @@ type sshRunner struct {
 	password []byte
 }
 
-// Dial connects to host as user (port 22 if none is given). If user is not
-// root, commands run via sudo; sudoPassword may be empty (NOPASSWD).
-func Dial(host, user string, signer ssh.Signer, sudoPassword []byte, hk *HostKeys) (Runner, error) {
-	if _, _, err := net.SplitHostPort(host); err != nil {
-		host = net.JoinHostPort(host, "22")
+// Why Dial failed, where the parent can do something about it.
+var (
+	ErrHostKey     = errors.New("SSH host key has changed")
+	ErrAuth        = errors.New("SSH login refused")
+	ErrUnreachable = errors.New("SSH not reachable")
+)
+
+// Dial connects to host as user (port 22 if none is given), with the
+// server's key or else the password. If user is not root, commands run via
+// sudo with the same password; it may be empty (key login, NOPASSWD).
+func Dial(host, user string, signer ssh.Signer, password []byte, hk *HostKeys) (Runner, error) {
+	host = withPort(host)
+	auth := []ssh.AuthMethod{ssh.PublicKeys(signer)}
+	if len(password) > 0 {
+		pw := string(password)
+		auth = append(auth, ssh.Password(pw), ssh.KeyboardInteractive(
+			func(_, _ string, questions []string, echos []bool) ([]string, error) {
+				answers := make([]string, len(questions))
+				for i := range questions {
+					if !echos[i] {
+						answers[i] = pw
+					}
+				}
+				return answers, nil
+			}))
 	}
 	cfg := &ssh.ClientConfig{
 		User:            user,
-		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		Auth:            auth,
 		HostKeyCallback: hk.Callback,
 		Timeout:         10 * time.Second,
 	}
 	c, err := ssh.Dial("tcp", host, cfg)
-	if err != nil {
+	var op *net.OpError
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrHostKey):
+		return nil, err
+	case errors.As(err, &op) && op.Op == "dial":
+		return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)
+	case strings.Contains(err.Error(), "unable to authenticate"):
+		return nil, fmt.Errorf("%w: %v", ErrAuth, err)
+	default:
 		return nil, err
 	}
-	return &sshRunner{client: c, sudo: user != "root", password: sudoPassword}, nil
+	return &sshRunner{client: c, sudo: user != "root", password: password}, nil
 }
 
 // Close ends the connection and forgets the password.

@@ -617,12 +617,13 @@ paths:
   /devices/enroll:
     post:
       tags: [devices]
-      summary: One-time code for a computer with the zeitly-agent package
+      summary: One-time code and the command that installs and connects a computer
       description: >
-        The computer connects itself with `zeitly-agent enroll`; the response
-        carries the whole command. The code works once, for 30 minutes, and
-        is dropped when the server restarts. The new computer's accounts
-        start as not assigned.
+        Run on the computer, `command` installs the agent from this server and
+        connects it; `package_command` only connects a computer that has the
+        zeitly-agent package. The code works once, for 30 minutes, and is
+        dropped when the server restarts. A new computer's accounts start as
+        not assigned; a computer the server knows already stays the same one.
       responses:
         "201":
           description: Code created
@@ -632,8 +633,29 @@ paths:
                 type: object
                 properties:
                   code: { type: string, example: abcd-efgh-ijkl-mnop-qrst-uvwx }
-                  command: { type: string, description: To run on the computer }
+                  command: { type: string, description: "To run on the computer: installs and connects it" }
+                  package_command: { type: string, description: Only connects a computer that has the package }
                   expires_at: { type: string, format: date-time }
+        "404": { $ref: "#/components/responses/Error" }
+  /devices/enroll/{code}:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [devices]
+      summary: Whether a computer has used the code, and which
+      responses:
+        "200":
+          description: State of the code
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state: { type: string, enum: [waiting, connected, expired] }
+                  device_id: { type: integer, description: Only when connected }
         "404": { $ref: "#/components/responses/Error" }
   /wizard:
     post:
@@ -649,7 +671,8 @@ paths:
               properties:
                 host: { type: string }
                 user: { type: string, default: root }
-                sudo_password: { type: string, description: Only kept in memory until the install }
+                sudo_password: { type: string, description: For the SSH login and sudo; only kept in memory until the install }
+                forget_host_key: { type: boolean, description: "Accept a new SSH host key (after wizard_host_key, if the computer was reinstalled)" }
       responses:
         "201":
           description: Connected; the run lives 15 minutes
@@ -657,6 +680,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Wizard" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
   /wizard/{wid}:
@@ -868,7 +892,8 @@ components:
           enum: [account, action_gone, already_decided, already_set_up, bad_json, busy, cross_origin, day, internal, language, login_failed,
             message_done, message_empty, message_too_long, name_missing, not_found, out_of_range, parent_exists, password_short, person, reset, rule_invalid, rule_missing,
             self_delete, setup_home_only, state, throttled, token_minutes, unauthorized, undo_too_late, until_past, window_order, window_overlap,
-            window_time, wizard_check, wizard_connect, wizard_done, wizard_expired, wizard_input, wizard_install, wizard_off]
+            window_time, wizard_auth, wizard_check, wizard_connect, wizard_done, wizard_expired, wizard_host_key,
+            wizard_input, wizard_install, wizard_off, wizard_unreachable]
         message: { type: string, description: A sentence in the request's language }
     Credentials:
       type: object

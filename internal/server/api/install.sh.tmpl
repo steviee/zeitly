@@ -1,0 +1,65 @@
+#!/bin/sh
+# zeitly: installs or updates the agent on this PC and connects it to the
+# server this script came from (docs/specs/2026-12-28-one-command-install.md).
+# Run as root:  curl ... | sudo sh
+set -eu
+
+SERVER={{q .Server}}
+CODE={{q .Code}}
+FINGERPRINT={{q .Fingerprint}}
+PIN={{q .Pin}}
+SHA256={{q .SHA256}}
+DIR=/usr/lib/zeitly
+NEW=$DIR/zeitly-agent.new
+
+say() { printf '==> %s\n' "$*"; }
+die() { printf 'zeitly: %s\n' "$*" >&2; exit 1; }
+
+# Everything runs from main, called on the last line: a script cut off by a
+# lost connection does nothing.
+main() {
+  [ "$(id -u)" = 0 ] || die {{q (t "install.root")}}
+  [ "$(uname -m)" = x86_64 ] || die {{q (t "install.arch")}}
+  for c in pacman systemctl gnome-shell; do
+    command -v "$c" >/dev/null 2>&1 || die {{q (t "install.unsupported")}}
+  done
+
+  missing=
+  command -v notify-send >/dev/null 2>&1 || missing="$missing libnotify"
+  command -v zenity >/dev/null 2>&1 || missing="$missing zenity"
+  command -v nmcli >/dev/null 2>&1 || missing="$missing networkmanager"
+  if [ -n "$missing" ]; then
+    say {{q (t "install.packages")}}"$missing"
+    # shellcheck disable=SC2086 # one word per package
+    pacman -S --needed --noconfirm $missing || die {{q (t "install.packages_failed")}}
+  fi
+
+  # Everything that can fail easily comes before the first change to an
+  # agent that is already installed.
+  say {{q (t "install.download" .Version)}}
+  mkdir -p "$DIR"
+  trap 'rm -f "$NEW"' EXIT
+  curl -fsSk --pinnedpubkey "$PIN" -o "$NEW" "$SERVER/install/$CODE/agent" || die {{q (t "install.download_failed")}}
+  echo "$SHA256  $NEW" | sha256sum -c - >/dev/null 2>&1 || die {{q (t "install.checksum")}}
+  chmod 755 "$NEW"
+  "$NEW" --version >/dev/null || die {{q (t "install.checksum")}}
+
+  # An agent from a pacman package: from now on the server updates it.
+  # Settings and state in /var/lib/zeitly stay.
+  if pkg=$(pacman -Qqo "$DIR/packaged" 2>/dev/null); then
+    say {{q (t "install.replace_package")}}
+    out=$(pacman -R --noconfirm "$pkg" 2>&1) || { printf '%s\n' "$out" >&2; die {{q (t "install.replace_failed")}}; }
+  fi
+  rm -f "$DIR/packaged"
+  mkdir -p "$DIR"
+  mv -f "$NEW" "$DIR/zeitly-agent"
+  # The package's pre_remove planned a clean-up in case the agent is gone.
+  systemctl stop zeitly-agent-finish-remove.timer >/dev/null 2>&1 || :
+  rm -rf /run/zeitly-remove
+
+  say {{q (t "install.connect")}}
+  "$DIR/zeitly-agent" enroll "$SERVER" "$CODE" "$FINGERPRINT" --force >/dev/null || die {{q (t "install.connect_failed")}}
+  say {{q (t "install.done")}}
+}
+
+main </dev/null

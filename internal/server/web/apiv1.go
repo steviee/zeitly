@@ -162,6 +162,7 @@ func (s *Server) apiHandler() http.Handler {
 	auth("DELETE /api/v1/devices/{id}", s.apiDeleteDevice)
 	auth("POST /api/v1/devices/{id}/uninstall", s.apiUninstallDevice)
 	auth("POST /api/v1/devices/enroll", s.apiEnroll)
+	auth("GET /api/v1/devices/enroll/{code}", s.apiEnrollStatus)
 	auth("POST /api/v1/wizard", s.apiWizardConnect)
 	auth("POST /api/v1/wizard/{wid}", s.apiWizardInstall)
 	auth("GET /api/v1/wizard/{wid}", s.apiWizardState)

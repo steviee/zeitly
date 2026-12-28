@@ -146,7 +146,7 @@ echo
 if [[ $what == agent ]]; then
   cat <<'MSG'
 Done. Now connect this PC to your zeitly server:
-  in the app: Computers -> Add computer -> Installed from a package -> Show command,
+  in the app: Computers -> Add computer -> The zeitly-agent package is installed,
   then run the command shown there on this PC (sudo zeitly-agent enroll ...).
 MSG
 else

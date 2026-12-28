@@ -214,17 +214,20 @@ type WaitResponse struct {
 	Changed bool  `json:"changed"`
 }
 
-// EnrollRequest connects an agent installed from a package to the server
-// with a one-time code from the parent app (POST /api/agent/enroll, no
-// token yet).
+// EnrollRequest connects an agent to the server with a one-time code from
+// the parent app (POST /api/agent/enroll). A PC that was connected to this
+// server before sends its device token too and stays the same device.
 type EnrollRequest struct {
 	Code         string    `json:"code"`
 	Hostname     string    `json:"hostname"`
 	AgentVersion string    `json:"agent_version"`
+	Packaged     bool      `json:"packaged,omitempty"` // as in SyncRequest
 	Accounts     []Account `json:"accounts"`
 }
 
-// EnrollResponse carries the new device's token.
+// EnrollResponse carries the device's token. Kept: the server knew the PC
+// already, so its state on the PC stays valid.
 type EnrollResponse struct {
 	Token string `json:"token"`
+	Kept  bool   `json:"kept,omitempty"`
 }

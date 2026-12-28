@@ -1,9 +1,11 @@
 <script lang="ts">
-	// Add a computer in three steps (PWA spec 4.3): connect over SSH,
-	// choose whose accounts are whose, install and wait for the first report.
+	// Add a computer: one command to paste on it, which installs the agent
+	// from this server and connects it (one-command spec). Or over SSH in
+	// three steps (PWA spec 4.3): connect, choose whose accounts are whose,
+	// install and wait for the first report.
 	import { onDestroy } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { ApiError, get, post, type Device, type Person } from '#lib/api.ts';
+	import { ApiError, get, post, type Device, type DeviceDetail, type Person } from '#lib/api.ts';
 	import { t } from '#lib/i18n.svelte.ts';
 	import { session } from '#lib/state.svelte.ts';
 	import { toastError } from '#lib/toast.svelte.ts';
@@ -28,6 +30,7 @@
 	let sudo = $state('');
 	let sshKey = $state('');
 	let error = $state('');
+	let hostKeyChanged = $state(false);
 	let busy = $state(false);
 	let wiz = $state<Wizard | null>(null);
 	let persons = $state<Person[]>([]);
@@ -47,20 +50,28 @@
 
 	const msg = (e: unknown) => (e instanceof ApiError && e.message ? e.message : t('app.unreachable'));
 
-	async function connect(e: SubmitEvent) {
+	function submit(e: SubmitEvent) {
 		e.preventDefault();
+		connect(false);
+	}
+
+	// forget: the parent confirmed that the computer was reinstalled.
+	async function connect(forget: boolean) {
 		busy = true;
 		error = '';
+		hostKeyChanged = false;
 		try {
-			wiz = await post<Wizard>('/wizard', { host: host.trim(), user: user.trim() || 'root', sudo_password: sudo || undefined });
+			wiz = await post<Wizard>('/wizard', { host: host.trim(), user: user.trim() || 'root', sudo_password: sudo || undefined, forget_host_key: forget || undefined });
 			for (const a of wiz.accounts ?? []) {
 				const match = persons.find((p) => p.name.toLowerCase() === a.suggest.toLowerCase());
 				choice[a.uid] = match ? String(match.id) : 'new';
 				names[a.uid] = a.suggest;
 			}
 			step = 2;
+			clearInterval(poll);
 		} catch (err) {
 			error = msg(err);
+			hostKeyChanged = err instanceof ApiError && err.code === 'wizard_host_key';
 		} finally {
 			busy = false;
 		}
@@ -101,100 +112,152 @@
 		await copy(sshKey);
 	}
 
-	async function copy(text: string) {
+	// Browsers offer navigator.clipboard only over HTTPS; at home the app
+	// often runs over plain HTTP, where the old way still works.
+	async function copy(text: string): Promise<boolean> {
 		try {
 			await navigator.clipboard.writeText(text);
+			return true;
 		} catch {
-			/* the text is selectable anyway */
+			const area = document.createElement('textarea');
+			area.value = text;
+			area.style.position = 'fixed';
+			area.style.opacity = '0';
+			document.body.append(area);
+			area.select();
+			const ok = document.execCommand('copy');
+			area.remove();
+			return ok; // if not: the text is selectable anyway
 		}
 	}
 
-	// A PC with the zeitly-agent package connects itself with a one-time
-	// code (packages spec): show the command, then wait for the new device.
-	let enroll = $state<{ code: string; command: string; expires_at: string } | null>(null);
-	let enrolled = $state<Device | null>(null);
-	let known = new Set<number>();
+	// The command carries a one-time code; the server tells which computer
+	// used it.
+	let enroll = $state<{ code: string; command: string; package_command: string } | null>(null);
+	let enrolled = $state<DeviceDetail | null>(null);
+	let expired = $state(false);
+	let copied = $state(false);
 
-	async function showCommand() {
-		busy = true;
+	async function newCommand() {
 		error = '';
+		expired = copied = false;
 		try {
-			known = new Set((await get<Device[]>('/devices')).map((d) => d.id));
 			enroll = await post('/devices/enroll', {});
 			clearInterval(poll);
 			poll = setInterval(waitEnrolled, 3000);
 		} catch (err) {
 			error = msg(err);
-		} finally {
-			busy = false;
 		}
 	}
 
 	async function waitEnrolled() {
+		if (!enroll) return;
 		try {
-			const fresh = (await get<Device[]>('/devices')).find((d) => !known.has(d.id));
-			if (fresh) {
-				enrolled = fresh;
+			const s = await get<{ state: string; device_id?: number }>(`/devices/enroll/${enroll.code}`);
+			if (s.state === 'connected') {
 				clearInterval(poll);
-			} else if (enroll && Date.parse(enroll.expires_at) < Date.now()) {
+				enrolled = await get<DeviceDetail>(`/devices/${s.device_id}`);
+			} else if (s.state === 'expired') {
 				clearInterval(poll);
+				expired = true;
 			}
 		} catch {
 			/* try again on the next tick */
 		}
 	}
+
+	async function copyCommand() {
+		copied = await copy(enroll?.command ?? '');
+	}
+
+	let asked = false;
+	$effect(() => {
+		if (session.me?.can_add_devices && !asked) {
+			asked = true;
+			newCommand();
+		}
+	});
 </script>
 
 <svelte:head><title>{t('devices.add')} · zeitly</title></svelte:head>
 
 <a class="back" href={resolve('/devices')}><Icon name="back" size={18} /> {t('tab.devices')}</a>
 <h1>{t('devices.add')}</h1>
-<ol class="steps" aria-label={t('wizard.steps')}>
-	{#each [1, 2, 3] as s (s)}
-		<li aria-current={step === s ? 'step' : undefined} class:done={step > s}>{t('wizard.step' + s)}</li>
-	{/each}
-</ol>
+{#if step > 1}
+	<ol class="steps" aria-label={t('wizard.steps')}>
+		{#each [1, 2, 3] as s (s)}
+			<li aria-current={step === s ? 'step' : undefined} class:done={step > s}>{t('wizard.step' + s)}</li>
+		{/each}
+	</ol>
+{/if}
 
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 {#if !session.me?.can_add_devices}
 	<p class="warning">{t('devices.wizard_off')}</p>
 {:else if step === 1}
-	<form class="card" onsubmit={connect}>
-		<p class="hint">{t('wizard.intro')}</p>
-		{#if sshKey}
-			<details>
-				<summary>{t('wizard.key')}</summary>
-				<p class="hint">{t('wizard.key_hint')}</p>
-				<pre>{sshKey}</pre>
-				<button type="button" class="secondary" onclick={copyKey}>{t('wizard.copy_key')}</button>
-			</details>
-		{/if}
-		<label>{t('wizard.host')}<input bind:value={host} required autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="url" placeholder="pc-kind.local" /></label>
-		<label>{t('wizard.user')}<input bind:value={user} autocapitalize="none" autocorrect="off" spellcheck="false" /></label>
-		<label>
-			{t('wizard.sudo')}
-			<input type="password" bind:value={sudo} autocomplete="off" />
-			<span class="hint">{t('wizard.sudo_hint')}</span>
-		</label>
-		<button disabled={busy}>{busy ? t('wizard.connecting') : t('wizard.connect')}</button>
-	</form>
 	<section class="card" aria-live="polite">
-		<h2>{t('enroll.title')}</h2>
 		{#if enrolled}
 			<p class="ok"><Icon name="check" /> {t('enroll.done', enrolled.hostname)}</p>
-			<p class="hint">{t('enroll.assign')}</p>
-			<a class="button" href={resolve('/devices/[id]', { id: String(enrolled.id) })}>{t('enroll.to_device')}</a>
+			{#if enrolled.accounts.some((a) => !a.decided)}
+				<p class="hint">{t('enroll.assign')}</p>
+				<a class="button" href={resolve('/devices/[id]', { id: String(enrolled.id) })}>{t('enroll.to_device')}</a>
+			{:else}
+				<p class="hint">{t('enroll.kept')}</p>
+				<a class="button" href={resolve('/devices/[id]', { id: String(enrolled.id) })}>{t('common.details')}</a>
+			{/if}
+		{:else if expired}
+			<p class="warning">{t('enroll.expired')}</p>
+			<button type="button" onclick={newCommand}>{t('enroll.new')}</button>
 		{:else if enroll}
-			<p class="hint">{t('enroll.run')}</p>
-			<pre>{enroll.command}</pre>
-			<button type="button" class="secondary" onclick={() => copy(enroll?.command ?? '')}>{t('wizard.copy_key')}</button>
+			<ol class="todo">
+				<li>{t('enroll.step_open')}</li>
+				<li>{t('enroll.step_paste')}</li>
+				<li>{t('enroll.step_password')}</li>
+			</ol>
+			<pre data-testid="command">{enroll.command}</pre>
+			<button type="button" onclick={copyCommand}>{copied ? t('enroll.copied') : t('enroll.copy')}</button>
+			<p class="hint">{t('enroll.hint')}</p>
 			<p class="hint" aria-busy="true">{t('enroll.waiting')}</p>
-		{:else}
-			<p class="hint">{t('enroll.intro')}</p>
-			<button type="button" class="secondary" onclick={showCommand} disabled={busy}>{t('enroll.show')}</button>
 		{/if}
 	</section>
+	{#if !enrolled}
+		<details class="card">
+			<summary>{t('wizard.title')}</summary>
+			<form onsubmit={submit}>
+				<p class="hint">{t('wizard.intro')}</p>
+				<label>{t('wizard.host')}<input bind:value={host} required autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="url" placeholder="pc-kind.local" /></label>
+				<label>{t('wizard.user')}<input bind:value={user} autocapitalize="none" autocorrect="off" spellcheck="false" /></label>
+				<label>
+					{t('wizard.sudo')}
+					<input type="password" bind:value={sudo} autocomplete="off" />
+					<span class="hint">{t('wizard.sudo_hint')}</span>
+				</label>
+				{#if sshKey}
+					<details>
+						<summary>{t('wizard.key')}</summary>
+						<p class="hint">{t('wizard.key_hint')}</p>
+						<pre>{sshKey}</pre>
+						<button type="button" class="secondary" onclick={copyKey}>{t('wizard.copy_key')}</button>
+					</details>
+				{/if}
+				{#if hostKeyChanged}
+					<p class="warning">{t('wizard.reinstalled_hint')}</p>
+					<button type="button" onclick={() => connect(true)} disabled={busy}>{t('wizard.reinstalled')}</button>
+				{:else}
+					<button disabled={busy}>{busy ? t('wizard.connecting') : t('wizard.connect')}</button>
+				{/if}
+			</form>
+		</details>
+		{#if enroll && !expired}
+			<details class="card">
+				<summary>{t('enroll.package')}</summary>
+				<p class="hint">{t('enroll.package_hint')}</p>
+				<pre>{enroll.package_command}</pre>
+				<button type="button" class="secondary" onclick={() => copy(enroll?.package_command ?? '')}>{t('wizard.copy_key')}</button>
+			</details>
+		{/if}
+	{/if}
 {:else if step === 2 && wiz}
 	<section class="card">
 		<h2>{wiz.hostname || wiz.host}</h2>
@@ -269,6 +332,13 @@
 	}
 	details {
 		margin-bottom: 1rem;
+	}
+	details.card > form {
+		margin-top: 0.75rem;
+	}
+	.todo {
+		margin: 0 0 0.75rem;
+		padding-left: 1.2rem;
 	}
 	.indent {
 		margin-left: 1rem;

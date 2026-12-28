@@ -2,7 +2,9 @@ package provision
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -135,4 +137,92 @@ func TestHostKeysTOFU(t *testing.T) {
 		t.Fatalf("other port: %v", err)
 	}
 	var _ ssh.PublicKey = s1.PublicKey()
+}
+
+func TestInstallMissingPackagesFirst(t *testing.T) {
+	r := &fakeRunner{}
+	f := Facts{HasZenity: true}
+	if err := Install(r, InstallParams{Packages: f.Missing()}); err != nil {
+		t.Fatal(err)
+	}
+	if r.calls[0].cmd != "pacman -S --needed --noconfirm libnotify networkmanager" {
+		t.Fatal(r.calls[0].cmd)
+	}
+}
+
+func TestCheckNeedsGNOME(t *testing.T) {
+	r := &fakeRunner{out: map[string]string{"cat /etc/os-release": "ID=arch\nZEITLY_ARCH=x86_64\nZEITLY_HAS=systemctl\n"}}
+	if _, err := Check(r); err == nil || !strings.Contains(err.Error(), "GNOME") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+// sshServer accepts user "parent" with password "pw" and no keys.
+func sshServer(t *testing.T) (addr string) {
+	host, _, err := EnsureKeypair(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &ssh.ServerConfig{PasswordCallback: func(c ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
+		if c.User() == "parent" && string(pw) == "pw" {
+			return nil, nil
+		}
+		return nil, errors.New("denied")
+	}}
+	cfg.AddHostKey(host)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go ssh.NewServerConn(c, cfg)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func TestDial(t *testing.T) {
+	addr := sshServer(t)
+	signer, _, _ := EnsureKeypair(t.TempDir())
+	hk := NewHostKeys(t.TempDir())
+	if _, err := Dial(addr, "parent", signer, nil, hk); !errors.Is(err, ErrAuth) {
+		t.Fatalf("key only: %v", err)
+	}
+	if _, err := Dial(addr, "parent", signer, []byte("wrong"), hk); !errors.Is(err, ErrAuth) {
+		t.Fatalf("wrong password: %v", err)
+	}
+	r, err := Dial(addr, "parent", signer, []byte("pw"), hk)
+	if err != nil {
+		t.Fatalf("password: %v", err)
+	}
+	Close(r)
+
+	// Reinstalled: refused until the parent confirms.
+	os.WriteFile(hk.Path, []byte(knownHostKey(addr)+" ssh-ed25519 OLD\nother ssh-ed25519 KEEP\n"), 0o600)
+	if _, err := Dial(addr, "parent", signer, []byte("pw"), hk); !errors.Is(err, ErrHostKey) {
+		t.Fatalf("changed key: %v", err)
+	}
+	if err := hk.Forget(addr); err != nil {
+		t.Fatal(err)
+	}
+	if r, err = Dial(addr, "parent", signer, []byte("pw"), hk); err != nil {
+		t.Fatalf("after Forget: %v", err)
+	}
+	Close(r)
+	if b, _ := os.ReadFile(hk.Path); !strings.Contains(string(b), "other ssh-ed25519 KEEP") {
+		t.Fatalf("other hosts lost: %s", b)
+	}
+
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	closed := ln.Addr().String()
+	ln.Close()
+	if _, err := Dial(closed, "parent", signer, nil, hk); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("closed port: %v", err)
+	}
 }

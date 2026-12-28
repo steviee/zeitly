@@ -137,6 +137,15 @@ RestartSec=5
 WantedBy=multi-user.target
 `
 
+// InstallUnit writes and enables the agent's unit, unless a package
+// brings its own.
+func InstallUnit(e Env) error {
+	if e.Packaged() {
+		return e.Exec("systemctl", "enable", unitName)
+	}
+	return agentUnit().Apply(e)
+}
+
 func agentUnit() filePart {
 	return filePart{
 		name:    "agent-unit",

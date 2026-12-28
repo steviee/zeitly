@@ -51,9 +51,12 @@ type Handler struct {
 	// something the parents see (usage, status, events). It must not kick
 	// Hub: that would wake every agent on every sync. nil: nothing.
 	Reported func()
-	// Enroll holds the one-time codes for agents installed from a package;
+	// Enroll holds the one-time codes with which PCs connect themselves;
 	// nil: POST /api/agent/enroll answers 404.
 	Enroll *Enrollments
+	// For the one-command install: the agent API's address as the PCs
+	// reach it, the certificate's SHA-256 and curl's pin of its key.
+	AgentURL, CertSHA256, KeyPin string
 
 	mux     *http.ServeMux
 	binMu   sync.Mutex
@@ -86,6 +89,8 @@ func NewHandler(s *store.Store, binDir string, now func() time.Time) *Handler {
 	h.mux.HandleFunc("GET /api/agent/binary/{version}", h.auth(h.binary))
 	h.mux.HandleFunc("GET /api/agent/wait", h.auth(h.wait))
 	h.mux.HandleFunc("POST /api/agent/enroll", h.enroll)
+	h.mux.HandleFunc("GET /install/{code}", h.installScript)
+	h.mux.HandleFunc("GET /install/{code}/agent", h.installBinary)
 	return h
 }
 
@@ -365,7 +370,10 @@ func (h *Handler) binary(w http.ResponseWriter, r *http.Request, _ store.Device)
 		http.NotFound(w, r)
 		return
 	}
-	path := filepath.Join(h.BinDir, "zeitly-agent-"+v)
+	h.serveBinary(w, r, filepath.Join(h.BinDir, "zeitly-agent-"+v))
+}
+
+func (h *Handler) serveBinary(w http.ResponseWriter, r *http.Request, path string) {
 	f, err := os.Open(path)
 	if err != nil {
 		http.NotFound(w, r)

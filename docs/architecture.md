@@ -76,8 +76,8 @@ socket whether an account may log in. Any error allows the login.
 | Parent (app) | password → session cookie; first setup only from the home network or with the setup code from the server log | everything in `/api/v1`: kids, budgets, windows, requests, locks, messages, adding PCs |
 | ntfy action link | one-time token in the URL | approve or decline one specific request |
 | Agent | device token (in `/var/lib/zeitly/config.json`) over HTTPS with the server's certificate pinned by SHA-256 | report its own PC's usage, fetch its rules, ask for more time on behalf of a kid, download agent updates |
-| New PC (package install) | one-time enroll code from the app plus the certificate fingerprint | trade the code for a device token (`POST /api/agent/enroll`) |
-| Server on a PC | SSH key, limited by `from=` to `ZEITLY_SSH_FROM` | install or remove the agent; sudo passwords live only in memory for one run |
+| New PC | one-time code from the app; the command pins the server's key | fetch the install script and the agent (`GET /install/{code}`), trade the code for a device token (`POST /api/agent/enroll`) |
+| Server on a PC | SSH key, limited by `from=` to `ZEITLY_SSH_FROM` | install or remove the agent; passwords live only in memory for one run |
 | Kid on the PC | Unix socket, UID from `SO_PEERCRED` | see their own status, ask for more time, mark messages read |
 
 ## Where the state lives

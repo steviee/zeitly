@@ -434,13 +434,15 @@ func (s *Server) wizardJSON(st *wizardState) (wizardJSON, error) {
 }
 
 type enrollJSON struct {
-	Code      string    `json:"code"`
-	Command   string    `json:"command"` // to run on the PC
-	ExpiresAt time.Time `json:"expires_at"`
+	Code    string `json:"code"`
+	Command string `json:"command"` // to run on the PC: installs and connects it
+	// PackageCommand only connects a PC that has the zeitly-agent package.
+	PackageCommand string    `json:"package_command"`
+	ExpiresAt      time.Time `json:"expires_at"`
 }
 
-// apiEnroll creates a one-time code for a PC with the zeitly-agent
-// package and the command that connects it (packages spec).
+// apiEnroll creates a one-time code and the command that installs the agent
+// on a PC and connects it (one-command spec).
 func (s *Server) apiEnroll(w http.ResponseWriter, r *http.Request) {
 	z := s.Wizard
 	if z == nil || z.Enroll == nil {
@@ -449,10 +451,32 @@ func (s *Server) apiEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	code, exp := z.Enroll.New(s.now())
 	writeJSON(w, http.StatusCreated, enrollJSON{
-		Code:      code,
-		Command:   fmt.Sprintf("sudo zeitly-agent enroll %s %s %s", z.AgentURL, code, z.CertSHA256),
-		ExpiresAt: exp,
+		Code:           code,
+		Command:        api.InstallCommand(z.AgentURL, z.KeyPin, code),
+		PackageCommand: fmt.Sprintf("sudo zeitly-agent enroll %s %s %s", z.AgentURL, code, z.CertSHA256),
+		ExpiresAt:      exp,
 	})
+}
+
+type enrollStatusJSON struct {
+	State    string `json:"state"`               // waiting | connected | expired
+	DeviceID int64  `json:"device_id,omitempty"` // when connected
+}
+
+// apiEnrollStatus tells whether a PC has used a one-time code, and which.
+func (s *Server) apiEnrollStatus(w http.ResponseWriter, r *http.Request) {
+	z := s.Wizard
+	if z == nil || z.Enroll == nil {
+		apiFail(w, r, http.StatusNotFound, "wizard_off")
+		return
+	}
+	out := enrollStatusJSON{State: "expired"}
+	if dev, open := z.Enroll.Status(r.PathValue("code"), s.now()); dev != 0 {
+		out = enrollStatusJSON{State: "connected", DeviceID: dev}
+	} else if open {
+		out.State = "waiting"
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // apiWizardConnect connects to a computer over SSH and checks it.
@@ -465,7 +489,9 @@ func (s *Server) apiWizardConnect(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Host         string `json:"host"`
 		User         string `json:"user"`
-		SudoPassword string `json:"sudo_password,omitempty"`
+		SudoPassword string `json:"sudo_password,omitempty"` // for the SSH login and sudo
+		// ForgetHostKey: the parent confirmed that the PC was reinstalled.
+		ForgetHostKey bool `json:"forget_host_key,omitempty"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -478,8 +504,24 @@ func (s *Server) apiWizardConnect(w http.ResponseWriter, r *http.Request) {
 		apiFail(w, r, http.StatusUnprocessableEntity, "wizard_input")
 		return
 	}
+	if in.ForgetHostKey && z.HostKeys != nil {
+		if err := z.HostKeys.Forget(host); err != nil {
+			s.apiInternal(w, r, err)
+			return
+		}
+	}
 	runner, err := z.dial(host, user, []byte(in.SudoPassword))
-	if err != nil {
+	switch {
+	case errors.Is(err, provision.ErrHostKey):
+		apiFail(w, r, http.StatusConflict, "wizard_host_key")
+		return
+	case errors.Is(err, provision.ErrAuth):
+		apiFail(w, r, http.StatusBadGateway, "wizard_auth")
+		return
+	case errors.Is(err, provision.ErrUnreachable):
+		apiFail(w, r, http.StatusBadGateway, "wizard_unreachable")
+		return
+	case err != nil:
 		apiFail(w, r, http.StatusBadGateway, "wizard_connect", err.Error())
 		return
 	}
