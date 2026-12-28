@@ -80,7 +80,7 @@ Works on any 64-bit Linux with Docker (x86_64 or arm64). The image
    ```bash
    ZEITLY_PUBLIC_URL=http://192.168.1.10:8080
    ZEITLY_AGENT_URL=https://192.168.1.10:8443
-   # ZEITLY_VERSION=0.1.1   # pin a version instead of latest
+   # ZEITLY_VERSION=0.2.0   # pin a version instead of latest
    ```
 
 3. Start it and look at the log:
@@ -165,10 +165,10 @@ A full VM works as well; then treat it like any [Debian](#debian-or-ubuntu) mach
 ## Without Docker (systemd)
 
 The release tarballs contain the server, the agent it hands out, a systemd unit, a
-settings file and this guide (`docs/`). Replace `0.1.1` with the current version and pick `x86_64` or `aarch64`.
+settings file and this guide (`docs/`). Replace `0.2.0` with the current version and pick `x86_64` or `aarch64`.
 
 ```bash
-VERSION=0.1.1
+VERSION=0.2.0
 ARCH=x86_64        # or aarch64 (Raspberry Pi)
 BASE=https://github.com/steviee/zeitly/releases/download/v$VERSION
 curl -fLO $BASE/zeitly-server-$VERSION-linux-$ARCH.tar.gz
@@ -208,7 +208,7 @@ sudo systemctl enable --now zeitly-server
 ```
 
 Or install the package from the [release page](https://github.com/steviee/zeitly/releases)
-directly, e.g. `sudo pacman -U https://github.com/steviee/zeitly/releases/download/v0.1.1/zeitly-server-bin-0.1.1-1-x86_64.pkg.tar.zst`.
+directly, e.g. `sudo pacman -U https://github.com/steviee/zeitly/releases/download/v0.2.0/zeitly-server-bin-0.2.0-1-x86_64.pkg.tar.zst`.
 To build from source instead: `install-arch.sh server --source`, or `makepkg -s` in
 [`packaging/aur/zeitly`](../packaging/aur/zeitly).
 
