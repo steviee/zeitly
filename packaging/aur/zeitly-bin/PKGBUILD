@@ -1,4 +1,4 @@
-# Maintainer: Stephan <steviee at github>
+# Maintainer: Stephan <me@steviee.dev>
 #
 # The zeitly packages from the prebuilt release binaries (static Go, no
 # compiler needed). Same files as the source build in ../zeitly:
